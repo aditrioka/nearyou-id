@@ -278,6 +278,33 @@ class AdminFeatureFlagsRouteTest : StringSpec({
         }
     }
 
+    "a moderator sees the values but no write controls" {
+        val token = AdminAuthTestSupport.seedSession(dataSource, seedAdmin(role = "moderator").id)
+        AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = FakeRemoteConfigPublisher()) { client ->
+            val body = client.get("/admin/feature-flags") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            body shouldContain ">OFF<"
+            body shouldNotContain "class=\"ff-form\""
+            body shouldNotContain "Writes unavailable"
+        }
+    }
+
+    "an unset flag shows neither ON nor OFF and offers both values" {
+        val token = AdminAuthTestSupport.seedSession(dataSource, seedAdmin().id)
+        val base = FakeRemoteConfigPublisher()
+        val unset =
+            object : RemoteConfigPublisher by base {
+                override fun fetchServerTemplate(parameterNames: Set<String>) =
+                    base.fetchServerTemplate(parameterNames)?.let { it.copy(parameters = it.parameters + ("search_enabled" to null)) }
+            }
+        AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = unset) { client ->
+            val body = client.get("/admin/feature-flags") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            val row = body.substringAfter("data-flag=\"search_enabled\"").substringBefore("</tr>")
+            row shouldContain "<option value=\"true\">"
+            row shouldContain "<option value=\"false\">"
+            row shouldNotContain ">OFF<"
+        }
+    }
+
     // ============================ R6 rate limit ==============================
 
     "the sixth flag write within an hour is rejected (no publish, no new audit row)" {
@@ -404,6 +431,36 @@ class AdminFeatureFlagsRouteTest : StringSpec({
         }
     }
 
+    "a failed template read says so, shows no value as OFF, and refuses a write" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val fake = FakeRemoteConfigPublisher()
+        val unreadable =
+            object : RemoteConfigPublisher by fake {
+                override fun fetchServerTemplate(parameterNames: Set<String>): ServerTemplateSnapshot? = null
+            }
+        AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = unreadable) { client ->
+            val body = client.get("/admin/feature-flags") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            body shouldContain "Remote Config could not be read"
+            body shouldNotContain "Writes unavailable"
+            body shouldNotContain ">OFF<"
+            body shouldNotContain ">unset<"
+            body shouldNotContain "action=\"/admin/feature-flags/search_enabled\""
+
+            val res =
+                client.post("/admin/feature-flags/search_enabled") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(formBody("value" to "true", "reason" to "x", "etag" to "etag-1"))
+                }
+            res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "could not be read from Remote Config. No change made."
+            fake.publishedKeys.shouldBeEmpty()
+            featureFlagAuditRows(admin.id).shouldBeEmpty()
+        }
+    }
+
     // ===================== R11 wordlist-content delegated-editor guard =====================
 
     "there is no endpoint that mutates a moderation wordlist's content" {
@@ -487,7 +544,7 @@ private class FakeRemoteConfigPublisher(
                 "search_enabled" to "false",
                 "perspective_api_enabled" to "false",
                 "premium_username_customization_enabled" to "true",
-                "premium_like_cap_override" to "false",
+                "premium_like_cap_override" to "10",
                 "premium_image_upload_cap_override" to "50",
                 "moderation_match_threshold" to "3",
                 "moderation_profanity_list" to "[\"a\",\"b\"]",

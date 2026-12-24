@@ -901,7 +901,7 @@ fun Application.module() {
     val remoteConfig: RemoteConfig =
         when (ktorEnv) {
             "test" -> StubRemoteConfig()
-            else -> RemoteConfigClientAdapter(remoteConfigClient)
+            else -> RemoteConfigClientAdapter(remoteConfigClient, redisStringCache)
         }
     // Post + social-graph services — constructed here (not at their repo
     // declarations above) because their mutation limiters (docs/05; 2026-06-10

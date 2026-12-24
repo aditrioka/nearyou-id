@@ -26,14 +26,14 @@ class FeatureFlagService(
      * Current editor state for `GET /admin/feature-flags`. When the publisher is
      * not configured (no write credentials) OR the template read fails, returns a
      * read-only state with no values — the route renders disabled controls + a
-     * notice (spec Req "The panel degrades to read-only when Remote Config write
+     * notice that names which of the two it was (spec Req "The panel degrades to read-only when Remote Config write
      * credentials are absent").
      */
     fun viewState(): FeatureFlagViewState {
         if (!publisher.isConfigured()) return FeatureFlagViewState.readOnly()
         val snapshot =
             publisher.fetchServerTemplate(FeatureFlagCatalog.ALL_PARAMETER_NAMES)
-                ?: return FeatureFlagViewState.readOnly()
+                ?: return FeatureFlagViewState.readOnly(readFailed = true)
         return FeatureFlagViewState(
             writeAvailable = true,
             etag = snapshot.etag,
@@ -63,7 +63,7 @@ class FeatureFlagService(
         if (!publisher.isConfigured()) return ToggleOutcome.WriteUnavailable
 
         // Current value, for the no-op guard + the audit before-state.
-        val snapshot = publisher.fetchServerTemplate(setOf(request.key)) ?: return ToggleOutcome.WriteUnavailable
+        val snapshot = publisher.fetchServerTemplate(setOf(request.key)) ?: return ToggleOutcome.ReadFailed
         val currentValue = snapshot.parameters[request.key]
         if (currentValue == normalized) return ToggleOutcome.NoOp
 
@@ -130,20 +130,22 @@ data class ToggleRequest(
     val userAgent: String?,
 )
 
-/** Current editor render state. [writeAvailable] false → read-only render. */
+/** Current editor render state. [writeAvailable] false → read-only render; [readFailed] → the current values are unknown. */
 data class FeatureFlagViewState(
     val writeAvailable: Boolean,
     val etag: String?,
     val version: String?,
     val values: Map<String, String?>,
+    val readFailed: Boolean = false,
 ) {
     companion object {
-        fun readOnly(): FeatureFlagViewState =
+        fun readOnly(readFailed: Boolean = false): FeatureFlagViewState =
             FeatureFlagViewState(
                 writeAvailable = false,
                 etag = null,
                 version = null,
                 values = emptyMap(),
+                readFailed = readFailed,
             )
     }
 }
@@ -161,6 +163,9 @@ sealed interface ToggleOutcome {
     data object Stale : ToggleOutcome
 
     data object WriteUnavailable : ToggleOutcome
+
+    /** The current value could not be read, so nothing was published. */
+    data object ReadFailed : ToggleOutcome
 
     data object Failed : ToggleOutcome
 }

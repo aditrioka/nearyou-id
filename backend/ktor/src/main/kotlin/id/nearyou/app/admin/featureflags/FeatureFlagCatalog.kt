@@ -10,6 +10,9 @@ object FeatureFlagCatalog {
     const val MATCH_THRESHOLD_MIN: Int = 1
     const val MATCH_THRESHOLD_MAX: Int = 10_000
 
+    const val LIKE_CAP_MIN: Int = 1
+    const val LIKE_CAP_MAX: Int = 10_000
+
     const val IMAGE_UPLOAD_CAP_MIN: Int = 1
     const val IMAGE_UPLOAD_CAP_MAX: Int = 10_000
 
@@ -46,8 +49,8 @@ object FeatureFlagCatalog {
             ),
             FlagDef(
                 key = "premium_like_cap_override",
-                kind = FlagKind.Bool,
-                description = "Emergency like-cap raise.",
+                kind = FlagKind.IntRange(LIKE_CAP_MIN, LIKE_CAP_MAX),
+                description = "Free daily like-cap override (default 10; $LIKE_CAP_MIN–$LIKE_CAP_MAX).",
             ),
             FlagDef(
                 key = "premium_image_upload_cap_override",

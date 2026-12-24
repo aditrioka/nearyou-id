@@ -188,6 +188,8 @@ class ModerationListLoaderTest : StringSpec({
         val loader = newLoader(cache, rc, RecordingSecretResolver())
 
         loader.loadThreshold() shouldBe 3
+        // The default is cached, so an unset parameter is not read from Google for every text.
+        cache.entries["{scope:mod_list}:{tier:threshold}"] shouldBe "3"
     }
 
     "Threshold clamped on out-of-range value (0 → default 3)" {

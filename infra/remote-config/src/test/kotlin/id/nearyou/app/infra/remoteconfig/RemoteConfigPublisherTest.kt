@@ -10,15 +10,18 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.GZIPOutputStream
 
 /**
  * Tests for [FirebaseRemoteConfigServerPublisher]. The REST round-trip is
  * replaced with an in-memory [ServerTemplateTransport] fake (mirrors the read
  * side's [ConfigSource] substitution in [RemoteConfigClientTest]) so tests need
  * no real Firebase project. The production binding [HttpServerTemplateTransport] is
- * covered here only for its access-token check; its real round-trip is exercised at
+ * covered here for its access-token check and its gzip/ETag handling against a local
+ * server that behaves as Google's does; its real round-trip is exercised at
  * staging deploy time via the smoke step.
  */
 class RemoteConfigPublisherTest : StringSpec({
@@ -156,6 +159,52 @@ class RemoteConfigPublisherTest : StringSpec({
             publisherWithToken(AccessToken("fake-token", null))
                 .publishServerParameter("search_enabled", "true", expectedEtag = "etag-1") shouldBe PublishResult.WriteUnavailable
             sentAuthorization shouldBe listOf("Bearer fake-token")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    "the HTTP transport asks for gzip, so Google sends the ETag, and unpacks the body" {
+        val ifMatch = CopyOnWriteArrayList<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        // As observed on the real endpoint: 200 either way, the ETag only on a gzip response.
+        // The PUT answer is labelled gzip but is not: a corrupt body must not turn a done publish into a failure.
+        server.createContext("/") { exchange ->
+            if (exchange.requestMethod == "PUT") ifMatch += exchange.requestHeaders.getFirst("If-Match")
+            val gzip = exchange.requestHeaders.getFirst("Accept-Encoding").orEmpty().contains("gzip")
+            val plain = templateJson.toByteArray()
+            val body =
+                if (gzip && exchange.requestMethod == "GET") {
+                    ByteArrayOutputStream().also {
+                            out ->
+                        GZIPOutputStream(out).use { it.write(plain) }
+                    }.toByteArray()
+                } else {
+                    plain
+                }
+            if (gzip) {
+                exchange.responseHeaders.add("Content-Encoding", "gzip")
+                exchange.responseHeaders.add("ETag", if (exchange.requestMethod == "PUT") "etag-2" else "etag-1")
+            }
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val publisher =
+                FirebaseRemoteConfigServerPublisher(
+                    HttpServerTemplateTransport(
+                        credentials = FixedTokenCredentials(AccessToken("fake-token", null)),
+                        projectId = "test-project",
+                        baseUrl = "http://127.0.0.1:${server.address.port}",
+                    ),
+                )
+            val snapshot = publisher.fetchServerTemplate(setOf("search_enabled"))
+            snapshot?.etag shouldBe "etag-1"
+            snapshot?.version shouldBe "42"
+            snapshot?.parameters shouldBe mapOf("search_enabled" to "false")
+            publisher.publishServerParameter("search_enabled", "true", expectedEtag = "etag-1") shouldBe PublishResult.Published("etag-2")
+            ifMatch shouldBe listOf("etag-1")
         } finally {
             server.stop(0)
         }

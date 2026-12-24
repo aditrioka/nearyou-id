@@ -106,6 +106,7 @@ private fun WordlistEditOutcome.toMessage(target: WordlistTarget): Pair<String, 
         WordlistEditOutcome.Stale ->
             "The template changed since this page loaded. Reload and re-apply. No change made." to HttpStatusCode.OK
         WordlistEditOutcome.WriteUnavailable -> WordlistEditorService.WRITE_UNAVAILABLE_MESSAGE to HttpStatusCode.OK
+        WordlistEditOutcome.ReadFailed -> WordlistEditorService.READ_FAILED_MESSAGE to HttpStatusCode.OK
         WordlistEditOutcome.Failed -> "Publish failed. Reload the page to see whether the change was made." to HttpStatusCode.OK
     }
 
@@ -139,8 +140,9 @@ private suspend fun ApplicationCall.respondEditor(
             put("listLabel", target.label)
             put("entries", entries)
             put("entriesText", entries.joinToString("\n"))
-            put("entryCount", entries.size)
+            put("entryCount", if (state.writeAvailable) entries.size else EM_DASH)
             put("writeAvailable", state.writeAvailable)
+            put("readFailed", state.readFailed)
             put("canWrite", canWrite)
             state.etag?.let { put("etag", it) }
             put("version", state.version ?: EM_DASH)

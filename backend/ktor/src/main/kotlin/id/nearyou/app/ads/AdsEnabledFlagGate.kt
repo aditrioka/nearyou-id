@@ -13,7 +13,7 @@ import java.time.Duration
  * Remote-Config→Redis flag seam with a per-flag **short TTL** override (30s) so an emergency flip-to-FALSE
  * (an ad-quality / policy incident) propagates within the TTL without a deploy, instead of the 5-min
  * default staleness budget. A byte-for-byte sibling of [id.nearyou.app.image.ImageUploadFlagGate] (the
- * first short-TTL flag, operator-ratified 2026-06-11), NOT the uncached `search_enabled` path.
+ * first short-TTL flag, operator-ratified 2026-06-11).
  *
  * **Fail-CLOSED (default FALSE)** on any error or unset value — ads ship BUILT-but-OFF and must stay dark
  * unless the flag is explicitly TRUE (the launch kill-switch posture, the `image_upload_enabled`
@@ -38,6 +38,7 @@ class AdsEnabledFlagGate(
 
             // Tier 2 — Remote Config. On throw, fail CLOSED (FALSE) WITHOUT caching, so a transient
             // error doesn't pin the feature dark for the full TTL.
+            // (The production adapter does not throw: a failed read is null, so FALSE is cached for 30s.)
             val fetched =
                 try {
                     remoteConfig.getBoolean(FLAG_KEY)

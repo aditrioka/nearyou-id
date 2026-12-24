@@ -304,6 +304,8 @@ table.tbl td {
 }
 table.tbl tbody tr:last-child td { border-bottom: none; }
 table.tbl td.t { white-space: nowrap; }
+/* an IPv4 address stays on one line; a long IPv6 address may wrap */
+table.tbl td.ip { min-width: 140px; }
 /* fixed column widths (no inline styles in templates — docs/11 § 3.6) */
 table.tbl th.col-version { width: 96px; }
 table.tbl th.col-resolution { width: 280px; }
@@ -317,7 +319,7 @@ span.muted { color: var(--on-surface-variant); }
 table.tbl td.ua {
   font-size: 11px;
   color: var(--on-surface-variant);
-  min-width: 140px;
+  min-width: 100px;
   max-width: 220px;
   overflow-wrap: anywhere;
 }

@@ -36,7 +36,7 @@ class WordlistEditorService(
      */
     fun viewState(target: WordlistTarget): WordlistViewState {
         if (!publisher.isConfigured()) return WordlistViewState.readOnly()
-        val snapshot = publisher.fetchServerTemplate(setOf(target.parameterName)) ?: return WordlistViewState.readOnly()
+        val snapshot = publisher.fetchServerTemplate(setOf(target.parameterName)) ?: return WordlistViewState.readOnly(readFailed = true)
         return WordlistViewState(
             writeAvailable = true,
             etag = snapshot.etag,
@@ -58,7 +58,8 @@ class WordlistEditorService(
     ): WordlistPreview {
         val state = viewState(target)
         if (!state.writeAvailable) {
-            return WordlistPreview(state, state.entries, null, null, WRITE_UNAVAILABLE_MESSAGE)
+            val message = if (state.readFailed) READ_FAILED_MESSAGE else WRITE_UNAVAILABLE_MESSAGE
+            return WordlistPreview(state, state.entries, null, null, message)
         }
         return when (val staged = WordlistNormalizer.stage(entriesText, addText, importText)) {
             is StageResult.Invalid -> WordlistPreview(state, state.entries, null, null, staged.message)
@@ -82,7 +83,7 @@ class WordlistEditorService(
 
         if (!publisher.isConfigured()) return WordlistEditOutcome.WriteUnavailable
         val snapshot =
-            publisher.fetchServerTemplate(setOf(request.target.parameterName)) ?: return WordlistEditOutcome.WriteUnavailable
+            publisher.fetchServerTemplate(setOf(request.target.parameterName)) ?: return WordlistEditOutcome.ReadFailed
         val current = RemoteConfigStringList.decode(snapshot.parameters[request.target.parameterName]) ?: emptyList()
 
         val resulting =
@@ -194,6 +195,9 @@ class WordlistEditorService(
         const val WRITE_UNAVAILABLE_MESSAGE: String =
             "Writes unavailable — the Remote Config write role is not configured on this admin service. No change made."
 
+        const val READ_FAILED_MESSAGE: String =
+            "The current list could not be read from Remote Config. No change made. Reload and try again."
+
         const val EMPTY_LIST_MESSAGE: String =
             "A wordlist cannot be emptied — an empty list disables this moderation layer (it falls back + alerts). " +
                 "To disable the layer, use its kill-switch flag instead. No change made."
@@ -213,15 +217,17 @@ data class WordlistEditRequest(
     val userAgent: String?,
 )
 
-/** Current editor render state. [writeAvailable] false → read-only render. */
+/** Current editor render state. [writeAvailable] false → read-only render; [readFailed] → the current list is unknown. */
 data class WordlistViewState(
     val writeAvailable: Boolean,
     val etag: String?,
     val version: String?,
     val entries: List<String>,
+    val readFailed: Boolean = false,
 ) {
     companion object {
-        fun readOnly(): WordlistViewState = WordlistViewState(writeAvailable = false, etag = null, version = null, entries = emptyList())
+        fun readOnly(readFailed: Boolean = false): WordlistViewState =
+            WordlistViewState(writeAvailable = false, etag = null, version = null, entries = emptyList(), readFailed = readFailed)
     }
 }
 
@@ -247,6 +253,9 @@ sealed interface WordlistEditOutcome {
     data object Stale : WordlistEditOutcome
 
     data object WriteUnavailable : WordlistEditOutcome
+
+    /** The current list could not be read, so nothing was published. */
+    data object ReadFailed : WordlistEditOutcome
 
     data object Failed : WordlistEditOutcome
 }

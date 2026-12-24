@@ -86,7 +86,7 @@ class AdminActionsLogRepository(
                            l.action_type, l.target_type, l.target_id, l.reason,
                            l.before_state::text AS before_state,
                            l.after_state::text AS after_state,
-                           l.ip::text AS ip, l.user_agent, l.created_at
+                           host(l.ip) AS ip, l.user_agent, l.created_at
                       FROM admin_actions_log l
                       JOIN admin_users u ON u.id = l.admin_id
                     """.trimIndent(),

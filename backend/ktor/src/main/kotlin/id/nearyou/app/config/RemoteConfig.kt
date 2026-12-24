@@ -1,5 +1,9 @@
 package id.nearyou.app.config
 
+import id.nearyou.app.infra.redis.RedisStringCache
+import id.nearyou.app.infra.remoteconfig.RemoteConfigClient
+import java.time.Duration
+
 /**
  * Minimal Firebase Remote Config abstraction.
  *
@@ -72,11 +76,38 @@ class StubRemoteConfig : RemoteConfig {
  * Failure semantics per the [RemoteConfig] contract: any client throwable maps
  * to `null` (call sites fall through to their documented defaults), never
  * propagates to the request.
+ *
+ * Every read goes through Redis for [TTL] (docs/11 § 3.3). Google allows 60 template
+ * reads a minute for the whole project, and one uncached flag read is one of them. An
+ * unset or failed read is cached too, as an empty string: otherwise an unset flag would
+ * reach Google on every request, and a used-up quota would never recover.
+ *
+ * [cacheKey] is also the key of `ImageUploadFlagGate` and `AdsEnabledFlagGate`, so their
+ * 30-second promise holds: a miss there is a miss here, and the two TTLs never add up.
  */
 class RemoteConfigClientAdapter(
-    private val client: id.nearyou.app.infra.remoteconfig.RemoteConfigClient,
+    private val client: RemoteConfigClient,
+    private val cache: RedisStringCache,
 ) : RemoteConfig {
-    override fun getLong(key: String): Long? = runCatching { client.fetchInt(key)?.toLong() }.getOrNull()
+    override fun getLong(key: String): Long? = cached(key) { client.fetchInt(key)?.toString() }?.toLongOrNull()
 
-    override fun getBoolean(key: String): Boolean? = runCatching { client.fetchBoolean(key) }.getOrNull()
+    override fun getBoolean(key: String): Boolean? = cached(key) { client.fetchBoolean(key)?.toString() }?.toBooleanStrictOrNull()
+
+    // ponytail: no lock on a miss, so parallel requests may each read once per TTL; add one if the quota runs out again.
+    private fun cached(
+        key: String,
+        read: () -> String?,
+    ): String? {
+        val value =
+            cache.get(cacheKey(key))
+                ?: runCatching(read).getOrNull().orEmpty().also { cache.set(cacheKey(key), it, TTL) }
+        return value.ifEmpty { null }
+    }
+
+    companion object {
+        /** Short enough for the kill switches (docs/11 § 3.3: 30–60 s), so one value serves every flag. */
+        val TTL: Duration = Duration.ofSeconds(30)
+
+        fun cacheKey(key: String): String = "{scope:remote_config}:{flag:$key}"
+    }
 }

@@ -12,6 +12,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.zip.GZIPInputStream
 
 /**
  * Write side of `:infra:remote-config` — a SIBLING interface to the read-only
@@ -153,14 +154,29 @@ class FirebaseRemoteConfigServerPublisher(
             log.warn("event=remote_config_get_non_ok status={}", resp.status)
             return null
         }
-        val etag = resp.etag ?: return null
-        val root = parseJson(resp.body) ?: return null
+        val etag = resp.etag
+        val root = parseJson(resp.body)
+        if (etag == null || root == null) {
+            log.warn("event=remote_config_get_unusable reason={}", if (etag == null) "no_etag" else "unparseable")
+            return null
+        }
         val version = extractVersion(root)
         val params = parameterNames.associateWith { extractParameterValue(root, it) }
         return ServerTemplateSnapshot(etag = etag, version = version, parameters = params)
     }
 
     override fun publishServerParameter(
+        parameterName: String,
+        rawValue: String,
+        expectedEtag: String,
+    ): PublishResult =
+        publish(parameterName, rawValue, expectedEtag).also { result ->
+            if (result is PublishResult.Failed || result == PublishResult.WriteUnavailable) {
+                log.warn("event=remote_config_publish_failed parameter={} result={}", parameterName, result)
+            }
+        }
+
+    private fun publish(
         parameterName: String,
         rawValue: String,
         expectedEtag: String,
@@ -285,31 +301,37 @@ class HttpServerTemplateTransport(
 ) : ServerTemplateTransport {
     private val endpoint = "$baseUrl/v1/projects/$projectId/namespaces/$SERVER_NAMESPACE/remoteConfig"
 
-    override fun get(): TemplateHttpResponse {
-        val request =
-            HttpRequest.newBuilder(URI.create(endpoint))
-                .header("Authorization", "Bearer ${freshToken()}")
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .GET()
-                .build()
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        return response.toTemplateResponse()
-    }
+    override fun get(): TemplateHttpResponse = send(request().GET())
 
     override fun put(
         templateJson: String,
         ifMatchEtag: String,
-    ): TemplateHttpResponse {
-        val request =
-            HttpRequest.newBuilder(URI.create(endpoint))
-                .header("Authorization", "Bearer ${freshToken()}")
+    ): TemplateHttpResponse =
+        send(
+            request()
                 .header("Content-Type", "application/json; charset=UTF-8")
                 .header("If-Match", ifMatchEtag)
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .PUT(HttpRequest.BodyPublishers.ofString(templateJson, Charsets.UTF_8))
-                .build()
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        return response.toTemplateResponse()
+                .PUT(HttpRequest.BodyPublishers.ofString(templateJson, Charsets.UTF_8)),
+        )
+
+    /** Google returns the `ETag` header only when the request accepts gzip. */
+    private fun request(): HttpRequest.Builder =
+        HttpRequest.newBuilder(URI.create(endpoint))
+            .header("Authorization", "Bearer ${freshToken()}")
+            .header("Accept-Encoding", "gzip")
+            .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+
+    /** The JDK client does not decompress a response, so this does. A corrupt body is null: a PUT that got its 200 did publish. */
+    private fun send(request: HttpRequest.Builder): TemplateHttpResponse {
+        val response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
+        val raw = response.body()
+        val gzipped = response.headers().firstValue("content-encoding").orElse("").equals("gzip", ignoreCase = true)
+        val body = runCatching { if (gzipped && raw.isNotEmpty()) GZIPInputStream(raw.inputStream()).use { it.readBytes() } else raw }
+        return TemplateHttpResponse(
+            status = response.statusCode(),
+            etag = response.headers().firstValue("etag").orElse(null),
+            body = body.getOrNull()?.toString(Charsets.UTF_8),
+        )
     }
 
     private fun freshToken(): String {
@@ -319,13 +341,6 @@ class HttpServerTemplateTransport(
         check(!token.isNullOrBlank()) { "no access token after refresh" }
         return token
     }
-
-    private fun HttpResponse<String>.toTemplateResponse(): TemplateHttpResponse =
-        TemplateHttpResponse(
-            status = statusCode(),
-            etag = headers().firstValue("etag").orElse(null),
-            body = body(),
-        )
 
     companion object {
         const val REQUEST_TIMEOUT_SECONDS: Long = 15
