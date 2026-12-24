@@ -3,6 +3,7 @@ package id.nearyou.app.infra.revenuecatapi
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.apache5.Apache5
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -10,6 +11,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
@@ -27,6 +29,11 @@ import org.slf4j.LoggerFactory
  * authenticated by the project **secret** API key as a Bearer token; the body carries
  * the absolute `end_time_ms`. A 2xx response means the entitlement was granted/extended.
  *
+ * RevenueCat knows a user only once the app's SDK has registered them, and answers a grant to
+ * anyone else with 404 (code 7259). On a 404 the client therefore reads
+ * `GET /v1/subscribers/{app_user_id}`, which creates the missing customer, and repeats the
+ * grant once.
+ *
  * The [HttpClient] engine is injectable so tests bind a `MockEngine`; production uses
  * [Apache5]. The instance is constructed once (via [referralEntitlementGranter]) and
  * lives for the app's lifetime.
@@ -43,16 +50,12 @@ class RevenueCatPromotionalGranter(
     override fun isConfigured(): Boolean = true
 
     override suspend fun grant(request: GrantRequest): GrantResult {
-        val url =
-            "$baseUrl/v1/subscribers/${request.appUserId.encodePathSegment()}" +
-                "/entitlements/${request.entitlementId.encodePathSegment()}/promotional"
+        val customerUrl = "$baseUrl/v1/subscribers/${request.appUserId.encodePathSegment()}"
         return try {
-            val response: HttpResponse =
-                client.post(url) {
-                    header(HttpHeaders.Authorization, "Bearer $secretApiKey")
-                    contentType(ContentType.Application.Json)
-                    setBody(json.encodeToString(PromotionalGrantBody(endTimeMs = request.endTimeMs)))
-                }
+            var response = postGrant(customerUrl, request)
+            if (response.status == HttpStatusCode.NotFound && createCustomer(customerUrl, request.dedupKey)) {
+                response = postGrant(customerUrl, request)
+            }
             if (response.status.isSuccess()) {
                 GrantResult.Dispatched
             } else {
@@ -74,6 +77,28 @@ class RevenueCatPromotionalGranter(
             )
             GrantResult.Failed(t.message ?: t::class.simpleName ?: "unknown")
         }
+    }
+
+    private suspend fun postGrant(
+        customerUrl: String,
+        request: GrantRequest,
+    ): HttpResponse =
+        client.post("$customerUrl/entitlements/${request.entitlementId.encodePathSegment()}/promotional") {
+            header(HttpHeaders.Authorization, "Bearer $secretApiKey")
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(PromotionalGrantBody(endTimeMs = request.endTimeMs)))
+        }
+
+    /** RevenueCat's "Get or Create Customer": 200 when it exists, 201 when this call created it. */
+    private suspend fun createCustomer(
+        customerUrl: String,
+        dedupKey: String,
+    ): Boolean {
+        val status = client.get(customerUrl) { header(HttpHeaders.Authorization, "Bearer $secretApiKey") }.status
+        if (!status.isSuccess()) {
+            log.warn("event=revenuecat_customer_create_failed status={} dedup_key={}", status.value, dedupKey)
+        }
+        return status.isSuccess()
     }
 
     @Serializable
