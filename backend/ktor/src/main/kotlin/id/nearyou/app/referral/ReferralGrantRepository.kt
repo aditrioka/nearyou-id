@@ -366,14 +366,18 @@ class ReferralGrantRepository {
      * Claim the inviter lifetime reward by setting the `inviter_reward_claimed_at`
      * sentinel iff still NULL. Returns true if THIS call claimed it — the fast-path
      * guard before the inviter grant (the partial-unique index is the structural
-     * backstop). A keyed UPDATE, not a content read.
+     * backstop). A deleted inviter claims nothing, so no grant for them reaches RevenueCat.
+     * A keyed UPDATE, not a content read.
      */
     fun claimInviterReward(
         conn: Connection,
         inviterId: UUID,
     ): Boolean =
         conn.prepareStatement(
-            "UPDATE users SET inviter_reward_claimed_at = NOW() WHERE id = ? AND inviter_reward_claimed_at IS NULL",
+            """
+            UPDATE users SET inviter_reward_claimed_at = NOW()
+             WHERE id = ? AND inviter_reward_claimed_at IS NULL AND deleted_at IS NULL
+            """.trimIndent(),
         ).use { ps ->
             ps.setObject(1, inviterId)
             ps.executeUpdate() > 0
@@ -397,17 +401,23 @@ class ReferralGrantRepository {
      * prior run's RC call failed after the ledger row committed, so the grant never reached
      * RevenueCat. The reconcile pass re-dispatches them (idempotent via RevenueCat + `dedup_key`).
      * Bounded by [limit] so one run can't fan out unboundedly while RC is down.
+     *
+     * A deleted recipient is left out: the grant client registers a customer RevenueCat does not
+     * know, and a deleted account must not be registered with a processor.
      */
+    @AllowMissingBlockJoin("deleted-recipient check by id — not a content/feed read")
     fun fetchUndispatchedGrants(
         conn: Connection,
         limit: Int,
     ): List<DispatchableGrant> =
         conn.prepareStatement(
             """
-            SELECT user_id, entitlement_end, dedup_key
-              FROM granted_entitlements
-             WHERE revenuecat_dispatched_at IS NULL
-             ORDER BY created_at
+            SELECT g.user_id, g.entitlement_end, g.dedup_key
+              FROM granted_entitlements g
+              JOIN users u ON u.id = g.user_id
+             WHERE g.revenuecat_dispatched_at IS NULL
+               AND u.deleted_at IS NULL
+             ORDER BY g.created_at
              LIMIT ?
             """.trimIndent(),
         ).use { ps ->
