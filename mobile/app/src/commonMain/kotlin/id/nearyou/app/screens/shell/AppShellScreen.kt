@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
+import id.nearyou.app.push.FcmRegistrationOutcome
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationRow
@@ -62,6 +64,7 @@ import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.rememberSharedLabelSize
+import id.nearyou.app.ui.components.sidewaysSwipeIsNoTap
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.app_name
@@ -211,14 +214,20 @@ fun AppShellScreen(
     // mobile-fcm-token-registration — the single session-active hook (design D4). The authenticated shell is
     // where every authenticated path converges (cold-start, sign-in, signup), so registering here fires once
     // per authenticated entry, never while unauthenticated (the shell is composed only behind the auth gate),
-    // and without coupling AuthRepository to push. Fire-and-forget on the shell's composition scope:
-    // registerCurrentToken() acquires+registers the current token (launched so it never blocks); the refresh
-    // collector then re-registers a rotated token for the shell's lifetime (cancelled on sign-out, when the
-    // shell leaves composition). registration NEVER delays navigation (the shell is already composed).
+    // and without coupling AuthRepository to push. Fire-and-forget on the shell's composition scope: the refresh
+    // collector re-registers a rotated token for the shell's lifetime (cancelled on sign-out, when the shell
+    // leaves composition). registration NEVER delays navigation (the shell is already composed).
     val fcmRegistrar = koinInject<FcmTokenRegistrar>()
-    LaunchedEffect(Unit) {
-        launch { fcmRegistrar.registerCurrentToken() }
-        fcmRegistrar.observeTokenRefreshes()
+    LaunchedEffect(Unit) { fcmRegistrar.observeTokenRefreshes() }
+    // Acquires + registers on the first resume, and again on a later one only while there was no token: iOS has none
+    // before the notification permission, which the user can give in Settings while the app is in the background.
+    val pushScope = rememberCoroutineScope()
+    var tokenMissing by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (tokenMissing) {
+            tokenMissing = false // one registration at a time: another resume can come while it is on its way
+            pushScope.launch { tokenMissing = fcmRegistrar.registerCurrentToken() == FcmRegistrationOutcome.NoTokenAvailable }
+        }
     }
 
     Scaffold(
@@ -243,7 +252,7 @@ fun AppShellScreen(
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
-        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).sidewaysSwipeIsNoTap()) {
             CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {

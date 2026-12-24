@@ -1,8 +1,10 @@
 package id.nearyou.app.notifications
 
-/** A [NotificationPermissionController] test double — returns a scripted [status] and records [requestCount]. */
+/** A [NotificationPermissionController] test double — returns a scripted [status] / [requestResult] and records [requestCount]. */
 class FakeNotificationPermissionController(
     var status: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
+    private val requestResult: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
+    override val asksWithoutRationale: Boolean = false,
 ) : NotificationPermissionController {
     var requestCount: Int = 0
         private set
@@ -11,6 +13,6 @@ class FakeNotificationPermissionController(
 
     override suspend fun request(): NotificationPermissionStatus {
         requestCount++
-        return NotificationPermissionStatus.GRANTED
+        return requestResult
     }
 }

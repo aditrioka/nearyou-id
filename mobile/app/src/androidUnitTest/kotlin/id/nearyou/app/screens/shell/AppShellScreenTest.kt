@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.shell
 
+import android.os.Looper
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,6 +93,7 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileApiClient
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.push.FakeFcmTokenProvider
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.ScrollPlace
@@ -148,12 +151,14 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
@@ -1588,6 +1593,108 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(NOTIF_EMPTY).assertDoesNotExist()
             assertEquals(2, notifFake.loadInvocationCount, "entering with a risen badge re-fetched once, no pull-to-refresh")
+        }
+    }
+
+    // mobile-home-tab-host § "A sideways swipe on a section opens nothing": the lifted finger opened the row.
+    @Test
+    fun aSidewaysSwipeOnARow_opensNothing_andATapStillDoes() {
+        installKoin(chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1")), null)))
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme { AppShellScreen(onOpenComposer = {}, onOpenChatThread = { id, _, _, _ -> opened += id }) }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            val notification = onNode(hasText(NOTIF_COPY, substring = true) and hasClickAction())
+            listOf(80.dp, (-80).dp).forEach { dx -> notification.performTouchInput { swipe(center, center + Offset(dx.toPx(), 0f)) } }
+            waitForIdle()
+            notification.performTouchInput {
+                down(center)
+                listOf(80.dp, (-80).dp).forEach { moveBy(Offset(it.toPx(), 0f)) }
+                up()
+            }
+            waitForIdle()
+            assertEquals(emptyList(), notifFake.markReadIds.toList(), "a swipe is not a tap, not even back to where it began")
+            notification.performClick()
+            waitUntil(timeoutMillis = 5_000) { notifFake.markReadIds.size == 1 }
+
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_ROW_TAG).performTouchInput { swipe(center, center + Offset(80.dp.toPx(), 0f)) }
+            waitForIdle()
+            assertEquals(emptyList(), opened)
+            onNodeWithTag(CONVERSATION_ROW_TAG).performClick()
+            waitForIdle()
+            assertEquals(listOf("c1"), opened)
+        }
+    }
+
+    // A thumb moves in an arc: it starts more sideways than vertical. The list must still take it.
+    @Test
+    fun aSlantedThumbMovement_stillScrollsTheList_andOpensNothing() {
+        installKoin()
+        notifFake.serve((1..60).map { agedNotification(it) })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+            assertEquals("NOTIF_1", placeOf(NOTIFICATIONS_LIST_TAG).row, "precondition: at the top")
+            onNodeWithTag(NOTIFICATIONS_LIST_TAG).performTouchInput {
+                down(center)
+                // First past the touch slop sideways only, then mostly up.
+                val slop = viewConfiguration.touchSlop
+                moveBy(Offset(-1.2f * slop, -0.8f * slop))
+                repeat(5) { moveBy(Offset(-0.5f * slop, -40.dp.toPx())) }
+                up()
+            }
+            waitForIdle()
+            assertNotEquals("NOTIF_1", placeOf(NOTIFICATIONS_LIST_TAG).row)
+            assertEquals(emptyList(), notifFake.markReadIds.toList())
+        }
+    }
+
+    // mobile-fcm-token-registration: iOS has no token without permission, which can appear while the app is away.
+    @Test
+    fun pushToken_isAskedAgainOnResume_onlyWhileThereWasNone() {
+        val tokens = FakeFcmTokenProvider(token = null)
+        val outcomes = mutableListOf<String>()
+        installKoin(extra = module { single { fakeFcmTokenRegistrar(tokens) { outcomes += it } } })
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+
+        fun comeBack() {
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+        }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { outcomes.size == 1 }
+            assertTrue("no_token" in outcomes.single(), "$outcomes")
+            tokens.token = "tok-1"
+            comeBack()
+            comeBack() // e.g. a system prompt answered while the first registration is still on its way
+            // The request answers off the main thread; its outcome lands on the main looper.
+            waitUntil(timeoutMillis = 5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                outcomes.size == 2
+            }
+            assertTrue("registered" in outcomes.last().substringAfter("outcome="), "$outcomes")
+            comeBack()
+            waitForIdle()
+            assertEquals(2, tokens.currentTokenCalls, "a registered device is left alone")
         }
     }
 

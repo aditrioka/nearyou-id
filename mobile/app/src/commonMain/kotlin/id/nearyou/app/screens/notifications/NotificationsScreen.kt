@@ -1,12 +1,14 @@
 package id.nearyou.app.screens.notifications
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +37,7 @@ import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.app.ui.components.PinToTopOnPrepend
 import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
+import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
@@ -191,16 +195,24 @@ private fun NotificationsContent(
     clock: Clock = Clock.System,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            // The 48dp of the "Tandai semua dibaca" button even while it is absent, so the title holds still between
-            // loading and the list, and matches the Pesan header across a section switch.
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        val title = stringResource(Res.string.notifications_title)
+        val titleStyle = MaterialTheme.typography.titleLarge
+        // At large text the action wraps below the title, and the title shrinks only when it alone is too wide.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.notifications_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
+                text = title,
+                autoSize = rememberSharedLabelSize(listOf(title), titleStyle),
+                style = titleStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // The 48dp of the "Tandai semua dibaca" button even while it is absent, so the title holds still between
+                // loading and the list, and matches the Pesan header across a section switch.
+                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight(),
             )
             if (uiState is NotificationsUiState.Content) {
                 TextButton(onClick = onMarkAllRead) {

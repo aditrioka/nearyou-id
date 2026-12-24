@@ -1,15 +1,22 @@
 package id.nearyou.app.screens.profile
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,6 +24,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -30,6 +38,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -79,6 +91,7 @@ import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
 import id.nearyou.app.ui.components.POST_CARD_EDITED_LABEL_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_REPORT_ITEM_TAG
+import id.nearyou.app.ui.components.assertSharedLabels
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
@@ -88,11 +101,14 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
+private const val CITY = "Jakarta Selatan"
 private const val OTHER_UUID = "11111111-1111-1111-1111-111111111111"
 
 private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdProvider {
@@ -269,6 +285,111 @@ class ProfileScreenTest {
             onNodeWithTag(PROFILE_EDIT_TAG).performClick()
             assertEquals(1, editOpened, "tapping Edit Profil invokes onEditProfile")
         }
+
+    /** A Premium viewer's own header, with a city and a joined date. */
+    @Composable
+    private fun LargeTextHeader() =
+        ProfileHeader(
+            profile =
+                FakeProfileFlow.sampleProfile("self-1", isSelf = true)
+                    .copy(displayName = "Raka Pratama", isPremium = true, locationCity = CITY, joinedAt = "2026-12-14T03:00:00Z"),
+            followedByViewer = false,
+            isFollowInFlight = false,
+            onToggleFollow = {},
+            isOpeningChat = false,
+            onSendMessage = null,
+            onBlock = {},
+            onReport = {},
+            onOpenFollowList = { _, _ -> },
+            onEditProfile = {},
+        )
+
+    // mobile-profile § "The profile header stays readable at large text sizes": "Postingan" broke inside the word.
+    private fun assertStatLabels(
+        fontScale: Float,
+        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
+    ) = assertSharedLabels(
+        names = listOf("Postingan", "Pengikut", "Mengikuti"),
+        normalSize = 12f,
+        width = 320.dp,
+        fontScale = fontScale,
+        content = { LargeTextHeader() },
+        check = check,
+    )
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun statLabels_at200Percent_areWholeAtOneSharedSizeAboveTheNormalOne() =
+        assertStatLabels(fontScale = 2f) { labels, sizes ->
+            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
+            assertTrue(sizes.all { it > 6f }, "6sp is the unscaled size at 2.0: $sizes")
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun statLabels_keepTheirSizeAtTheNormalFontScale() =
+        assertStatLabels(fontScale = 1f) { labels, sizes ->
+            assertTrue(12f in sizes, "$sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    private fun largeTextHeader(
+        fontScale: Float,
+        check: ComposeUiTest.() -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NearYouTheme { Box(Modifier.width(320.dp)) { LargeTextHeader() } }
+            }
+        }
+        check()
+    }
+
+    private fun SemanticsNodeInteraction.lines(): List<String> {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        return List(layout.lineCount) { layout.layoutInput.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim() }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumName_at200Percent_breaksOnlyBetweenWords_withTheBadgeBelow() =
+        largeTextHeader(fontScale = 2f) {
+            val name = onNodeWithText("Raka Pratama")
+            assertEquals(listOf("Raka", "Pratama"), name.lines())
+            assertTrue(onNodeWithText("Premium").getUnclippedBoundsInRoot().top >= name.getUnclippedBoundsInRoot().bottom)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumBadge_staysBesideTheNameAtTheNormalFontScale() =
+        largeTextHeader(fontScale = 1f) {
+            assertTrue(
+                onNodeWithText("Premium").getUnclippedBoundsInRoot().left > onNodeWithText("Raka Pratama").getUnclippedBoundsInRoot().right,
+            )
+        }
+
+    /** The top of the city text and of the joined date, once both are one line. */
+    private fun cityAndJoinedTops(
+        fontScale: Float,
+        check: (city: Dp, joined: Dp) -> Unit,
+    ) = largeTextHeader(fontScale) {
+        assertEquals(listOf("Gabung Des 2026"), onNodeWithTag(PROFILE_JOINED_TAG).lines(), "the joined date moves as a whole")
+        check(onNodeWithText(CITY).getUnclippedBoundsInRoot().top, onNodeWithTag(PROFILE_JOINED_TAG).getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun joinedDate_at200Percent_movesBelowTheCityAsAWhole() =
+        cityAndJoinedTops(fontScale = 2f) { city, joined -> assertTrue(joined > city, "$joined should be below $city") }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun joinedDate_sharesTheCityLineAtTheNormalFontScale() =
+        cityAndJoinedTops(
+            fontScale = 1f,
+        ) { city, joined -> assertEquals(city, joined) }
 
     @Test
     fun nullBio_rendersNoBioRow() =

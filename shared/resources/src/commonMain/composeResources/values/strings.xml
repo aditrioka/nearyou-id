@@ -121,7 +121,7 @@
 
     <!-- mobile-post-editing: the Premium post-editing UI (edit own post within 30 min) + the "Diedit" label
          + the "Riwayat edit" history. cta_activate_premium / signin_error_network / cta_retry / cta_close /
-         cta_cancel / post_create_char_counter / timeline_loading are reused (declared elsewhere). -->
+         cta_cancel / post_create_char_counter / loading are reused (declared elsewhere). -->
     <string name="cta_edit_post">Edit</string>
     <string name="post_edit_title">Edit postingan</string>
     <string name="post_edit_content_placeholder">Ubah isi postingan…</string>
@@ -276,7 +276,7 @@
          `post_detail_reply_cap_upsell` is newly authored parallel to the like-cap copy). The other
          keys are derived Bahasa Indonesia copy consistent with the Mobile #3-#8 register — FLAGGED FOR
          UX REVIEW. `post_detail_posted_from_no_city` is the empty-`city_name` variant (date only, no
-         dangling "dari ,"). The replies-loading + screen-loading states REUSE `timeline_loading`; the
+         dangling "dari ,"). The replies-loading state REUSES `loading`; the
          error state REUSES `signin_error_network` + `cta_retry` (all declared above) — no new keys. -->
     <string name="post_detail_posted_from" formatted="true">Diposting dari %1$s, %2$s</string>
     <string name="post_detail_posted_from_no_city" formatted="true">Diposting %1$s</string>
@@ -349,7 +349,7 @@
     <!-- mobile-settings-screen (mockup frame 16 "Pengaturan"). Grouped settings list: AKUN /
          PREMIUM / PRIVASI / LAINNYA. The "Privasi & data" row + the consent sub-screen REUSE
          consent_title + the consent_*_label/desc toggle strings (mobile-analytics-consent); the
-         block-list error/loading REUSE signin_error_network + cta_retry + timeline_loading; the
+         block-list error/loading REUSE signin_error_network + cta_retry + loading; the
          @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. The
          Premium/DESIGN rows are rendered but DEFERRED (no backend yet) — activation shows
          settings_coming_soon. Copy consistent with the Mobile #3-#8 register — FLAGGED FOR UX REVIEW. -->
@@ -689,7 +689,7 @@
 
     <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 § Suspension UX
          (the "Ajukan banding" entry on the banned sign-in screen, for a suspension and a permanent ban
-         alike) + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
+         alike) + docs/08 Open Decision #2. Reuses cta_retry / loading /
          timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
     <string name="appeal_back_cd">Kembali</string>

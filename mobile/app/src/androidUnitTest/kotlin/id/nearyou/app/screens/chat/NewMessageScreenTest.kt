@@ -37,6 +37,7 @@ import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.NewMessageRoute
@@ -100,6 +101,7 @@ class NewMessageScreenTest {
                         FakeNotificationPermissionController(NotificationPermissionStatus.GRANTED)
                     }
                     single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = true) }
+                    single { fakeFcmTokenRegistrar() }
                 },
             )
         }

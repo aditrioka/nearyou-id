@@ -16,8 +16,8 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * One in-app notification, mirroring the **shipped** backend serialization in
  * `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationDto`) —
- * which is **mixed-case, NOT uniformly snake_case** (design D2), and which the stale `in-app-notifications`
- * spec prose does NOT accurately describe. The field names are regenerated from the shipped DTO:
+ * which is **mixed-case, NOT uniformly snake_case** (design D2). The `in-app-notifications` spec names the
+ * same fields (§ "GET /api/v1/notifications paginated list"):
  *  - bare camelCase (no `@SerialName`): `id`, `type`;
  *  - `@SerialName` snake_case: `actor_user_id`, `actor_username`, `actor_display_name`, `target_type`,
  *    `target_id`, `body_data`, `created_at`, `read_at`.
@@ -55,16 +55,16 @@ data class NotificationListResponse(
 )
 
 /**
- * The unread-count body, mirroring the shipped `UnreadCountResponse`: `{ "count": <Long> }` — NOT the
- * stale spec's `unread_count`. The default `0` makes the stale-key shape parse to an absent count (the
- * negative-regression guard), and tolerates a malformed body without throwing.
+ * The unread-count body, mirroring the shipped `UnreadCountResponse`: `{ "count": <Long> }` — NOT
+ * `unread_count`. The default `0` makes that wrong key parse to an absent count (the negative-regression
+ * guard), and tolerates a malformed body without throwing.
  */
 @Serializable
 data class UnreadCountDto(val count: Long = 0)
 
 /**
- * The read-all body, mirroring the shipped `ReadAllResponse`: `{ "marked_read": <Int> }` — NOT the stale
- * spec's `marked`. Default `0` for the same negative-regression + tolerance reasons as [UnreadCountDto].
+ * The read-all body, mirroring the shipped `ReadAllResponse`: `{ "marked_read": <Int> }` — NOT
+ * `marked`. Default `0` for the same negative-regression + tolerance reasons as [UnreadCountDto].
  */
 @Serializable
 data class ReadAllResponseDto(

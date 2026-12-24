@@ -40,6 +40,7 @@ import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.ConversationPickerRoute
@@ -122,6 +123,7 @@ class ConversationPickerScreenTest {
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationPermissionController> { FakeNotificationPermissionController(notificationStatus) }
                     single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = promptClaimed) }
+                    single { fakeFcmTokenRegistrar() }
                 },
             )
         }

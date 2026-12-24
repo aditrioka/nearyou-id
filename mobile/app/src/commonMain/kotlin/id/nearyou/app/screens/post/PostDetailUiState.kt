@@ -59,7 +59,7 @@ fun ReplyDto.toUi(selfUserId: String? = null): ReplyUi =
  * [Content] replies are [ReplyUi] (`authorId` carried for the authorship gates only, never rendered). Exhaustive — no generic fallthrough.
  */
 sealed interface RepliesUiState {
-    /** Fetch in-flight (incl. the pre-first-load window) → loading copy (`timeline_loading`). */
+    /** Fetch in-flight (incl. the pre-first-load window) → loading copy (`loading`). */
     data object Loading : RepliesUiState
 
     /** `Loaded`, non-empty → the reply-card list. */
