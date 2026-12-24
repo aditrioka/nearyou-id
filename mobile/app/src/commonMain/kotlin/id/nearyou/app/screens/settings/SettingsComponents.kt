@@ -4,13 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -19,70 +20,71 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.nearyou.app.ui.components.BackNavigationIcon
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.ic_arrow_back
 import id.nearyou.resources.generated.resources.ic_chevron_right
 import id.nearyou.resources.generated.resources.ic_workspace_premium_filled
-import id.nearyou.resources.generated.resources.settings_back_description
 import id.nearyou.resources.generated.resources.settings_premium_perk_description
 import id.nearyou.resources.theme.premiumBadge
+import id.nearyou.resources.theme.rowSmall
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Shared chrome for the `mobile-settings` pushed-overlay surfaces (Settings, block list, consent). A
- * status-bar-inset top bar with an `arrow_back` affordance + a title — these screens own their Scaffold
- * (root-stack overlays, the `PostDetailScreen` precedent), so the bar applies its own
- * [statusBarsPadding] (2026-06-10 audit, finding 06-#4). All copy via `:shared:resources`.
+ * The top bar of Pengaturan, of the pages it opens and of the appeal page: the shared 48 dp bar with a back button and
+ * a text title, and a thin line below it because the page scrolls under a bar of the same color.
  */
 @Composable
 fun SettingsTopBar(
     title: String,
     onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_arrow_back),
-                contentDescription = stringResource(Res.string.settings_back_description),
-            )
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 8.dp),
+    Column {
+        NearYouTopBar(
+            navigationIcon = { BackNavigationIcon(onBack = onBack) },
+            actions = actions,
+            title = { TopBarTitle(title) },
         )
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }
 
-/**
- * A grouped-list section header (AKUN / PREMIUM / PRIVASI / LAINNYA), per mockup frame 16: `labelMedium`
- * in the primary colour at extra-bold weight (the frame's 12/800, #614).
- */
+/** A thin line between groups of rows. */
 @Composable
-fun SettingsSectionHeader(text: String) {
+fun SettingsSectionLine() {
+    HorizontalDivider(modifier = Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest)
+}
+
+/** The heading of a group of rows ("Akun", "Premium", "Privasi", "Lainnya"). Every group but the [first] has a line above it. */
+@Composable
+fun SettingsSectionHeader(
+    text: String,
+    first: Boolean = false,
+) {
+    if (!first) SettingsSectionLine()
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+        style = MaterialTheme.typography.rowSmall.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = if (first) 10.dp else 12.dp, end = 16.dp, bottom = 6.dp)
+                .semantics { heading() },
     )
 }
 
 /**
- * One settings list row: a leading Material vector [icon], a [title] + optional [subtitle], and a
+ * One settings list row, at least 48 dp high: a leading Material vector [icon] (or none), a [title] + optional [subtitle], and a
  * trailing affordance — a chevron (navigational rows), an M3 [Switch] (toggle rows), or nothing. The
  * whole row is tappable: it fires [onClick], or [onSwitchChange] on a toggle row. A disabled row ([enabled] = false — the
  * username proactive cooldown) is not clickable and mutes its title/icon/chevron to the M3 disabled alpha,
@@ -99,9 +101,9 @@ fun SettingsSectionHeader(text: String) {
  */
 @Composable
 fun SettingsRow(
-    icon: DrawableResource,
+    icon: DrawableResource?,
     title: String,
-    onClick: () -> Unit,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     trailing: SettingsRowTrailing = SettingsRowTrailing.Chevron,
@@ -131,25 +133,28 @@ fun SettingsRow(
             modifier
                 .fillMaxWidth()
                 .then(interaction)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // The leading icon is decorative; the row title is the label.
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = leadingTint.copy(alpha = alpha),
-            modifier = Modifier.size(24.dp),
-        )
+        if (icon != null) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = leadingTint.copy(alpha = alpha),
+                modifier = Modifier.size(22.dp),
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.rowText.copy(fontWeight = FontWeight.SemiBold),
                     color = titleColor.copy(alpha = alpha),
                     // fill = false: the badge sits right after a short title, and a long one wraps before it.
                     modifier = Modifier.weight(1f, fill = false),
@@ -159,16 +164,16 @@ fun SettingsRow(
                         painter = painterResource(Res.drawable.ic_workspace_premium_filled),
                         contentDescription = stringResource(Res.string.settings_premium_perk_description),
                         tint = MaterialTheme.colorScheme.premiumBadge.copy(alpha = alpha),
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.rowSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
         }
@@ -178,7 +183,7 @@ fun SettingsRow(
                     painter = painterResource(Res.drawable.ic_chevron_right),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             SettingsRowTrailing.SwitchControl ->
                 // The row owns the toggle (above); a null callback keeps the Switch out of the a11y tree.
@@ -200,16 +205,4 @@ enum class SettingsRowTrailing {
     Chevron,
     SwitchControl,
     None,
-}
-
-/** A centered single-line message used by the block-list/consent loading-empty-error states. */
-@Composable
-fun SettingsCenteredMessage(message: String) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(24.dp),
-    )
 }

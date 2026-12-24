@@ -145,6 +145,11 @@
   /* bar logo Beranda: 48dp, logo 28dp (compact-shell-bars) */
   .appbar.center { justify-content:center; padding:0 16px; height:48px; }
   .appbar .logo { width:28px; height:28px; color:var(--primary); display:block; }
+  /* bar judul halaman Pengaturan: 48dp, garis 1dp di bawah (compact-settings-signin) */
+  .appbar.page { height:48px; padding:0 8px 0 4px; border-bottom:1px solid var(--sc-highest); }
+  .appbar.page .iconbtn.lead { margin-left:0; color:var(--on-surface); }
+  .appbar.page .title { font-size:17px; line-height:24px; font-weight:700; }
+  .btn.pill { height:36px; border-radius:18px; padding:0 16px; font-size:14px; font-weight:700; }
 
   /* radius slider (M3 Slider, 4 posisi diskret — spek docs/02: 10/20/50/100 km), di dalam lembar radius (frame 25). */
   .slider { position:relative; height:24px; }
@@ -514,16 +519,26 @@
   .switch.off { background:var(--sc-highest); border:2px solid var(--outline); }
   .switch.off::after { content:''; position:absolute; left:5px; top:5px; width:16px; height:16px;
     border-radius:50%; background:var(--outline); }
-  .set-h { padding:16px 16px 6px; font-size:12px; font-weight:800; color:var(--primary);
-    letter-spacing:.4px; }
-  .sitem { display:flex; gap:16px; padding:11px 16px; align-items:center; }
+  /* judul kelompok dan baris Pengaturan (compact-settings-signin): baris min 48dp, garis di atas tiap kelompok */
+  .set-h { padding:12px 16px 6px; margin-top:4px; border-top:1px solid var(--sc-highest);
+    font-size:13px; line-height:18px; font-weight:700; color:var(--primary); }
+  .set-h:first-child { padding-top:10px; margin-top:0; border-top:0; }
+  .set-line { margin-top:4px; border-top:1px solid var(--sc-highest); }
+  .sitem { display:flex; gap:16px; min-height:48px; padding:7px 16px; align-items:center; }
   .sitem .si { color:var(--on-surface-variant); font-size:22px; flex:none; }
   .sitem .smid { flex:1; min-width:0; }
-  .sitem .st1 { font-size:14.5px; font-weight:600; display:flex; align-items:center; gap:6px; }
-  .sitem .st1 .ms { font-size:14px; color:var(--premium); }
-  .sitem .st2 { font-size:12px; color:var(--on-surface-variant); margin-top:1px;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sitem .st1 { font-size:15px; line-height:20px; font-weight:600; display:flex; align-items:center; gap:5px; }
+  .sitem .st1 .ms { font-size:15px; color:var(--premium); }
+  .sitem .st2 { font-size:13px; line-height:18px; color:var(--on-surface-variant); margin-top:1px; }
   .sitem .chev { color:var(--on-surface-variant); font-size:20px; flex:none; }
+  .set-note { padding:12px 16px 8px; font-size:14px; line-height:20px; color:var(--on-surface-variant); }
+  /* baris orang (UserRow, flat-post-rows): avatar 40dp, nama 15/700, @handle 14 */
+  .uitem { display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid var(--sc-highest); }
+  .uitem .uavatar { width:40px; height:40px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+    background:var(--primary-container); color:var(--on-primary-container); font-size:14px; font-weight:700; }
+  .uitem .who { flex:1; min-width:0; }
+  .uitem .n { font-size:15px; line-height:20px; font-weight:700; }
+  .uitem .h { font-size:14px; line-height:20px; color:var(--on-surface-variant); }
   .dialog-wrap { position:absolute; inset:0; z-index:28; background:rgba(14,18,32,.56);
     display:flex; align-items:center; justify-content:center; padding:0 28px; }
   .dialog { background:var(--sc-high); border-radius:28px; padding:24px; width:100%; }
@@ -548,18 +563,16 @@
   .feat { display:flex; gap:10px; align-items:center; font-size:12.5px; font-weight:500; padding:4px 0; }
   .feat .ms { font-size:17px; color:var(--success); flex:none; }
 
-  /* ===== undang teman (ReferralScreen) — M3 type scale: bodyMedium 14/20, labelLarge 14/20 w500,
-     headlineSmall 24/32; shapes.medium = 12dp ===== */
-  .ref { padding:16px 24px; }
-  .ref .r-body { font-size:14px; line-height:20px; color:var(--on-surface-variant); }
-  .ref .r-label { font-size:14px; line-height:20px; font-weight:500; margin-top:24px; }
-  .ref .r-code { margin-top:8px; background:var(--surface-variant); border-radius:12px;
-    padding:20px 16px; text-align:center; font-size:24px; line-height:32px; }
-  .ref .r-actions { display:flex; gap:8px; margin-top:12px; }
-  .ref .r-actions .btn { flex:1; }
-  .ref .r-count { font-size:24px; line-height:32px; margin-top:4px; }
-  .ref .r-reward { margin-top:16px; background:var(--primary-container); color:var(--on-primary-container);
+  /* ===== undang teman (ReferralScreen, compact-settings-signin) ===== */
+  .ref .r-row { display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:10px 16px; border-bottom:1px solid var(--sc-highest); }
+  .ref .r-label { font-size:13px; line-height:18px; color:var(--on-surface-variant); }
+  .ref .r-code { font-size:22px; line-height:28px; font-weight:700; letter-spacing:1px; }
+  .ref .r-row.count { padding:14px 16px; font-size:15px; line-height:20px; font-weight:600; }
+  .ref .r-row.count b { font-weight:700; }
+  .ref .r-reward { margin:12px 16px 0; background:var(--primary-container); color:var(--on-primary-container);
     border-radius:12px; padding:16px; font-size:14px; line-height:20px; }
+  .ref .btn.wide { display:flex; height:48px; border-radius:24px; margin:12px 16px; font-weight:700; }
   /* M3 Snackbar: inverseSurface, extraSmall shape (4dp) */
   .snackbar { position:absolute; left:12px; right:12px; bottom:28px; z-index:25;
     background:var(--inverse-surface); color:var(--inverse-on-surface); border-radius:4px;
@@ -1803,17 +1816,20 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
+      <header class="appbar center">
+        <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+          <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+          <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+          <path d="M64.2,73.7 L56.7,73.7"/>
+          <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </header>
       <div class="content" style="display:flex; flex-direction:column; padding:0 28px;">
-        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0;">
-          <svg class="logo" style="width:96px; height:96px;" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
-            <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
-            <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
-            <path d="M64.2,73.7 L56.7,73.7"/>
-            <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
-          </svg>
+        <div style="flex:1; display:flex; align-items:center;">
+          <div style="font-size:32px; line-height:40px; font-weight:800; letter-spacing:-.6px;">Lihat yang terjadi di sekitarmu</div>
         </div>
-        <div style="display:flex; flex-direction:column; gap:12px; padding-bottom:28px;">
+        <div style="display:flex; flex-direction:column; gap:12px; padding-bottom:36px;">
           <div class="authbtn">
             <svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34 5.8 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.7-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34 5.8 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.7l6.2 5.2C36.9 40.2 44 35 44 24c0-1.3-.1-2.7-.4-3.9z"/></svg>
             Masuk dengan Google
@@ -1822,11 +1838,7 @@
             <svg viewBox="0 0 20 24" fill="currentColor"><path d="M16.7 12.9c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.86-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3.1 2.4 1.2-.05 1.7-.8 3.2-.8s1.9.8 3.2.77c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0-.01-2.5-1-2.5-3.9zM14.4 5.6c.7-.8 1.1-1.9 1-3.1-1 .04-2.2.66-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>
             Masuk dengan Apple
           </div>
-          <div style="font-size:11px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:4px;">
-            Khusus 18 tahun ke atas. Dengan melanjutkan, kamu menyetujui<br>
-            <span style="color:var(--primary); font-weight:600;">Ketentuan Layanan</span> dan
-            <span style="color:var(--primary); font-weight:600;">Kebijakan Privasi</span>.
-          </div>
+          <div style="font-size:13px; line-height:18px; color:var(--on-surface-variant); text-align:center; margin-top:4px;">Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID</div>
           <div style="text-align:center;"><span class="textbtn">Pertanyaan umum</span></div>
         </div>
       </div>
@@ -1834,11 +1846,14 @@
     </div>
     <div class="cap">
       <h3>13 · Masuk</h3>
-      <p>Logo brand tanpa teks (clean) · CTA persis string shipped (<i>cta_signin_google</i>) ·
+      <p>Bar 48dp dengan logo 28dp di tengah (panah kembali di kiri saat dibuka dari mode tamu) · judul 32sp
+        <i>onboarding_nearby_title</i> di tengah ruang di atas tombol, tombol di bawah layar; saat tidak muat, isinya
+        bisa digulir · “Sesi kamu berakhir”, pesan gagal, dan “Ajukan banding” muncul tepat di atas tombol ·
+        CTA persis string shipped (<i>cta_signin_google</i>), di app berupa tombol biru 48dp ·
         Google OIDC sudah ada di app; tombol Apple = rencana iOS (kolom <i>apple_id_hash</i> +
-        <i>apple_relay_email</i> sudah di schema V2) · catatan 18+ sesuai age gate produk ·
+        <i>apple_relay_email</i> sudah di schema V2) · keterangan akun = <i>account_separation_disclosure</i> ·
         TextButton "Pertanyaan umum" → frame 24, supaya bisa dibaca tanpa akun.</p>
-      <span class="tag ada">Google sign-in sudah ada — Apple direncanakan</span>
+      <span class="tag ada">Sudah ada di app (compact-settings-signin) — tombol Apple direncanakan</span>
     </div>
   </article>
 
@@ -1887,39 +1902,42 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 24px;">
-        <div style="padding-top:64px;">
-          <span class="ms" style="font-size:40px; color:var(--primary);">shield_person</span>
-          <div style="font-size:25px; font-weight:800; margin-top:16px;">Privasi &amp; data</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:10px;">
-            Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan.
+      <header class="appbar center">
+        <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+          <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+          <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+          <path d="M64.2,73.7 L56.7,73.7"/>
+          <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="padding:16px 16px 0; font-size:24px; line-height:30px; font-weight:800;">Privasi &amp; data</div>
+        <div class="set-note">Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan.</div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Analitik penggunaan</div>
+            <div class="st2">Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)</div>
           </div>
-          <div style="display:flex; align-items:center; gap:14px; margin-top:28px;">
-            <div style="flex:1;">
-              <div style="font-size:14.5px; font-weight:600;">Analitik penggunaan</div>
-              <div style="font-size:12px; color:var(--on-surface-variant); margin-top:1px;">Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)</div>
-            </div>
-            <span class="switch on"></span>
+          <span class="switch off"></span>
+        </div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Laporan crash</div>
+            <div class="st2">Laporkan crash otomatis untuk perbaikan bug (Sentry)</div>
           </div>
-          <div style="display:flex; align-items:center; gap:14px; margin-top:20px;">
-            <div style="flex:1;">
-              <div style="font-size:14.5px; font-weight:600;">Laporan crash</div>
-              <div style="font-size:12px; color:var(--on-surface-variant); margin-top:1px;">Laporkan crash otomatis untuk perbaikan bug (Sentry)</div>
-            </div>
-            <span class="switch on"></span>
+          <span class="switch on"></span>
+        </div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Personalisasi iklan</div>
+            <div class="st2">Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)</div>
           </div>
-          <div style="display:flex; align-items:center; gap:14px; margin-top:20px;">
-            <div style="flex:1;">
-              <div style="font-size:14.5px; font-weight:600;">Personalisasi iklan</div>
-              <div style="font-size:12px; color:var(--on-surface-variant); margin-top:1px;">Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)</div>
-            </div>
-            <span class="switch off"></span>
-          </div>
+          <span class="switch off"></span>
         </div>
         <div style="flex:1;"></div>
-        <div style="display:flex; flex-direction:column; gap:8px; padding-bottom:24px; align-items:center;">
-          <span class="btn filled" style="width:100%; height:48px;">Simpan &amp; lanjutkan</span>
-          <span class="textbtn" style="padding:8px;">Lewati untuk sekarang</span>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Simpan &amp; lanjutkan</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -1927,9 +1945,12 @@
     <div class="cap">
       <h3>15 · Persetujuan analitik</h3>
       <p>Seluruh copy persis strings.xml shipped (<i>consent_title/explainer</i>, 3 pasang
-        <i>label/desc</i>: Amplitude / Sentry / AdMob UMP, <i>consent_cta_continue</i>, <i>consent_skip</i>)
-        · M3 Switch per kategori · preferensi bisa diubah lagi dari Pengaturan (frame 16).</p>
-      <span class="tag ada">Sudah ada di app — analytics-consent (#157)</span>
+        <i>label/desc</i>: Amplitude / Sentry / AdMob UMP, <i>consent_cta_continue</i>)
+        · bar 48dp dengan logo di tengah · pilihan awal: hanya Laporan crash yang menyala · baris yang sama dengan
+        Pengaturan, seluruh baris bisa disentuh · tombol di bawah layar; saat tidak muat, isinya bisa digulir ·
+        “Lewati untuk sekarang” (<i>consent_skip</i>) baru muncul setelah gagal menyimpan, bersama pesannya ·
+        preferensi bisa diubah lagi dari Pengaturan (frame 16 dan 27).</p>
+      <span class="tag ada">Sudah ada di app — analytics-consent (#157), tampilan compact-settings-signin</span>
     </div>
   </article>
 
@@ -1940,12 +1961,12 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar page">
         <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
         <span class="title">Pengaturan</span>
       </header>
       <div class="content">
-        <div class="set-h">AKUN</div>
+        <div class="set-h">Akun</div>
         <div class="sitem">
           <span class="ms si">person</span>
           <div class="smid"><div class="st1">Edit profil</div></div>
@@ -1959,7 +1980,7 @@
           </div>
           <span class="ms chev">chevron_right</span>
         </div>
-        <div class="set-h">PREMIUM</div>
+        <div class="set-h">Premium</div>
         <div class="sitem">
           <span class="ms si" style="color:var(--premium);">workspace_premium</span>
           <div class="smid">
@@ -1976,7 +1997,7 @@
           </div>
           <span class="ms chev">chevron_right</span>
         </div>
-        <div class="set-h">PRIVASI</div>
+        <div class="set-h">Privasi</div>
         <div class="sitem">
           <span class="ms si">lock</span>
           <div class="smid">
@@ -2019,7 +2040,7 @@
           <div class="smid"><div class="st1">Pengguna diblokir</div></div>
           <span class="ms chev">chevron_right</span>
         </div>
-        <div class="set-h">LAINNYA</div>
+        <div class="set-h">Lainnya</div>
         <div class="sitem">
           <span class="ms si">person_add</span>
           <div class="smid">
@@ -2038,6 +2059,7 @@
           <div class="smid"><div class="st1">Ketentuan &amp; kebijakan privasi</div></div>
           <span class="ms chev">chevron_right</span>
         </div>
+        <div class="set-line"></div>
         <div class="sitem">
           <span class="ms si" style="color:var(--error);">logout</span>
           <div class="smid"><div class="st1" style="color:var(--error);">Keluar</div></div>
@@ -2047,20 +2069,21 @@
     </div>
     <div class="cap">
       <h3>16 · Pengaturan</h3>
-      <p>Setiap entri dipetakan ke fungsionalitas terdokumentasi: Ganti username ✦ (docs/02 — Premium,
+      <p>Bar 48dp dengan garis tipis · baris minimal 48dp, garis di atas tiap kelompok dan di atas “Keluar”, judul
+        kelompok 13sp tebal; sekitar 12 baris utuh terlihat tanpa menggulir · setiap entri dipetakan ke fungsionalitas terdokumentasi: Ganti username ✦ (docs/02 — Premium,
         1×/30 hari; Free di-paywall), Perjalanan Premium (frame 9), Kelola langganan (RevenueCat wrap
         Play Billing), Profil privat ✦ dengan catatan grace 72 jam (docs/01), Sembunyikan jarak ✦
         (angka saja, kota tetap — docs/01), Privasi &amp; data (toggle consent #157), Pengguna diblokir
         (user-blocking shipped), Keluar. Baris yang shipped setelah frame ini dibuat ikut digambar dengan
         copy strings.xml: toggle preview chat di notifikasi (lokal perangkat), Tanda dibaca (semua tier, default aktif, berlaku dua arah; nonaktif sampai status tersimpan terbaca — chat-read-receipts), Undang teman (frame 20) dan Pertanyaan umum (frame 24).
         Unduh Data Saya (docs/03 § Data Export) dan Hapus akun (docs/03 § Account Deletion) juga shipped di
-        LAINNYA, mengapit Keluar, tapi sengaja tidak digambar (desain D5/D8, lihat <i>SettingsScreen.kt</i>);
+        Lainnya, mengapit Keluar, tapi sengaja tidak digambar (desain D5/D8, lihat <i>SettingsScreen.kt</i>);
         keduanya membuka dialog konfirmasi. Edit profil shipped (profile-edit #259, membuka frame 8);
         Perjalanan Premium dan Kelola langganan masih “Segera hadir” di app. Dua state baris Ganti username
         tidak digambar (docs/03 § Cooldown Messaging, “Username on downgrade”): Premium dalam cooldown 30 hari
         → baris nonaktif (judul/ikon pudar 38%), subjudul <i>username_cooldown_countdown</i>; Free yang pernah
-        ganti → banner <i>secondaryContainer</i> di atas AKUN dengan <i>username_retained_banner</i>.</p>
-      <span class="tag ada">Sudah ada di app — SettingsScreen (#249)</span>
+        ganti → banner <i>secondaryContainer</i> di atas Akun dengan <i>username_retained_banner</i>.</p>
+      <span class="tag ada">Sudah ada di app — SettingsScreen (#249), tampilan compact-settings-signin</span>
     </div>
   </article>
 
@@ -2225,39 +2248,40 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar page">
         <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
         <span class="title">Undang teman</span>
       </header>
       <div class="content ref">
-        <div class="r-body">Bagikan kode undanganmu. Setiap teman yang mendaftar dan aktif mendapat 1 minggu Premium — kamu juga dapat 1 minggu Premium saat referral ke-5 berhasil.</div>
-        <div class="r-label">Kode undanganmu</div>
-        <div class="r-code">k7m2qx9p</div>
-        <div class="r-actions">
-          <span class="btn outline">Salin kode</span>
-          <span class="btn filled">Bagikan</span>
+        <div class="set-note">Bagikan kode undanganmu. Setiap teman yang mendaftar dan aktif mendapat 1 minggu Premium — kamu juga dapat 1 minggu Premium saat referral ke-5 berhasil.</div>
+        <div class="set-line"></div>
+        <div class="r-row">
+          <div>
+            <div class="r-label">Kode undanganmu</div>
+            <div class="r-code">k7m2qx9p</div>
+          </div>
+          <span class="btn outline pill" style="color:var(--on-surface)">Salin kode</span>
         </div>
-        <div class="r-label" style="margin-top:28px;">Referral berhasil</div>
-        <div class="r-count">5 dari 5</div>
+        <div class="r-row count"><span>Referral berhasil</span><b>5 dari 5</b></div>
         <div class="r-reward">Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!</div>
+        <span class="btn filled wide">Bagikan</span>
       </div>
       <div class="snackbar">Kode disalin</div>
       <div class="handle"></div>
     </div>
     <div class="cap">
       <h3>20 · Undang teman (referral)</h3>
-      <p>Sub-layar Pengaturan › LAINNYA › “Undang teman” (baris entrinya kini digambar di frame 16)
-        dengan pola <i>ConsentSettingsScreen</i> / <i>BlockedUsersScreen</i>: <i>SettingsTopBar</i> + kolom
-        scroll padding 24/16. Copy persis strings.xml shipped (<i>referral_title/explainer/code_heading/
+      <p>Sub-layar Pengaturan › Lainnya › “Undang teman” (baris entrinya digambar di frame 16)
+        dengan pola frame 27: <i>SettingsTopBar</i> + kolom scroll, jarak samping 16. Copy persis strings.xml shipped (<i>referral_title/explainer/code_heading/
         copy_action/share_action/progress_heading/progress/reward_unlocked</i>, snackbar <i>referral_code_copied</i>)
-        · kode undangan di Surface <code>surfaceVariant</code> (shapes.medium, headlineSmall) · M3 OutlinedButton
-        “Salin kode” → clipboard + Snackbar, M3 Button “Bagikan” → menu berbagi bawaan ponsel dengan teks
+        · kode undangan 22sp dan tombol 36dp “Salin kode” → clipboard + Snackbar dalam satu baris (huruf besar: tombol
+        turun ke bawah kode), tombol 48dp selebar layar “Bagikan” → menu berbagi bawaan ponsel dengan teks
         <i>referral_share_message</i> (tanpa janji hadiah, tanpa tautan) · progres “X dari 5” (docs/01 § Referral System: 1 minggu
         Premium untuk teman, hadiah inviter di referral ke-5) · kartu <code>primaryContainer</code> hanya
-        saat <code>inviterRewardClaimed</code>; sebelum itu progres saja (mis. “3 dari 5”). Loading =
-        “Sedang memuat…”, error = pesan generik + “Coba lagi”. Terbuka untuk semua tier — tanpa
+        saat <code>inviterRewardClaimed</code>; sebelum itu progres saja (mis. “3 dari 5”). Memuat =
+        lingkaran putar dengan “Sedang memuat…”, gagal = tampilan frame 26 dengan pesan generik + “Coba lagi”. Terbuka untuk semua tier — tanpa
         paywall/upsell (spec <code>mobile-referral</code>). Kode sintetis.</p>
-      <span class="tag ada">Sudah ada di app — mobile-referral (#426), Bagikan (#434)</span>
+      <span class="tag ada">Sudah ada di app — mobile-referral (#426), Bagikan (#434), tampilan compact-settings-signin</span>
     </div>
   </article>
 
@@ -2464,7 +2488,7 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar page">
         <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
         <span class="title">Pertanyaan umum</span>
       </header>
@@ -2494,10 +2518,93 @@
     </div>
     <div class="cap">
       <h3>24 · Pertanyaan umum</h3>
-      <p>Halaman statis tanpa akun dan tanpa jaringan · dibuka dari Pengaturan (frame 16) dan layar Masuk
+      <p>Bar 48dp yang sama dengan Pengaturan · halaman statis tanpa akun dan tanpa jaringan · dibuka dari Pengaturan (frame 16) dan layar Masuk
         (frame 13) · jawaban selalu terbuka, tanpa accordion · tiga jawaban pertama = teks frame 23,
         sisanya docs/03 § 30-Day Release Hold Explanation dan copy kuota harian.</p>
-      <span class="tag ada">Sudah ada di app — FaqScreen (#720)</span>
+      <span class="tag ada">Sudah ada di app — FaqScreen (#720), bar compact-settings-signin</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 27 · PRIVASI & DATA -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar page">
+        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+        <span class="title">Privasi &amp; data</span>
+        <span class="spacer"></span>
+        <span class="btn filled pill">Simpan</span>
+      </header>
+      <div class="content">
+        <div class="set-note">Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan.</div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Analitik penggunaan</div>
+            <div class="st2">Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)</div>
+          </div>
+          <span class="switch off"></span>
+        </div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Laporan crash</div>
+            <div class="st2">Laporkan crash otomatis untuk perbaikan bug (Sentry)</div>
+          </div>
+          <span class="switch on"></span>
+        </div>
+        <div class="sitem">
+          <div class="smid">
+            <div class="st1">Personalisasi iklan</div>
+            <div class="st2">Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)</div>
+          </div>
+          <span class="switch off"></span>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>27 · Privasi &amp; data</h3>
+      <p>Dari Pengaturan › Privasi · penjelasan dan tiga pilihan yang sama dengan frame 15 (<i>ConsentChoices</i>) ·
+        “Simpan” (<i>settings_save</i>) di bar, jadi selalu terlihat; nonaktif selama menyimpan · gagal menyimpan:
+        pesan <i>consent_error_retryable</i> tepat di bawah bar, tidak ikut tergulir.</p>
+      <span class="tag ada">Sudah ada di app (compact-settings-signin)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 28 · PENGGUNA DIBLOKIR -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar page">
+        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+        <span class="title">Pengguna diblokir</span>
+      </header>
+      <div class="content">
+        <div class="uitem">
+          <span class="uavatar">IP</span>
+          <div class="who"><div class="n">Iseng Pratama</div><div class="h">@iseng.pratama</div></div>
+          <span class="btn outline pill" style="color:var(--on-surface)">Buka blokir</span>
+        </div>
+        <div class="uitem">
+          <span class="uavatar">GN</span>
+          <div class="who"><div class="n">Galih Nugraha</div><div class="h">@galih.n</div></div>
+          <span class="btn outline pill" style="color:var(--on-surface)">Buka blokir</span>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>28 · Pengguna diblokir</h3>
+      <p>Dari Pengaturan › Privasi · baris orang yang sama dengan daftar pengikut, tetapi hanya “Buka blokir” yang
+        bereaksi (nonaktif selama diproses) · huruf besar: tombolnya turun ke bawah nama, supaya
+        nama tetap utuh · kosong dan gagal memakai tampilan frame 26, memuat = lingkaran putar dengan “Sedang memuat…”.
+        Nama karangan.</p>
+      <span class="tag ada">Sudah ada di app (compact-settings-signin)</span>
     </div>
   </article>
 

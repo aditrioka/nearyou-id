@@ -9,11 +9,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -22,12 +25,14 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -87,10 +92,12 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
@@ -309,10 +316,10 @@ class SettingsScreenTest {
                 KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
             }
             onNodeWithText(TITLE).assertExists()
-            onNodeWithText("AKUN").assertExists()
-            onNodeWithText("PREMIUM").assertExists()
-            onNodeWithText("PRIVASI").assertExists()
-            onNodeWithText("LAINNYA").assertExists()
+            onNodeWithText("Akun").assertExists()
+            onNodeWithText("Premium").assertExists()
+            onNodeWithText("Privasi").assertExists()
+            onNodeWithText("Lainnya").assertExists()
         }
     }
 
@@ -340,21 +347,52 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun sectionHeaders_arePrimaryAndExtraBold_rowTitlesSemibold() {
-        // #614 / mockup frame 16: headers 12/800 in the primary colour; row titles semibold.
+    fun sectionHeaders_arePrimaryBoldHeadings_rowTitlesSemibold() {
+        // Mockup frame 16: headers bold in the primary colour; row titles semibold (#614).
         installKoin()
         runComposeUiTest {
             val (primary, onSurface, _) = settingsWithThemeColors()
-            for (header in listOf("AKUN", "PREMIUM", "PRIVASI", "LAINNYA")) {
+            for (header in listOf("Akun", "Premium", "Privasi", "Lainnya")) {
                 val style = onNodeWithText(header).laidOutStyle()
                 assertEquals(primary, style.color, "$header is drawn in the primary colour")
-                assertEquals(FontWeight.ExtraBold, style.fontWeight, "$header is extra-bold")
+                assertEquals(FontWeight.Bold, style.fontWeight, "$header is bold")
+                onNodeWithText(header).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             }
             for (title in listOf(EDIT_PROFILE_ROW, GANTI_USERNAME, HIDE_DISTANCE, PRIVACY_DATA, BLOCKED)) {
                 val style = onNodeWithText(title, useUnmergedTree = true).laidOutStyle()
                 assertEquals(FontWeight.SemiBold, style.fontWeight, "the $title row title is semibold")
                 assertEquals(onSurface, style.color, "the $title row title keeps onSurface")
             }
+        }
+    }
+
+    // A 411 x 914 dp phone without its 24 dp status bar and 24 dp gesture area, which Robolectric does not draw.
+    @Test
+    @Config(qualifiers = "w411dp-h866dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun twelveWholeRows_fitOnAPhone_andEachIsAtLeast48DpHigh() {
+        installKoin(readReceipts = ReadReceiptsServer().repository)
+        runComposeUiTest {
+            settingsWithThemeColors()
+            awaitSeeded()
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().id
+            val rows =
+                onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { it.id != back }.map {
+                    with(density) { it.positionInRoot.y.toDp() to (it.positionInRoot.y + it.size.height).toDp() }
+                }
+            assertTrue(rows.all { (top, bottom) -> bottom - top >= 48.dp }, "$rows")
+            val (editTop, editBottom) = rows.first()
+            assertEquals(48.dp, editBottom - editTop, "a row without a subtitle")
+            assertTrue(rows.count { (_, bottom) -> bottom <= screen.bottom } >= 12, "whole rows on $screen: $rows")
+
+            // The line before "Keluar" keeps it apart; "Hapus akun" follows directly.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            val export = onNodeWithText(DATA_EXPORT, substring = true).getUnclippedBoundsInRoot()
+            val logout = onNodeWithText(LOGOUT_ROW).getUnclippedBoundsInRoot()
+            val delete = onNodeWithText(DELETE_ACCOUNT).getUnclippedBoundsInRoot()
+            assertTrue(logout.top - export.bottom >= 4.dp, "$export, then $logout")
+            assertEquals(logout.bottom, delete.top)
         }
     }
 
@@ -657,7 +695,7 @@ class SettingsScreenTest {
                     }
                 }
             }
-            // The AKUN "Edit profil" row is BACKED (profile-edit): it pushes EditProfileRoute, no "Segera hadir".
+            // The Akun "Edit profil" row is BACKED (profile-edit): it pushes EditProfileRoute, no "Segera hadir".
             onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
             assertEquals(1, opened, "the Edit profil row pushes EditProfileRoute")
             onNodeWithText(COMING_SOON).assertDoesNotExist()

@@ -85,3 +85,7 @@ val Typography.rowSmall: TextStyle
 /** The title of a screen without rows (`ListMessageContent`) and of the login sheet. */
 val Typography.stateTitle: TextStyle
     get() = headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold)
+
+/** The headline of the sign-in page (compact-settings-signin). */
+val Typography.signInHeadline: TextStyle
+    get() = headlineLarge.copy(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)

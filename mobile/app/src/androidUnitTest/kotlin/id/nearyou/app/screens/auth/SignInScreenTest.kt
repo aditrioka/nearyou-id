@@ -9,8 +9,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.appeal.AppealSession
@@ -49,6 +52,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
+private const val HEADLINE = "Lihat yang terjadi di sekitarmu" // onboarding_nearby_title
 private const val CTA_GOOGLE = "Masuk dengan Google"
 private const val CTA_RETRY = "Coba lagi"
 
@@ -115,8 +119,8 @@ class SignInScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    // 6.7a — initial render shows CTA + disclosure and NO text title (frame 13: the large
-    // brand logo is the sole header; mobile-mockup-visual-conformance MODIFIED scenario).
+    // 6.7a — initial render shows CTA + disclosure and NO text title (frame 13: the
+    // logo stands in the bar and the headline is not the page's name).
     @Test
     fun initialRender_showsCtaAndDisclosureWithoutTitle() {
         installKoin(SignInOutcome.Cancelled)
@@ -402,6 +406,35 @@ class SignInScreenTest {
             assertTrue(link.positionInRoot.y + link.size.height <= onRoot().fetchSemanticsNode().size.height, "the link is cut off")
             onNodeWithText(FAQ).performClick()
             assertEquals(1, opened)
+        }
+    }
+
+    // A 411 x 914 dp phone without its 24 dp status bar and 24 dp gesture area, which Robolectric does not draw.
+    @Test
+    @Config(qualifiers = "w411dp-h866dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun logoInTheBar_headlineAbove_buttonsAtTheBottom_andAnErrorBetweenThem() {
+        installKoin(SignInOutcome.NetworkError)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}) } } }
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            assertTrue(onNodeWithContentDescription("NearYouID").getUnclippedBoundsInRoot().bottom <= 48.dp)
+            val headline = onNodeWithText(HEADLINE).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            val cta = onNodeWithText(CTA_GOOGLE).getUnclippedBoundsInRoot()
+            val text = headline.getUnclippedBoundsInRoot()
+            assertTrue(text.top >= 48.dp && text.bottom <= cta.top, "$text, then $cta")
+            assertEquals(28f, text.left.value, 1f)
+            val faq = onNodeWithText(FAQ).getUnclippedBoundsInRoot()
+            assertEquals(12f, (screen.bottom - faq.bottom).value, 1f, "$faq on $screen")
+            val page = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+            assertEquals(0f, page.config[SemanticsProperties.VerticalScrollAxisRange].maxValue())
+
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
+            val error = onNodeWithText(ERR_NETWORK).getUnclippedBoundsInRoot()
+            val retry = onNodeWithText(CTA_RETRY).getUnclippedBoundsInRoot()
+            assertTrue(error.top >= headline.getUnclippedBoundsInRoot().bottom && error.bottom <= retry.top, "$error, then $retry")
+            assertEquals(cta, retry, "the button stays where it was")
         }
     }
 }
