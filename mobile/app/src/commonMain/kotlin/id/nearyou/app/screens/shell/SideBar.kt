@@ -90,6 +90,9 @@ internal fun SideBar(
                 shape = MaterialTheme.shapes.extraLarge,
                 colors =
                     IconButtonDefaults.filledIconButtonColors(
+                        // Named, because the default is the color around the button when only the disabled ones are given.
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         disabledContainerColor = MaterialTheme.colorScheme.primary,
                         disabledContentColor = MaterialTheme.colorScheme.onPrimary,
                     ),

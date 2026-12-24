@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.WindowInfo
@@ -86,6 +87,7 @@ import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.app.ui.components.PAGE_COLUMN_TAG
+import id.nearyou.resources.theme.NearYouColorScheme
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -205,17 +207,29 @@ class AppNavHostTest {
             assertEquals(listOf(380f to 600), columns())
         }
 
+    /** The window as pixels. `captureToImage` waits for a frame that Robolectric never draws. */
+    private fun ComposeUiTest.picture(): Bitmap {
+        val view = (onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        runOnIdle { view.draw(Canvas(picture)) }
+        return picture
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theButton_isWhiteOnTheBrandColor() =
+        onHost {
+            val button = onNodeWithTag(SIDE_BAR_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
+            val row = picture().run { (button.left.toInt()..button.right.toInt()).map { getPixel(it, button.center.y.toInt()) } }
+            assertTrue(NearYouColorScheme.light.primary.toArgb() in row && NearYouColorScheme.light.onPrimary.toArgb() in row)
+        }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theColumn_hasALineOnBothSides_onlyBesideASideBar() =
         onHost {
             // A line lies directly outside the column. Both places are compared with the surface next to them.
-            val lineAt = { x: Int ->
-                val view = (onRoot().fetchSemanticsNode().root as ViewRootForTest).view
-                val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-                runOnIdle { view.draw(Canvas(picture)) }
-                picture.getPixel(x, 700) != picture.getPixel(x + if (x < 640) -9 else 9, 700)
-            }
+            val lineAt = { x: Int -> picture().run { getPixel(x, 700) != getPixel(x + if (x < 640) -9 else 9, 700) } }
             assertEquals(listOf(true, true), listOf(379, 980).map(lineAt))
             change { backStack.replaceAll(FaqRoute) }
             assertEquals(listOf(false, false), listOf(339, 940).map(lineAt))
