@@ -4,13 +4,22 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -51,15 +60,32 @@ import id.nearyou.app.ui.components.isTabletWindow
 @Composable
 internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
     // Once per back stack, not per recomposition: the mapping never changes.
-    val entryProvider = remember(backStack) { appEntryProvider(backStack) }
+    // Saved: beside a side bar a post can be written over another page, and Beranda hears of it only after that page.
+    val postCreated = rememberSaveable { mutableStateOf(false) }
+    val entryProvider = remember(backStack) { appEntryProvider(backStack, postCreated) }
     val tablet = isTabletWindow()
     val signedIn = backStack.firstOrNull() == HomeRoute
     val counts = viewModel { ShellCounts() }
-    // One per session: the next one starts on Beranda.
-    val shell = key(signedIn) { rememberSaveable(saver = ShellState.saver(counts)) { ShellState(counts) } }
+    // One per session: the next one starts on Beranda, and without the counts of the last one.
+    val shell =
+        key(signedIn) {
+            rememberSaveable(saver = ShellState.saver(counts)) {
+                if (signedIn) counts.source = null
+                ShellState(counts)
+            }
+        }
+    // A camera cutout at the side moves the side bar and the column as one, so no page pads for it again.
+    val besideCutout =
+        if (tablet) {
+            Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        } else {
+            Modifier
+        }
 
     CompositionLocalProvider(LocalTabletWindow provides tablet, LocalShellState provides shell) {
-        Box {
+        Box(besideCutout) {
             NavDisplay(
                 backStack = backStack,
                 onBack = backStack::popUnlessLast,

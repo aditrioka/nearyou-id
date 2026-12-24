@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -48,9 +51,15 @@ import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.followlist.FakeFollowListFlow
 import id.nearyou.app.followlist.FollowListFlow
+import id.nearyou.app.image.FakeImagePicker
+import id.nearyou.app.image.FakeImageUploadRepository
+import id.nearyou.app.image.ImagePicker
+import id.nearyou.app.image.ImageUploader
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsOutcome
+import id.nearyou.app.post.CreatePostFlow
+import id.nearyou.app.post.FakeCreatePostFlow
 import id.nearyou.app.post.FakePostDetailFlow
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostDetailFlow
@@ -59,6 +68,7 @@ import id.nearyou.app.screens.isAtTop
 import id.nearyou.app.screens.notifications.NOTIFICATIONS_LIST_TAG
 import id.nearyou.app.screens.placeOf
 import id.nearyou.app.screens.post.EDIT_POST_FIELD_TAG
+import id.nearyou.app.screens.post.POST_CONTENT_FIELD_TAG
 import id.nearyou.app.screens.post.POST_DETAIL_REPLY_FIELD_TAG
 import id.nearyou.app.screens.scrollInto
 import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
@@ -84,6 +94,7 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -137,6 +148,9 @@ class AppNavHostTest {
                     single<PostEditFlow> { FakePostEditFlow() }
                     single<FollowListFlow> { FakeFollowListFlow() }
                     single<ChatFlow> { FakeChatFlow() }
+                    single<CreatePostFlow> { FakeCreatePostFlow() }
+                    single<ImagePicker> { FakeImagePicker() }
+                    single<ImageUploader> { FakeImageUploadRepository() }
                 },
             )
         }
@@ -188,6 +202,20 @@ class AppNavHostTest {
             assertEquals(listOf(380f to 600), columns())
             change { backStack.add(post) }
             assertEquals(listOf(380f to 600), columns())
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theColumn_hasALineOnBothSides_onlyBesideASideBar() =
+        onHost {
+            // A line lies directly outside the column. Both places are compared with the surface next to them.
+            val lineAt = { x: Int ->
+                val pixels = onRoot().captureToImage().toPixelMap()
+                pixels[x, 700] != pixels[x + if (x < 640) -9 else 9, 700]
+            }
+            assertEquals(listOf(true, true), listOf(379, 980).map(lineAt))
+            change { backStack.replaceAll(FaqRoute) }
+            assertEquals(listOf(false, false), listOf(339, 940).map(lineAt))
         }
 
     @Test
@@ -330,7 +358,14 @@ class AppNavHostTest {
     fun aDraft_isNotLostToATap() =
         onHost {
             // The paywall, or any page over the draft, does not free the bar either.
-            for (stack in listOf(listOf(post, draft), listOf(post, draft, FaqRoute))) {
+            val stacks =
+                listOf(
+                    listOf(PostCreationRoute, FaqRoute),
+                    listOf(EditProfileRoute, FaqRoute),
+                    listOf(post, draft),
+                    listOf(post, draft, FaqRoute),
+                )
+            for (stack in stacks) {
                 change {
                     backStack.replaceAll(HomeRoute)
                     backStack.addAll(stack)
@@ -411,10 +446,8 @@ class AppNavHostTest {
         }
     }
 
-    // A rotation recreates the Android activity: saved state and ViewModels come back, the composition does not.
-    @Test
-    fun aRotationWithAPageOpen_keepsTheBadgesAndTheSection() {
-        fakes.notifications.unreadCountValue = 2
+    /** A rotation recreates the Android activity: saved state and ViewModels come back, the composition does not. */
+    private fun onRotatingHost(block: ComposeUiTest.(rotate: () -> Unit) -> Unit) =
         runComposeUiTest {
             var saved: Map<String, List<Any?>>? = null
             lateinit var registry: SaveableStateRegistry
@@ -428,18 +461,53 @@ class AppNavHostTest {
                 }
             }
             waitForIdle()
+            block {
+                runOnIdle { saved = registry.performSave() }
+                runOnIdle { shown = false }
+                waitForIdle()
+                runOnIdle { shown = true }
+                waitForIdle()
+            }
+        }
+
+    @Test
+    fun aRotationWithAPageOpen_keepsTheBadgesAndTheSection() {
+        fakes.notifications.unreadCountValue = 2
+        onRotatingHost { rotate ->
             tap(SHELL_NAV_PROFILE_TAG)
             change { backStack.add(post) }
-
-            runOnIdle { saved = registry.performSave() }
-            runOnIdle { shown = false }
-            waitForIdle()
-            runOnIdle { shown = true }
-            waitForIdle()
-
+            rotate()
             assertEquals<List<NavKey>>(listOf(HomeRoute, post), backStack.toList())
             onNodeWithTag(SHELL_NAV_PROFILE_TAG).assertIsSelected()
             assertEquals("Notifikasi belum dibaca", badge(SHELL_NAV_NOTIFICATIONS_TAG))
+        }
+    }
+
+    // The side bar opens the composer over any page, so Beranda may learn of the new post much later.
+    @Test
+    fun aPostWrittenOverAPage_isInTheFeed_alsoAfterARotation() =
+        onRotatingHost { rotate ->
+            val reads = fakes.nearby.loadInvocationCount
+            change { backStack.add(post) }
+            tap(SIDE_BAR_BUTTON_TAG)
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithText("Posting").performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.toList() == listOf(HomeRoute, post) }
+            rotate()
+            change { backStack.popUnlessLast() }
+            waitUntil(timeoutMillis = 5_000) { fakes.nearby.loadInvocationCount == reads + 1 }
+        }
+
+    @Test
+    fun anotherSessionRestoredToAPage_doesNotShowTheOldBadges() {
+        fakes.notifications.unreadCountValue = 2
+        onHost {
+            waitUntil(timeoutMillis = 5_000) { badge(SHELL_NAV_NOTIFICATIONS_TAG) != null }
+            change { backStack.replaceAll(FaqRoute) }
+            change { backStack.restoreAfterReauth(post) }
+            assertEquals(null, badge(SHELL_NAV_NOTIFICATIONS_TAG))
+            change { backStack.popUnlessLast() }
+            waitUntil(timeoutMillis = 5_000) { badge(SHELL_NAV_NOTIFICATIONS_TAG) != null }
         }
     }
 

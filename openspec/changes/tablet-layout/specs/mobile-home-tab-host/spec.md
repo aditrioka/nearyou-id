@@ -11,7 +11,7 @@ In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one
 
 A tap on a section SHALL close every page over the shell and show that section. When a page is open, a tap on the selected section SHALL only close the page, and the section is as it was left. Without an open page it SHALL scroll the list to the top, as the bottom bar does.
 
-While the composer, the post editor or the profile editor is on top, the items and the button SHALL be dimmed, marked as disabled for a screen reader, and SHALL NOT answer a tap, so a draft is only given up through the page's own close button.
+While the composer, the post editor or the profile editor is open, also under another page, the items and the button SHALL be dimmed, marked as disabled for a screen reader, and SHALL NOT answer a tap, so a draft is only given up through the page's own close button.
 
 The badges SHALL follow the shell's counts (§ "Notifikasi nav item shows an unread badge") while another page is open, and the counts SHALL be read again when the app returns to the foreground with a page open.
 

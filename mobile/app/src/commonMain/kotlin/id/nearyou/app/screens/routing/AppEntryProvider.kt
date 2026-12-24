@@ -79,8 +79,7 @@ import org.koin.compose.koinInject
 fun appEntryProvider(
     backStack: NavBackStack<NavKey>,
     // feed-refresh-on-post (#173): the one-shot "a post just succeeded" signal, raised by the composer entry and
-    // consumed by the HomeRoute entry. Hoisted state — not an event bus. Defaulted so App.kt / TestNavHost keep
-    // their single `remember(backStack) { appEntryProvider(backStack) }` call (one instance per back stack).
+    // consumed by the HomeRoute entry. Hoisted state, not an event bus; AppNavHost saves it across a rotation.
     postCreated: MutableState<Boolean> = mutableStateOf(false),
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider {
@@ -270,8 +269,7 @@ fun appEntryProvider(
             FaqScreen(onBack = { if (backStack.lastOrNull() == FaqRoute) backStack.popUnlessLast() })
         }
         entry<PostCreationRoute> {
-            // PostCreationRoute is only ever appended ATOP HomeRoute (the home-surface FAB), so popping it
-            // leaves HomeRoute. Both pops are guarded on this entry still being on top: a submit landing after
+            // Both pops are guarded on this entry still being on top: a submit landing after
             // the app bar ✕ (the VM outlives the pop during the exit transition) must not pop HomeRoute and
             // leave NavDisplay an empty stack — the same guard as the EditPostRoute entry below.
             val pop = { if (backStack.lastOrNull() == PostCreationRoute) backStack.removeLastOrNull() }
