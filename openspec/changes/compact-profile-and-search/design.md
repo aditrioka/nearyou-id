@@ -48,19 +48,21 @@ The pairs for Mengikuti and Pengikut stay buttons with their content description
 
 "Ikuti"/"Mengikuti", "Edit Profil" and "Simpan" are the same button in two looks. `PillButton(text, onClick, modifier, enabled, filled)` is that button, and `FollowToggle` becomes a call to it. Its height follows the text size, because a fixed height cuts the label at 200%.
 
-`compact-settings-signin` has the same button as `SettingsPillButton`, with the same parameters. The change that merges second replaces its own copy with the shared one.
+`compact-settings-signin` carries the same file, byte for byte, so the two changes merge without a second button.
 
 ### D7: Flat fields in the editor
 
-Material's fields have a fixed inner layout with the label inside the outline. The mockup has label and counter on one line above the text. The two fields are `BasicTextField`s in one private composable: label, counter, hint, text and a line that shows focus and error. The label is merged into the field for screen readers, and the counter keeps its content description. The rules for limits, saving and errors do not change.
+Material's fields have a fixed inner layout with the label inside the outline. The mockup has label and counter on one line above the text. The two fields are `BasicTextField`s in one private composable: label, counter, hint, text and a line that shows focus and error. Label and counter are merged into the field for screen readers, and a field in error also says what is wrong. The rules for limits, saving and errors do not change.
 
-### D8: Search states and the block of users
+### D8: The search field is its own bar; search states and the block of users
 
-The block of up to five matching users keeps its own scroll and its limit of half the height, so results, retry and upsell always keep the other half. The state below it is centered in what is left. The copy for no results now names posts. It is the only new wording in this change.
+`NearYouTopBar` is 48 dp high at every text size. The field needs 64 dp at 200%, so in that bar its text would be cut. The field stands at the top of the section by itself, with the same height as the bar at normal text size and the same line below it, and grows with the text.
+
+The block of up to five matching users keeps its own scroll and its limit of half the height, so results, retry and upsell always keep the other half. The state below it is centered in what is left. The copy for no results now names posts. It is the only new wording in this change. While results load, Cari shows the grey post rows of the feeds, which its own spinner waited for this change to become.
 
 ## Standards conformance
 
-- **Pattern Registry (`docs/11` § 4):** bars, rows of people, posts and list states use the registered components. New entry: `PillButton`, registered in the same change with its users. Four private copies of list states in `screens/followlist` and `screens/search` go.
+- **Pattern Registry (`docs/11` § 4):** bars, rows of people, posts and list states use the registered components. New entries: `PillButton` and `TextTabRow` (the look of the feed tabs without their hiding bar, for the profile and the follow lists), registered in § 2.1 and § 2.8 with their users. Cari is the one section whose bar is not `NearYouTopBar` (D8). Four private copies of list states in `screens/followlist` and `screens/search` go.
 - **State (`docs/11` § 2.2):** one new field in `FollowListUiState`. No event bus, no new ViewModel.
 - **Strings:** all from `:shared:resources`. Two keys go, one is reworded, none is new.
 - **Both platforms:** common Compose code without 1.12-only APIs (Android stays on 1.11).
@@ -82,7 +84,7 @@ Mobile only. Server and admin need nothing: the profile read already carries cit
 | Header layout, bars, kebab, counts at 200%, centering | `ProfileScreenTest` (Robolectric) |
 | Owner's name, states, follow button | `FollowListScreenTest`, `FollowListViewModelTest` |
 | Fields, hint, counters at 200% | `EditProfileScreenTest` |
-| Field in the bar, rows, states, gate | `SearchScreenTest` |
+| Field as the bar, rows, states, gate | `SearchScreenTest` |
 | Button height and target | `PillButtonTest` |
 | Kept position, tap on the open item | `AppShellScreenTest` |
 | Kotlin/Native | the existing iOS flow tests of the four screens |

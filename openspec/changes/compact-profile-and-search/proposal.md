@@ -26,13 +26,13 @@ None.
 - `mobile-profile-post-tabs`: tab look, icons and centering of the list states.
 - `profile-edit`: bar, flat fields and counters.
 - `mobile-follow-lists`: title, states, look and height of the follow button.
-- `mobile-search`: field in the bar, flat rows, states from the kit, empty copy.
+- `mobile-search`: field as the bar, flat rows, states from the kit, empty copy.
 - `mobile-design-system`: search and the follow lists leave the deferred part of "List states share one centered look"; one pill button for small actions.
 - `mobile-post-detail`: only the look of the shared follow button.
 
 ## Impact
 
-- **Code:** `screens/profile/**`, `screens/profileedit/**`, `screens/followlist/**`, `screens/search/**`. Shared: new `ui/components/PillButton.kt`, `FollowToggle` drawn with it, and optional parameters on `PostFeedList` (list state, arrangement) and `LetterAvatar` (size of the initials).
+- **Code:** `screens/profile/**`, `screens/profileedit/**`, `screens/followlist/**`, `screens/search/**`. Shared: new `ui/components/PillButton.kt` and `TextTabRow.kt`, `FollowToggle` drawn with it, and optional parameters on `PostFeedList` (list state, arrangement) and `LetterAvatar` (size of the initials).
 - **Strings:** `follow_list_title` and `profile_premium_badge` are removed, `search_empty_results` is reworded.
 - **Docs:** `docs/02` § Profile screen, `docs/03` § Profile Tabs and § Search UX, the mockup board frames of these screens.
 - **No** backend, database, admin, route or dependency change. Everything the new layout shows is already in the responses the app reads.

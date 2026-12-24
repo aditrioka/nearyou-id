@@ -224,8 +224,8 @@ The profile header SHALL stay readable at every system text size:
 
 #### Scenario: The Premium star does not squeeze the name
 
-- **WHEN** a Premium profile named "Raka Pratama" is shown at font scale 2.0 on a screen 320 dp wide
-- **THEN** the name breaks only between the two words AND the Premium star is shown in full beside it
+- **WHEN** a Premium profile named "Raka Pratama Wijaya" is shown at font scale 2.0 on a screen 320 dp wide
+- **THEN** the name breaks only between words AND the Premium star is shown in full beside it
 
 #### Scenario: At normal text size nothing wraps
 
@@ -236,3 +236,12 @@ The profile header SHALL stay readable at every system text size:
 
 - **WHEN** another user's profile that the viewer follows is shown at font scale 2.0 on a screen 320 dp wide
 - **THEN** "Mengikuti" on the follow toggle is one whole line AND "Kirim pesan" is shown in full AND both lie inside the screen
+
+### Requirement: All profile copy is sourced via shared resources
+
+Every user-facing string on the profile surface (the counts labels, the description of the Premium star, the follow/unfollow labels, the kebab items, the block confirmation modal copy, the report categories + note placeholder, the toasts, the not-found / error / loading copy) SHALL be sourced via `:shared:resources` `stringResource(Res.string.<name>)` in single-language Bahasa Indonesia. No hardcoded UI string literal SHALL appear in the profile source. Each new key SHALL be covered by `SharedStringsCatalogTest`, which parses the declared keys from `strings.xml` and asserts they match the generated `Res.allStringResources` key set 1:1 (no per-change list or count edit).
+
+#### Scenario: No hardcoded UI strings on the profile surface
+
+- **WHEN** the `screens/profile/` + `profile/` sources are inspected
+- **THEN** no hardcoded UI string literal appears AND every user-facing string resolves from a `Res.string` accessor AND `SharedStringsCatalogTest` passes (each new key is declared in `strings.xml` with a generated `Res.string` accessor)

@@ -452,10 +452,38 @@
     background:linear-gradient(90deg,#F4B740,#D89A1F); }
 
   /* profile */
-  .pstats { display:flex; margin-top:18px; }
-  .pstat { flex:1; text-align:center; }
-  .pstat .n { font-size:18px; font-weight:800; }
-  .pstat .l { font-size:12px; color:var(--on-surface-variant); margin-top:2px; font-weight:500; }
+  .phead { padding:12px 16px 10px; }
+  .phead .top { display:flex; align-items:center; gap:8px; }
+  .phead .top .avatar { margin-right:auto; }
+  .phead .nm { font-size:20px; line-height:26px; font-weight:800; margin-top:8px; display:flex; align-items:center; gap:4px; }
+  .phead .nm .ms { font-size:18px; color:var(--primary); }
+  .phead .at { font-size:14px; line-height:20px; color:var(--on-surface-variant); }
+  .phead .bio { font-size:15px; line-height:20px; margin-top:8px; }
+  .phead .place { font-size:14px; line-height:20px; margin-top:8px; color:var(--on-surface-variant); display:flex; align-items:center; gap:4px; }
+  .phead .place .ms { font-size:15px; color:var(--pin); }
+  .phead .counts { font-size:14px; line-height:20px; margin-top:8px; display:flex; flex-wrap:wrap; gap:0 16px; color:var(--on-surface-variant); }
+  .phead .counts b { color:var(--on-surface); }
+  .avatar.xl { width:68px; height:68px; font-size:24px; }
+  .appbar.bar48 { height:48px; }
+  .appbar.bar48 .title { font-size:17px; font-weight:700; }
+  .pill { height:36px; border-radius:18px; padding:0 16px; display:inline-flex; align-items:center; flex:none; font-size:14px; font-weight:700;
+    border:1px solid var(--outline); color:var(--on-surface); }
+  .pill.on { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+  .round { width:36px; height:36px; border-radius:50%; border:1px solid var(--outline); display:inline-flex; align-items:center; justify-content:center; }
+  .round .ms { font-size:20px; }
+  .urow { display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid var(--sc-highest); }
+  .urow .who { flex:1; min-width:0; }
+  .urow .nm { font-size:15px; line-height:20px; font-weight:700; display:flex; align-items:center; gap:4px; }
+  .urow .nm .ms { font-size:16px; color:var(--primary); }
+  .urow .hd { font-size:14px; line-height:20px; color:var(--on-surface-variant); }
+  .ghead { font-size:13px; line-height:18px; font-weight:700; color:var(--on-surface-variant); padding:10px 16px 6px; }
+  .sfield { margin:4px 12px; height:40px; border-radius:20px; background:var(--sc-high); padding:0 12px; display:flex; align-items:center; gap:8px; font-size:15px; }
+  .sfield .ms { font-size:20px; color:var(--on-surface-variant); }
+  .sfield .spacer { flex:1; }
+  .sfield + .content { border-top:1px solid var(--sc-highest); }
+  .flat { padding:10px 16px 8px; font-size:16px; line-height:22px; border-bottom:1px solid var(--sc-highest); }
+  .flat .top { display:flex; justify-content:space-between; font-size:13px; line-height:18px; color:var(--on-surface-variant); }
+  .flat.focus { border-bottom-color:var(--primary); }
 
   /* composer */
   .composer-body { padding:16px; display:flex; gap:12px; }
@@ -941,42 +969,19 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
-        <span class="title">Profil</span>
-        <span class="spacer"></span>
-        <span class="iconbtn"><span class="ms">settings</span></span>
-      </header>
       <div class="content">
-        <div style="padding:16px 20px 0; display:flex; gap:18px; align-items:center;">
-          <div class="avatar lg av-p">AN</div>
-          <div style="flex:1;">
-            <div style="font-size:21px; font-weight:800; display:flex; align-items:center; gap:8px;"><span class="pname pname-gold">Arya Nugraha</span></div>
-            <div style="font-size:13.5px; color:var(--on-surface-variant); margin-top:2px;">@arya.ngrh</div>
-            <div style="margin-top:8px;"><span class="chip prem anim"><span class="ms fill">workspace_premium</span>Premium · 91 hari</span></div>
-          </div>
+        <div class="phead">
+          <div class="top"><div class="avatar xl av-p">AN</div><span class="pill">Edit Profil</span><span class="iconbtn"><span class="ms">settings</span></span></div>
+          <div class="nm"><span class="pname pname-gold">Arya Nugraha</span><span class="ms fill">workspace_premium</span></div>
+          <div class="at">@arya.ngrh</div>
+          <div class="bio">Anak Jaksel yang suka kulineran &amp; lari pagi 🏃 Info seputar Senopati–Blok M.</div>
+          <div class="place"><span class="ms fill">location_on</span>Jakarta Selatan · Gabung Feb 2026</div>
+          <div class="counts"><span><b>128</b> Postingan</span><span><b>356</b> Mengikuti</span><span><b>1.204</b> Pengikut</span></div>
         </div>
-        <div style="padding:14px 20px 0; font-size:14px; line-height:1.55;">
-          Anak Jaksel yang suka kulineran &amp; lari pagi 🏃 Info seputar Senopati–Blok M.
-        </div>
-        <div style="padding:8px 20px 0; display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--on-surface-variant);">
-          <span class="ms fill" style="font-size:15px; color:var(--pin);">location_on</span>Jakarta Selatan
-          <span style="margin:0 2px;">·</span>Gabung Feb 2026
-        </div>
-        <div class="pstats" style="padding:0 20px;">
-          <div class="pstat"><div class="n">128</div><div class="l">Postingan</div></div>
-          <div class="pstat"><div class="n">1.204</div><div class="l">Pengikut</div></div>
-          <div class="pstat"><div class="n">356</div><div class="l">Mengikuti</div></div>
-        </div>
-        <!-- padding bawah kecil disengaja: label tab di bawah sudah punya ~14px whitespace internal
-             (teks center dalam tinggi 48px), jadi 2px di sini ≈ jarak visual 16px = sama dengan sisi atas -->
-        <div style="padding:16px 20px 2px;">
-          <span class="btn tonal" style="width:100%;"><span class="ms">edit</span>Edit Profil</span>
-        </div>
-        <div class="tabs">
-          <div class="tab active"><span>Postingan</span></div>
+        <div class="tabs feed">
+          <div class="tab active" style="flex:1"><span>Postingan</span></div>
           <div class="tab"><span>Disukai</span></div>
         </div>
-
         <div class="prow">
           <div class="avatar av-p">AN</div>
           <div class="col">
@@ -986,12 +991,11 @@
             <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
             <div class="actions">
               <span class="action"><span class="ms">mode_comment</span>6</span>
-              <span class="action liked"><span class="ms fill">favorite</span>31</span>
+              <span class="action"><span class="ms">favorite</span>31</span>
               <span class="action"><span class="ms">send</span></span>
             </div>
           </div>
         </div>
-
         <div class="prow">
           <div class="avatar av-p">AN</div>
           <div class="col">
@@ -1002,10 +1006,24 @@
             <div class="actions">
               <span class="action"><span class="ms">mode_comment</span>2</span>
               <span class="action"><span class="ms">favorite</span>5</span>
+              <span class="action"><span class="ms">send</span></span>
             </div>
           </div>
         </div>
-
+        <div class="prow">
+          <div class="avatar av-p">AN</div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name"><span class="pname pname-gold">Arya Nugraha</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@arya.ngrh</span><span class="age">· Kemarin</span></div>
+            <div class="body">Lari pagi hari ini tembus 7 km 🏃</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>3</span>
+              <span class="action"><span class="ms">favorite</span>12</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
+          </div>
+        </div>
       </div>
       <nav class="navbar">
         <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
@@ -1018,14 +1036,63 @@
     </div>
     <div class="cap">
       <h3>3 · Profil — profil sendiri</h3>
-      <p>Header: avatar 84dp, <b>display name ber-shimmer warna tier</b> (pengganti cincin avatar —
-        dibatalkan karena menyerupai ring story), @username, chip <b>Premium · 91 hari</b> tier Emas
-        ber-animasi kilau (Premium Tenure Counter docs/01 — akumulatif; tap chip → sheet "Perjalanan
-        Premium", frame 9; angka tenure butuh field backend dari <i>subscription_events</i>), bio,
-        lokasi, statistik · FilledTonalButton <b>Edit Profil</b> full-width · SecondaryTabRow
-        · ikon ✦ warna tier di samping nama (Arya emas, Dewi safir).</p>
-      <span class="tag ada">Sudah ada di app — ProfileScreen (#245): header, badge Premium, bio, pengikut/mengikuti</span>
-      <span class="tag usulan">Usulan — angka tenure, lokasi + tanggal gabung, Edit Profil (frame 8), tab Postingan/Disukai</span>
+      <p>Tanpa judul dan tanpa logo: nama hanya ada di kepala profil. Saat nama itu tergulir keluar, bar 48dp berisi nama
+        dan roda gigi muncul di atas daftar.
+        · avatar 68dp, <b>Edit Profil</b> dan roda gigi Pengaturan sejajar di kanannya; di huruf besar tombol turun ke baris berikutnya
+        · nama 20sp + bintang Premium, @username, bio, pin + kota + tanggal gabung
+        · angka dalam satu baris: Postingan, Mengikuti, Pengikut (dua yang terakhir membuka frame 30)
+        · tab hanya teks, sama dengan tab feed · postingan memakai baris frame 1.</p>
+      <p>Daftar kosong, gagal, atau privat: ikon, teks, dan tombol di tengah ruang yang tersisa di bawah kepala profil (frame 26).</p>
+      <span class="tag ada">Sudah ada di app — ProfileScreen (compact-profile-and-search)</span>
+      <span class="tag usulan">Usulan — nama ber-shimmer dan angka tenure Premium (frame 9)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 31 · CARI -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <div class="sfield"><span class="ms">search</span><span>dewi</span><span class="spacer"></span><span class="ms">close</span></div>
+      <div class="content">
+        <div class="ghead">Pengguna</div>
+        <div class="urow">
+          <div class="avatar av-t">DL</div>
+          <div class="who"><div class="nm"><span>Dewi Lestari</span><span class="ms fill star">workspace_premium</span></div><div class="hd">@dewi.kuliner</div></div>
+        </div>
+        <div class="prow">
+          <div class="avatar av-g">BW</div>
+          <div class="col">
+            <div class="id"><span class="name">Bagus Wicaksono</span><span class="handle-at">@baguswcksn</span><span class="age">· 32 mnt</span></div>
+            <div class="body" style="padding-bottom:12px;">Makasih rekomendasinya @dewi.kuliner, nasi gorengnya beneran enak 🙌</div>
+          </div>
+        </div>
+        <div class="prow">
+          <div class="avatar av-p">RP</div>
+          <div class="col">
+            <div class="id"><span class="name">Raka Pratama</span><span class="handle-at">@raka.jkt</span><span class="age">· 3 j</span></div>
+            <div class="body" style="padding-bottom:12px;">Ada yang kenal dewi yang jualan kue di Tebet? Mau pesan buat arisan.</div>
+          </div>
+        </div>
+      </div>
+      <nav class="navbar">
+        <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+        <div class="navitem active" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+      </nav>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>31 · Cari (Premium)</h3>
+      <p>Kolom cari 40dp adalah bar atasnya: tanpa judul, dan ikut tinggi saat huruf diperbesar · blok <b>Pengguna</b> berisi
+        paling banyak 5 orang · hasil postingan = baris rata tanpa kota, jarak, dan tombol, karena server tidak mengirimnya
+        · belum mengetik, tidak ada hasil, gagal, dan ajakan Premium: ikon, teks, dan tombol di tengah (frame 26).</p>
+      <p>Pencarian khusus Premium: pengguna gratis melihat ajakan Premium di seksi ini.</p>
+      <span class="tag ada">Sudah ada di app — SearchScreen (compact-shell-bars, compact-profile-and-search)</span>
     </div>
   </article>
 
@@ -1367,30 +1434,21 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar bar48">
         <span class="iconbtn lead"><span class="ms">close</span></span>
         <span class="title">Edit Profil</span>
         <span class="spacer"></span>
-        <span class="btn filled sm">Simpan</span>
+        <span class="pill on">Simpan</span>
       </header>
       <div class="content">
-        <div style="display:flex; flex-direction:column; align-items:center; padding:22px 0 8px;">
-          <div class="avatar lg av-p av-edit">AN
-            <span class="cam"><span class="ms fill">photo_camera</span></span>
-          </div>
+        <div style="padding:14px 16px 10px;"><div class="avatar xl av-p">AN</div></div>
+        <div class="flat focus">
+          <div class="top"><span>Nama tampilan</span><span>12/50</span></div>Arya Nugraha<span class="caret"></span>
         </div>
-
-        <div class="otf focus">
-          <span class="flabel">Nama tampilan</span>Arya Nugraha<span class="caret"></span>
+        <div class="flat" style="min-height:104px;">
+          <div class="top"><span>Bio</span><span>76/160</span></div>Anak Jaksel yang suka kulineran &amp; lari pagi 🏃 Info seputar Senopati–Blok M.
         </div>
-        <div class="support"><span class="spacer"></span>12/50</div>
-
-        <div class="otf" style="margin-top:18px; min-height:110px;">
-          <span class="flabel">Bio</span>Anak Jaksel yang suka kulineran &amp; lari pagi 🏃 Info seputar Senopati–Blok M.
-        </div>
-        <div class="support">Ceritakan dirimu singkat<span class="spacer"></span>76/160</div>
-
-        <div class="privacy-note" style="margin-top:18px;">
+        <div class="privacy-note" style="margin:12px 16px;">
           <span class="ms fill">verified_user</span>
           Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan
         </div>
@@ -1399,12 +1457,12 @@
     </div>
     <div class="cap">
       <h3>8 · Edit profil</h3>
-      <p>Full-screen dialog M3: ✕ + aksi <b>Simpan</b> · avatar dengan badge kamera (ubah foto) ·
-        OutlinedTextField (label mengambang, supporting + counter): Nama tampilan <b>maks 50</b>,
-        Bio <b>maks 160</b> (docs/02 §Content limits) · <b>username sengaja TIDAK di sini</b> —
-        entry point ganti username yang terdokumentasi adalah Pengaturan (docs/03 §Premium Username
-        Customization: Free → paywall, Premium → layar kustomisasi), lihat frame Pengaturan.</p>
-      <span class="tag ada">Sudah ada di app — EditProfileScreen (profile-edit #259), dari tombol “Edit Profil” di Profil dan baris Pengaturan “Edit profil”; tanpa badge kamera (unggah avatar ditunda)</span>
+      <p>Bar 48dp: ✕, judul, dan <b>Simpan</b> 36dp · avatar 68dp di kiri, tanpa badge kamera ·
+        isian rata tanpa kotak: label dan penghitung sebaris di atas teks, garis bawah biru saat aktif dan merah saat salah.
+        Nama tampilan <b>maks 50</b>, Bio <b>maks 160</b> (docs/02 §Content limits). Petunjuk "Ceritakan dirimu singkat"
+        tampil di dalam isian selama bio kosong · <b>username sengaja TIDAK di sini</b>: ganti username ada di
+        Pengaturan (docs/03 §Premium Username Customization), lihat frame Pengaturan.</p>
+      <span class="tag ada">Sudah ada di app — EditProfileScreen (profile-edit #259, compact-profile-and-search), dari tombol “Edit Profil” di Profil dan baris Pengaturan “Edit profil”; tanpa badge kamera (unggah avatar ditunda)</span>
     </div>
   </article>
 
@@ -1492,6 +1550,111 @@
         dipakai untuk showcase di paywall/Settings) — dan progress ke tier berikutnya. Jangkar
         retensi: tenure akumulatif (docs/01), jeda langganan tidak menghanguskan hitungan.</p>
       <span class="tag usulan">Usulan — butuh field tenure dari subscription_events</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 29 · PROFIL ORANG LAIN -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar bar48">
+        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+        <span class="spacer"></span>
+        <span class="iconbtn"><span class="ms">more_vert</span></span>
+      </header>
+      <div class="content">
+        <div class="phead">
+          <div class="top"><div class="avatar xl av-t">DL</div><span class="round"><span class="ms">send</span></span><span class="pill on">Ikuti</span></div>
+          <div class="nm">Dewi Lestari<span class="ms fill">workspace_premium</span></div>
+          <div class="at">@dewi.kuliner</div>
+          <div class="bio">Berburu warung enak di Jakarta. Rekomendasi boleh lewat pesan 🍜</div>
+          <div class="place"><span class="ms fill">location_on</span>Jakarta Selatan · Gabung Mar 2026</div>
+          <div class="counts"><span><b>64</b> Postingan</span><span><b>210</b> Mengikuti</span><span><b>893</b> Pengikut</span></div>
+        </div>
+        <div style="border-bottom:1px solid var(--sc-highest); margin-top:4px;"></div>
+        <div class="prow">
+          <div class="avatar av-t">DL</div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name">Dewi Lestari</span><span class="handle-at">@dewi.kuliner</span><span class="age">· 18 mnt</span></div>
+            <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja 🔥</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>9</span>
+              <span class="action"><span class="ms">favorite</span>47</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
+          </div>
+        </div>
+        <div class="prow">
+          <div class="avatar av-t">DL</div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name">Dewi Lestari</span><span class="handle-at">@dewi.kuliner</span><span class="age">· Kemarin</span></div>
+            <div class="body">Ada yang tau tempat es cendol yang buka sampai malam?</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>14</span>
+              <span class="action"><span class="ms">favorite</span>8</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>29 · Profil orang lain</h3>
+      <p>Bar 48dp hanya berisi panah kembali dan menu ⋮ (Blokir, Laporkan); nama masuk ke bar setelah nama di kepala profil
+        tergulir keluar · <b>Kirim pesan</b> jadi tombol ikon bundar 36dp di sebelah <b>Ikuti / Mengikuti</b> · tanpa tab, karena
+        Disukai hanya ada di profil sendiri.</p>
+      <span class="tag ada">Sudah ada di app — ProfileScreen (compact-profile-and-search)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 30 · PENGIKUT / MENGIKUTI -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar bar48">
+        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+        <span class="title">Arya Nugraha</span>
+      </header>
+      <div class="tabs feed">
+        <div class="tab active" style="flex:1"><span>Pengikut</span></div>
+        <div class="tab"><span>Mengikuti</span></div>
+      </div>
+      <div class="content">
+        <div class="urow">
+          <div class="avatar av-t">DL</div>
+          <div class="who"><div class="nm"><span>Dewi Lestari</span><span class="ms fill star">workspace_premium</span></div><div class="hd">@dewi.kuliner</div></div><span class="pill">Mengikuti</span>
+        </div>
+        <div class="urow">
+          <div class="avatar av-p">RP</div>
+          <div class="who"><div class="nm"><span>Raka Pratama</span></div><div class="hd">@raka.jkt</div></div><span class="pill on">Ikuti</span>
+        </div>
+        <div class="urow">
+          <div class="avatar av-g">BW</div>
+          <div class="who"><div class="nm"><span>Bagus Wicaksono</span></div><div class="hd">@baguswcksn</div></div><span class="pill on">Ikuti</span>
+        </div>
+        <div class="urow">
+          <div class="avatar av-p">SA</div>
+          <div class="who"><div class="nm"><span>Sekar Ayu</span></div><div class="hd">@sekar.ayu</div></div><span class="pill">Mengikuti</span>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>30 · Pengikut dan Mengikuti</h3>
+      <p>Dibuka dari angka di profil. Judul bar = nama pemilik daftar · dua tab yang bisa digeser · baris orang yang sama
+        dengan Cari dan Pesan baru, dengan tombol <b>Ikuti / Mengikuti</b> 36dp.</p>
+      <span class="tag ada">Sudah ada di app — FollowListScreen (#298, compact-profile-and-search)</span>
     </div>
   </article>
 
