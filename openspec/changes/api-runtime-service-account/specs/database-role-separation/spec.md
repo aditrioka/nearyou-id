@@ -4,11 +4,12 @@
 
 The staging deploy SHALL run the service as the dedicated service account `nearyou-api-staging`, never as the default compute service account. That account SHALL hold `roles/secretmanager.secretAccessor` on exactly the Secret Manager slots the deploy binds to the service, granted per slot, and no project-level role.
 
-No service account whose key the service holds SHALL be able to act as another service account. The Firebase Admin account (`staging-firebase-admin-sa`) SHALL NOT hold `roles/iam.serviceAccountTokenCreator`, `roles/iam.serviceAccountUser` or another role that grants it, on the project.
+No service account whose key the service holds SHALL be able to act as another service account. The Firebase Admin account (`staging-firebase-admin-sa`) SHALL NOT hold `roles/iam.serviceAccountTokenCreator`, `roles/iam.serviceAccountUser` or another role that grants it, on the project. Removing that role and the compute account's slot access are operator steps after the merge deploy (docs/07); until `check` exits 0, the path through the Firebase key remains (#710).
 
 `dev/scripts/provision-api-sa-staging.sh` SHALL be idempotent, SHALL never read a secret value, and SHALL take the slot list from `.github/workflows/deploy-staging.yml`. It SHALL:
 
-- create the account when it is absent and grant it the slots (`grant`);
+- print the slots the service binds (`slots`);
+- create the account when it is absent and grant it those slots (`grant`);
 - report, read-only, whether the end state holds, and exit non-zero when it does not (`check`);
 - remove the default compute account's access from every slot (`revoke-compute`), and refuse to do so while a revision that has traffic or a tag runs as another account;
 - give the default compute account the service's slots back for a rollback (`restore-compute`).
@@ -32,7 +33,7 @@ No service account whose key the service holds SHALL be able to act as another s
 - **THEN** it SHALL exit with status 0: the runtime account has no project role and reads exactly the bound slots, the service runs as it, and the compute account reads no slot
 
 #### Scenario: An unexpected grant fails the check
-- **GIVEN** the end state, plus one of: a reader of `staging-db-password` other than the migrate account; a project role of the Firebase Admin account beyond its three Firebase roles; a project role of the default compute account beyond `roles/editor`; a group, domain or public member on the project or a slot; a binding on a service account itself
+- **GIVEN** the end state, plus one of: an account other than the migrate account that can read `staging-db-password`, through the slot or through a project-level Secret Manager role; a project role of the Firebase Admin account beyond its three Firebase roles; a project role of the default compute account beyond `roles/editor`; a group, domain or public member on the project or a slot; a binding on a service account itself
 - **WHEN** the operator runs `provision-api-sa-staging.sh check`
 - **THEN** it SHALL name the unexpected grant and exit non-zero
 
@@ -122,3 +123,7 @@ Blocker category (c), a product decision pending with the operator: production s
 - **GIVEN** `ktor.environment` is `production`
 - **WHEN** `MAIN_APP_DB_CONNECTION_STRING` is unset
 - **THEN** boot SHALL fail with an error naming `main-app-db-connection-string`
+
+#### Scenario: No production deploy exists yet
+- **WHEN** `.github/workflows/` is listed
+- **THEN** it SHALL contain no production deploy workflow, so no production service runs as any account

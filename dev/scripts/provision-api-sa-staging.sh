@@ -118,7 +118,8 @@ report() { # report <label> <problem, empty when fine>
     fi
 }
 
-# Allowlists, not denylists: a role or reader nobody expected must fail the check.
+# Allowlists for what the container can reach: the API, compute and Firebase SAs' roles, the owner
+# password's readers, group or public members, and bindings on a service account.
 check() {
     local all project sas on_sas
     all="$(readers)"
@@ -138,7 +139,8 @@ check() {
         "$(roles_of "$FIREBASE_SA" <<<"$project" |
             grep -vxE 'roles/(firebase\.sdkAdminServiceAgent|firebaseauth\.admin|cloudconfig\.admin)' || true)"
     report "only the migrate SA reads staging-db-password" \
-        "$(awk -v m="serviceAccount:$MIGRATE_SA" '$1 == "staging-db-password" && $2 != m { print $2 }' <<<"$all")"
+        "$(awk -v m="serviceAccount:$MIGRATE_SA" '$1 == "staging-db-password" && $2 != m { print $2 }' <<<"$all"
+            awk '$1 ~ /^roles\/secretmanager\.(admin|secretAccessor)$/ { print $2, "(project)" }' <<<"$project")"
     report "no group, domain or public member on the project or a slot" \
         "$(awk '$2 !~ /^(user|serviceAccount|deleted):/ { print $1, $2 }' <<<"$project"$'\n'"$all" | grep . || true)"
     report "no service account is open to another member" "$on_sas"

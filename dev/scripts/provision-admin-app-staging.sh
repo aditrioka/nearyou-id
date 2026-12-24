@@ -202,7 +202,7 @@ gcloud run jobs delete "$JOB_NAME" --region="$REGION" --project="$PROJECT" --qui
 # service binds, to the API's runtime service account (#710). Per
 # docs/07-Operations.md § Secret Management Runbook: "new slot requires
 # an explicit roles/secretmanager.secretAccessor grant."
-RUNTIME_SA="nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com"
+RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com}"
 SLOT="staging-admin-app-db-connection-string"
 echo "==> Granting secretAccessor on $SLOT to $RUNTIME_SA..."
 gcloud secrets add-iam-policy-binding "$SLOT" \

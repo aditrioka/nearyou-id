@@ -207,7 +207,7 @@ End-to-end verified 2026-04-26: Secret Manager credential → OAuth token via SA
 
 **Notes**:
 - CF account ID: `c0e93113188e87a99848a2c6cb3e55e9`
-- R2 staging credentials: 5 secrets, all v1, all granted to Cloud Run runtime SA — slot names § 4.2
+- R2 staging credentials: 5 secrets, all v1; the 4 that the service binds are granted to the Cloud Run runtime SA — slot names § 4.2
 - R2 staging endpoint: `https://c0e93113188e87a99848a2c6cb3e55e9.r2.cloudflarestorage.com`
 - CF Images account hash: _________________ (defer with Phase 4 enable)
 - Wiring: 4 of the 5 R2 staging secrets are wired in `deploy-staging.yml --set-secrets` (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_EXPORT_BUCKET` ← `staging-r2-bucket-name`; consumer `:infra:r2`, account-data-export #356). `staging-r2-endpoint-url` stays unmapped: `R2ObjectStore` derives the endpoint from the account ID. Details § 4.2

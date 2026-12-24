@@ -80,7 +80,9 @@ flags() {
     ( start fbcustom; printf 'projects/p/roles/custom\t%s\n' "$FIREBASE" >>"$STUB/project"
         flags "Firebase SA has a custom role" 'Firebase.*custom' 1 ) &
     ( start comp; printf 'roles/secretmanager.secretAccessor\t%s\n' "$COMPUTE" >>"$STUB/project"
-        flags "compute SA reads every slot" 'compute.*secretAccessor' 1 ) &
+        flags "compute SA reads every slot" 'compute.*secretAccessor|staging-db-password: .*compute' 2 ) &
+    ( start other; printf 'roles/secretmanager.secretAccessor\tserviceAccount:other@stub\n' >>"$STUB/project"
+        flags "another SA reads every slot" 'staging-db-password: serviceAccount:other@stub' 1 ) &
     ( start group; printf 'roles/viewer\tgroup:team@example.com\n' >>"$STUB/project"
         flags "group on the project" 'group:team' 1 ) &
     ( start onsa; printf 'roles/iam.serviceAccountTokenCreator\t%s\n' "$API" >"$STUB/on-migrate"
@@ -106,4 +108,4 @@ flags() {
 
 cat "$ROOT/results"
 # A case that dies early prints less, so the number of passes is part of the test.
-[[ "$(grep -c '^ok ' "$ROOT/results")" == 27 ]] && ! grep -q '^FAIL' "$ROOT/results"
+[[ "$(grep -c '^ok ' "$ROOT/results")" == 29 ]] && ! grep -q '^FAIL' "$ROOT/results"

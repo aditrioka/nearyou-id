@@ -49,7 +49,7 @@ A revision keeps the account it was deployed with. If the compute account loses 
 
 ### D6. `check` uses allowlists
 
-It fails on any role, reader or service-account binding it does not expect, not only on the known bad ones. Today the project has no organization, group member, custom role or binding on a service account, so each of those counts as unexpected.
+It fails on anything unexpected in what the container can reach: a role of the API, compute or Firebase account, a reader of the owner password, a group or public member, or a binding on a service account. It does not audit the roles of accounts the container holds no key for. Today the project has no organization, group member or binding on a service account, so each of those counts as unexpected.
 
 ## Risks / Trade-offs
 
