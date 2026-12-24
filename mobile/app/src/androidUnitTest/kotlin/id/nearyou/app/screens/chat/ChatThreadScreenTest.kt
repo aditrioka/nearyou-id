@@ -1207,8 +1207,7 @@ class ChatThreadScreenTest {
         }
     }
 
-    private fun ComposeUiTest.showThread() =
-        setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+    private fun ComposeUiTest.showThread() = setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
 
     private fun inbound(
         id: String,
