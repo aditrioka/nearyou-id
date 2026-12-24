@@ -33,6 +33,6 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 7. Gates
 
-- [ ] 7.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the mobile unit test variants.
-- [ ] 7.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 7.3 One general review pass; `openspec validate --strict`; Purpose texts of both specs; archive with the TBD-Purpose grep empty.
+- [x] 7.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the mobile unit test variants.
+- [x] 7.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 7.3 One general review pass; `openspec validate --strict`; Purpose texts of both specs; archive with the TBD-Purpose grep empty.
