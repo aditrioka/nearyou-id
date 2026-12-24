@@ -198,25 +198,24 @@ gcloud logging read \
 echo "==> Cleaning up the one-shot job..."
 gcloud run jobs delete "$JOB_NAME" --region="$REGION" --project="$PROJECT" --quiet 2>&1 | tail -1
 
-# Grant secretAccessor IAM on the four admin-app secret slots to the Cloud
-# Run runtime service account (the same SA the staging deploy uses).
-# Per docs/07-Operations.md § Secret Management Runbook: "new slot requires
+# Grant secretAccessor on the connection string, the one admin-app slot the
+# service binds, to the API's runtime service account (#710). Per
+# docs/07-Operations.md § Secret Management Runbook: "new slot requires
 # an explicit roles/secretmanager.secretAccessor grant."
-RUNTIME_SA="27815942904-compute@developer.gserviceaccount.com"
-echo "==> Granting secretAccessor on the 4 admin-app slots to $RUNTIME_SA..."
-for SLOT in staging-admin-app-db-user staging-admin-app-db-password \
-            staging-admin-app-db-url staging-admin-app-db-connection-string; do
-    gcloud secrets add-iam-policy-binding "$SLOT" \
-        --project="$PROJECT" \
-        --member="serviceAccount:$RUNTIME_SA" \
-        --role=roles/secretmanager.secretAccessor \
-        --quiet 2>&1 | tail -1 || echo "  (warning: IAM bind on $SLOT failed — verify slot exists)"
-done
+RUNTIME_SA="nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com"
+SLOT="staging-admin-app-db-connection-string"
+echo "==> Granting secretAccessor on $SLOT to $RUNTIME_SA..."
+gcloud secrets add-iam-policy-binding "$SLOT" \
+    --project="$PROJECT" \
+    --member="serviceAccount:$RUNTIME_SA" \
+    --role=roles/secretmanager.secretAccessor \
+    --quiet 2>&1 | tail -1 || echo "  (warning: IAM bind on $SLOT failed — verify slot exists)"
 
 echo
 echo "==> DONE. Verification command (run separately):"
 echo "    gcloud run jobs deploy dev-verify-admin-app \\"
 echo "      --image=postgres:16-alpine --region=$REGION --project=$PROJECT \\"
+echo "      --service-account=$MIGRATE_SA \\"
 echo "      --command=psql --args=\"\$(gcloud secrets versions access latest --secret=staging-admin-app-db-connection-string --project=$PROJECT)\" \\"
 echo "      --args=-c --args=\"SELECT current_user; SELECT count(*) FROM admin_users;\" \\"
 echo "      --max-retries=0 --task-timeout=30s && \\"

@@ -44,7 +44,7 @@ set -euo pipefail
 PROJECT="${PROJECT_OVERRIDE:-nearyou-staging}"
 REGION="${REGION_OVERRIDE:-asia-southeast1}"
 JOB_NAME="dev-provision-main-app"
-RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-27815942904-compute@developer.gserviceaccount.com}"
+RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com}"
 MIGRATE_SA="nearyou-migrate-staging@${PROJECT}.iam.gserviceaccount.com"
 MIGRATE_SA_NAME="${MIGRATE_SA%%@*}"
 

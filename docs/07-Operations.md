@@ -36,7 +36,7 @@ The admin Ktor module connects to Supabase Postgres as a dedicated scoped DB rol
 
 Direct SQL console access is never exposed to admin users — every administrative DB change goes through the Ktor admin module.
 
-**Role provisioning (operational, not Flyway-managed).** The `admin_app` per-table grants + `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log` are single-sourced in [`dev/scripts/admin-app-grants.sql`](../dev/scripts/admin-app-grants.sql) and applied out-of-band: Supabase is the canonical surface for role permissions, and a Flyway `REVOKE ... FROM admin_app` would fail the integration-test Postgres (`admin_app` is absent when Flyway runs on a fresh test database). Provision via the idempotent [`dev/scripts/provision-admin-app-staging.sh`](../dev/scripts/provision-admin-app-staging.sh) — Cloud Run Job; applies the grants file (enumerated per-table grants on base tables + views); role is `LOGIN`; no `ALTER DEFAULT PRIVILEGES`; no `BYPASSRLS`. The backend test harness applies the same file to a test `admin_app` role and runs every admin route suite through it, so a table the admin module touches without a grant fails CI — a new table needs its line in the file, then a re-run here. **Staging:** done 2026-05-17 (PR [#109](https://github.com/aditrioka/nearyou-id/pull/109)), re-applied 2026-12-12 for #546 (the V23–V42 table grants + CSAM column grants, via the Supabase MCP in one transaction); connection string at `staging-admin-app-db-connection-string` + 3 companion slots, all granted `secretAccessor` to the Cloud Run runtime SA. **Production:** same script with `PROJECT_OVERRIDE=nearyou-production` + slot overrides; create the prod password slot first (it fail-fasts if absent). Precondition for any production admin code path writing `admin_actions_log`.
+**Role provisioning (operational, not Flyway-managed).** The `admin_app` per-table grants + `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log` are single-sourced in [`dev/scripts/admin-app-grants.sql`](../dev/scripts/admin-app-grants.sql) and applied out-of-band: Supabase is the canonical surface for role permissions, and a Flyway `REVOKE ... FROM admin_app` would fail the integration-test Postgres (`admin_app` is absent when Flyway runs on a fresh test database). Provision via the idempotent [`dev/scripts/provision-admin-app-staging.sh`](../dev/scripts/provision-admin-app-staging.sh) — Cloud Run Job; applies the grants file (enumerated per-table grants on base tables + views); role is `LOGIN`; no `ALTER DEFAULT PRIVILEGES`; no `BYPASSRLS`. The backend test harness applies the same file to a test `admin_app` role and runs every admin route suite through it, so a table the admin module touches without a grant fails CI — a new table needs its line in the file, then a re-run here. **Staging:** done 2026-05-17 (PR [#109](https://github.com/aditrioka/nearyou-id/pull/109)), re-applied 2026-12-12 for #546 (the V23–V42 table grants + CSAM column grants, via the Supabase MCP in one transaction); connection string at `staging-admin-app-db-connection-string` (the one slot the service binds, readable by its runtime SA) + 3 companion slots. **Production:** same script with `PROJECT_OVERRIDE=nearyou-production` + slot overrides; create the prod password slot first (it fail-fasts if absent). Precondition for any production admin code path writing `admin_actions_log`.
 
 ### Core Features
 
@@ -288,7 +288,7 @@ Production runs the same command with its own project once it exists.
 
 ### Creating a new GCP Secret Manager slot
 
-A new slot does NOT inherit sibling slots' IAM bindings: the Cloud Run runtime service account needs an explicit `roles/secretmanager.secretAccessor` grant, or the next deploy fails with `Permission denied on secret: projects/.../secrets/<slot>/versions/latest for Revision service account <sa>@developer.gserviceaccount.com`.
+A new slot does NOT inherit sibling slots' IAM bindings: the Cloud Run runtime service account needs an explicit `roles/secretmanager.secretAccessor` grant, or the next deploy fails with `Permission denied on secret: projects/.../secrets/<slot>/versions/latest for Revision service account <sa>`.
 
 **Procedure**:
 
@@ -309,10 +309,63 @@ gcloud secrets add-iam-policy-binding <slot> \
 ```
 
 **Runtime service accounts** (filled per environment as provisioned):
-- staging (`nearyou-staging` project): `27815942904-compute@developer.gserviceaccount.com` (default Cloud Run runtime SA).
-- production (`nearyou-production` project): to be filled in after the first production tag-deploy provisions the project.
+- staging (`nearyou-staging` project): `nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com` (#710). Instead of step 3 you can add the mapping to `deploy-staging.yml` and run `dev/scripts/provision-api-sa-staging.sh grant`, which grants every slot that file binds.
+- production (`nearyou-production` project): its own `nearyou-api-prod`, never the default compute SA; created with the project (`10-Setup-Checklist.md`).
 
 Rotating an existing slot's value needs no extra step — IAM is bound per-slot; only new-slot creation hits this. Precedent: `health-check-endpoints` (PR #54) task 11.1 surfaced the gap when adding the `staging-supabase-url` slot.
+
+### Runtime service account of the API (#710)
+
+The staging service runs as `nearyou-api-staging`: `secretAccessor` on the slots `deploy-staging.yml` binds, and no project role. The default compute SA it used before holds project `roles/editor`, which let code in the container start a job as the migrate SA and read the owner password. The Firebase Admin key in the container gave a second path to the same place, because Firebase grants its SA project-level `serviceAccountTokenCreator`.
+
+`dev/scripts/provision-api-sa-staging.sh check` is read-only and shows which of the steps below are still open.
+
+**Rollout, in this order.** Each step changes shared staging, so agree on the time first.
+
+1. Create the SA and its grants. The running service does not change.
+   ```bash
+   dev/scripts/provision-api-sa-staging.sh grant
+   ```
+2. Wait two minutes, then deploy the branch. Skipping step 1 fails this deploy, and the old revision keeps serving.
+   ```bash
+   gh workflow run deploy-staging.yml --ref api-runtime-service-account
+   ```
+3. Check the new revision:
+   - `check` prints `ok` for "the service runs as the API SA";
+   - `https://api-staging.nearyou.id/health/ready` answers 200 and `/admin/` redirects to the login page;
+   - the revision's logs hold no `PERMISSION_DENIED` and no `Permission denied on secret`;
+   - Remote Config reads and one push notification work (both use the Firebase key).
+4. Archive the change and merge. The `main` deploy runs as the same SA.
+5. Take the slots away from the compute SA. The script refuses while a revision with traffic or a tag runs as another SA.
+   ```bash
+   dev/scripts/provision-api-sa-staging.sh revoke-compute
+   ```
+6. Take the token role away from the Firebase SA, then repeat the Remote Config and push checks from step 3.
+   ```bash
+   gcloud projects remove-iam-policy-binding nearyou-staging --member=serviceAccount:firebase-adminsdk-fbsvc@nearyou-staging.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None
+   ```
+7. Confirm the end state: `dev/scripts/provision-api-sa-staging.sh check` exits 0.
+
+**Rollback.** Undo only what was done, in this order.
+
+1. After step 6, if push or Remote Config fails:
+   ```bash
+   gcloud projects add-iam-policy-binding nearyou-staging --member=serviceAccount:firebase-adminsdk-fbsvc@nearyou-staging.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None
+   ```
+2. After step 5, give the compute SA the service's slots back and wait two minutes:
+   ```bash
+   dev/scripts/provision-api-sa-staging.sh restore-compute
+   ```
+3. After step 2 or 4, put the service back on the compute SA. Name it explicitly: a deploy without `--service-account` keeps the SA the service already has.
+   ```bash
+   gcloud run services update nearyou-backend-staging --project=nearyou-staging --region=asia-southeast1 --service-account=27815942904-compute@developer.gserviceaccount.com
+   ```
+4. After step 4, also revert the commit on `main`, or the next deploy switches back.
+5. After step 1 alone nothing needs undoing: an unused SA with no key does no harm.
+
+`restore-compute` covers the 25 slots the service binds. Before step 5 the compute SA also read nine that it does not: `staging-admin-app-db-password`, `-url` and `-user`, `staging-amplitude-api-key`, `staging-content-moderation-fallback-list`, `staging-csam-archive-aes-key`, `staging-db-url`, `staging-db-user` and `staging-r2-endpoint-url`. A slot that the deploy binds later gets its grant from `grant`.
+
+The compute SA keeps `roles/editor`. After step 5 only Cloud Build's default and three unused jobs (`seed-smoke-user-1777144017`, `seed-smoke-user-1777144091`, `dev-openai-latency-50`) still name it.
 
 ### Cloudflare rules and the app's session (#677)
 
@@ -335,7 +388,7 @@ openssl rand -hex 32 | tr -d '\n' | gcloud secrets create staging-cloudflare-ori
 
 # 2. Grant the runtime SA (new slots don't inherit bindings — see above)
 gcloud secrets add-iam-policy-binding staging-cloudflare-origin-secret --project=nearyou-staging \
-    --member="serviceAccount:27815942904-compute@developer.gserviceaccount.com" \
+    --member="serviceAccount:nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com" \
     --role=roles/secretmanager.secretAccessor
 
 # 3. Put the value on the clipboard only
@@ -384,7 +437,7 @@ The slot holds `off`, or comma-separated IPv4/IPv6 addresses and CIDR ranges. Th
 printf 'off' | gcloud secrets create staging-admin-ip-allowlist \
     --project=nearyou-staging --replication-policy=automatic --data-file=-
 gcloud secrets add-iam-policy-binding staging-admin-ip-allowlist --project=nearyou-staging \
-    --member="serviceAccount:27815942904-compute@developer.gserviceaccount.com" \
+    --member="serviceAccount:nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com" \
     --role=roles/secretmanager.secretAccessor
 ```
 

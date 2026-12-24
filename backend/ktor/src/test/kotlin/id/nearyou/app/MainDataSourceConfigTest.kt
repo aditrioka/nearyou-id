@@ -164,6 +164,33 @@ class MainDataSourceConfigTest : StringSpec({
         serviceStep shouldNotContain "MIGRATE_JOB}@"
     }
 
+    // database-role-separation § "The staging service runs as a least-privilege runtime account" (#710).
+    "deploy-staging runs the service as the API SA, and the provisioning script reads the same slots" {
+        val workflow = java.io.File("../../.github/workflows/deploy-staging.yml").readText()
+        val serviceStep = workflow.substring(workflow.indexOf("gcloud run deploy \"\${SERVICE}\""))
+        workflow shouldContain "API_SA: nearyou-api-staging"
+        serviceStep shouldContain "--service-account=\"\${API_SA}@\${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com\""
+
+        val bound =
+            serviceStep.substringAfter("--set-secrets=\"").substringBefore("\"")
+                .split(",").map { it.substringAfter("=").removeSuffix(":latest") }.toSet()
+        val script =
+            ProcessBuilder("bash", "../../dev/scripts/provision-api-sa-staging.sh", "slots")
+                .redirectErrorStream(true).start()
+        val printed = script.inputStream.bufferedReader().readLines()
+        script.waitFor() shouldBe 0
+        printed shouldBe bound.sorted()
+        printed.contains("staging-db-password") shouldBe false
+    }
+
+    "only the API SA script names the default compute SA" {
+        val named =
+            java.io.File("../../dev/scripts").walk()
+                .filter { it.isFile && it.extension == "sh" && "-compute@developer.gserviceaccount.com" in it.readText() }
+                .map { it.name }.toList()
+        named shouldBe listOf("provision-api-sa-staging.sh")
+    }
+
     // database-role-separation § "CI connects the suites as main_app": the test lane's env.
     "the CI test lane connects as main_app and migrates as the owner" {
         val ci = java.io.File("../../.github/workflows/ci.yml").readText()
