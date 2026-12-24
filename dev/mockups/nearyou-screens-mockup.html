@@ -197,8 +197,6 @@
   .av-c  { background:var(--pin-container);      color:var(--on-pin-container); }
   .av-a  { background:var(--premium-container);  color:var(--on-premium-container); }
   .av-g  { background:var(--success-container);  color:var(--on-success-container); }
-  .online { position:absolute; bottom:0; right:0; width:11px; height:11px; border-radius:50%;
-    background:var(--success); border:2px solid var(--surface); }
 
   /* tampilan lama: hanya untuk embed di ruang chat (5) dan detail postingan (7), sampai perubahannya sendiri */
   .post {
@@ -285,7 +283,7 @@
     box-shadow:0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30); }
   .fab .ms { font-size:26px; }
 
-  /* list items (Pesan / Notifikasi) */
+  /* list items: balasan di detail postingan (7) */
   .litem { display:flex; gap:16px; padding:12px 16px; align-items:center; }
   .litem .mid { flex:1; min-width:0; }
   .litem .t1 { font-size:15px; font-weight:700; display:flex; align-items:center; gap:5px; }
@@ -295,42 +293,68 @@
   .litem .t2 b { color:var(--on-surface); font-weight:700; }
   .litem .trail { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none; }
   .litem .time { font-size:11.5px; color:var(--on-surface-variant); font-weight:500; }
-  .litem.unread .time { color:var(--primary); font-weight:700; }
-  .litem .count { min-width:18px; height:18px; border-radius:9px; background:var(--primary);
-    color:var(--on-primary); font-size:11px; font-weight:700; display:flex;
-    align-items:center; justify-content:center; padding:0 5px; }
-
-  /* notifikasi */
-  .nitem { display:flex; gap:14px; padding:13px 16px; align-items:flex-start; }
-  .nitem.unread { background:var(--sc-low); }
-  .nicon { width:40px; height:40px; border-radius:50%; flex:none; display:flex;
-    align-items:center; justify-content:center; }
-  .nicon .ms { font-size:20px; }
-  .nitem .mid { flex:1; min-width:0; }
-  .nitem .txt { font-size:13.5px; line-height:1.5; color:var(--on-surface); }
-  .nitem .txt b { font-weight:700; }
-  .nitem .sub { font-size:12.5px; color:var(--on-surface-variant); margin-top:3px;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .nitem .when { font-size:11.5px; color:var(--on-surface-variant); margin-top:4px; font-weight:500; }
-  .nitem .udot { width:8px; height:8px; border-radius:50%; background:var(--primary); flex:none; margin-top:16px; }
   .subhead { padding:14px 16px 6px; font-size:12.5px; font-weight:700; color:var(--primary);
     letter-spacing:.2px; }
   .divider { height:1px; background:var(--outline-variant); margin:0 16px; opacity:.6; }
 
-  /* search bar (M3 SearchBar) */
-  .searchbar { margin:4px 16px 8px; height:48px; border-radius:28px; background:var(--sc-high);
-    display:flex; align-items:center; gap:12px; padding:0 16px;
-    color:var(--on-surface-variant); font-size:14.5px; }
-  .searchbar .ms { font-size:22px; }
+  /* pesan, ruang chat dan notifikasi: bar 48dp dengan garis, baris rata (flat-chat-and-notifications) */
+  .appbar.slim { height:48px; }
+  .appbar.slim .title { font-size:17px; font-weight:700; }
+  .appbar.line { border-bottom:1px solid var(--sc-highest); }
+  .appbar .partner { display:flex; align-items:center; gap:10px; flex:1; min-width:0; }
+  .appbar .partner .nm { display:flex; align-items:center; gap:4px; font-size:15px; line-height:20px; font-weight:700; }
+  .appbar .partner .nm .ms { font-size:14px; color:var(--primary); }
+  .appbar .partner .st { display:flex; align-items:center; gap:3px; font-size:12px; line-height:15px; color:var(--on-surface-variant); }
+  .appbar .partner .st .ms { font-size:12px; color:var(--pin); }
+  /* pil 40dp di dalam target 48dp */
+  .searchpill { margin:4px 12px 6px; height:40px; border-radius:20px; background:var(--sc-high);
+    display:flex; align-items:center; gap:8px; padding:0 12px; color:var(--on-surface-variant); font-size:15px; }
+  .searchpill .ms { font-size:20px; }
+  .crow { display:flex; align-items:center; gap:12px; padding:9px 14px 9px 12px; }
+  .crow .avatar { width:44px; height:44px; }
+  .crow .mid { flex:1; min-width:0; }
+  .crow .l1, .crow .l2 { display:flex; align-items:center; gap:8px; font-size:14px; line-height:20px; color:var(--on-surface-variant); }
+  .crow .name { flex:1; min-width:0; display:flex; align-items:center; gap:4px; font-size:15px; font-weight:700; color:var(--on-surface); }
+  .crow .name .ms { font-size:16px; color:var(--primary); }
+  .crow .text { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .crow.unread .time { color:var(--primary); }
+  .crow.unread .text { color:var(--on-surface); font-weight:600; }
+  .crow .count { min-width:20px; height:20px; border-radius:10px; padding:0 4px; background:var(--primary); color:var(--on-primary);
+    font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .nhead { padding:10px 16px 6px; font-size:13px; line-height:18px; font-weight:700; color:var(--on-surface-variant); }
+  .nhead.new { color:var(--primary); }
+  .nrow { display:flex; gap:12px; padding:10px 12px 10px 16px; border-bottom:1px solid var(--sc-highest); }
+  .nrow.unread { background:color-mix(in srgb, var(--primary) 7%, var(--surface)); }
+  .nrow > .ms { width:28px; flex:none; text-align:center; padding-top:2px; }
+  .nrow .mid { flex:1; min-width:0; font-size:15px; line-height:20px; }
+  .nrow .l1 { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .nrow .avatar { width:30px; height:30px; font-size:12px; margin-bottom:4px; }
+  .nrow .when { align-self:flex-start; font-size:13px; line-height:18px; color:var(--on-surface-variant); white-space:nowrap; }
+  .nrow .l1 .avatar + .when { align-self:center; }
+  .nrow .sub { font-size:14px; color:var(--on-surface-variant); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .room { display:flex; flex-direction:column; gap:3px; padding:8px 12px; }
+  .room .day { align-self:center; background:var(--sc); color:var(--on-surface-variant); font-size:12px; line-height:16px;
+    font-weight:600; border-radius:9px; padding:3px 10px; margin:4px 0 8px; }
+  .room .msg { max-width:76%; padding:8px 13px; border-radius:18px; font-size:15px; line-height:20px; }
+  .room .in { align-self:flex-start; background:var(--sc-high); }
+  .room .out { align-self:flex-end; background:var(--primary-container); color:var(--on-primary-container); }
+  .room .in.last { border-bottom-left-radius:5px; }
+  .room .out.last { border-bottom-right-radius:5px; }
+  .room .t { font-size:12px; line-height:16px; color:var(--on-surface-variant); padding:0 6px 7px; display:flex; align-items:center; gap:3px; }
+  .room .t.me { align-self:flex-end; }
+  .room .t .ms { font-size:14px; }
+  .room .post.embed { margin-bottom:8px; color:var(--on-surface); }
+  .dock { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--sc-highest); padding:4px 10px 30px; }
+  .dock .pill { min-height:48px; border-radius:24px; background:var(--sc-high); display:flex; align-items:center;
+    padding-left:14px; font-size:15px; color:var(--on-surface-variant); }
+  .dock .pill .send { margin-left:auto; width:48px; height:48px; display:flex; align-items:center; justify-content:center; }
+  .dock .pill .send .ms { font-size:20px; }
+  .dock .pre { position:relative; padding:6px 2px 4px; }
+  .dock .pre .x { position:absolute; top:12px; right:8px; font-size:16px; z-index:2; color:var(--on-surface-variant);
+    background:var(--sc-high); border-radius:50%; padding:4px; }
 
-  /* chat room */
-  .chat-bg { background:var(--surface); display:flex; flex-direction:column; gap:4px; padding:12px 12px 0; }
-  .datechip { align-self:center; background:var(--sc-high); color:var(--on-surface-variant);
-    font-size:11.5px; font-weight:600; border-radius:8px; padding:5px 12px; margin:6px 0 10px; }
+  /* gelembung di ilustrasi pengenalan */
   .bubble { max-width:78%; padding:10px 14px; font-size:14.5px; line-height:1.45; position:relative; }
-  .bubble .bt { display:block; font-size:10.5px; margin-top:4px; opacity:.75; text-align:right;
-    display:flex; gap:3px; justify-content:flex-end; align-items:center; }
-  .bubble .bt .ms { font-size:13px; }
   .bubble.in  { align-self:flex-start; background:var(--sc-high); color:var(--on-surface);
     border-radius:18px 18px 18px 6px; }
   .bubble.out { align-self:flex-end; background:var(--primary-container); color:var(--on-primary-container);
@@ -345,12 +369,6 @@
   .sendbtn { width:50px; height:50px; border-radius:25px; background:var(--primary);
     color:var(--on-primary); display:flex; align-items:center; justify-content:center; flex:none; }
   .sendbtn .ms { font-size:22px; }
-  /* preview embedded_post_snapshot di atas chat box (entry: tombol kirim-pesan di timeline) */
-  .chatinput.column { flex-direction:column; align-items:stretch; gap:10px; }
-  .ci-row { display:flex; gap:10px; align-items:center; }
-  .reply-preview { position:relative; }
-  .reply-preview .rp-close { position:absolute; top:6px; right:6px; font-size:16px; z-index:2;
-    color:var(--on-surface-variant); background:var(--sc-high); border-radius:50%; padding:4px; }
   /* kartu post timeline yang DIREUSE sebagai embed (kompak, read-only):
      dipakai di preview atas chat box DAN di dalam bubble terkirim */
   .post.embed { margin:0; padding:10px 12px; background:var(--surface); }
@@ -362,8 +380,6 @@
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .post.embed .loc { margin-top:8px; font-size:11px; }
   .post.embed .loc .ms { font-size:13px; }
-  .bubble.wide { max-width:88%; }
-  .bubble .post.embed { margin-bottom:8px; }
 
   /* edit profil — M3 OutlinedTextField */
   .otf { position:relative; border:1px solid var(--outline); border-radius:4px;
@@ -380,10 +396,6 @@
     background:var(--primary); color:var(--on-primary); display:flex; align-items:center;
     justify-content:center; border:2px solid var(--surface); }
   .av-edit .cam .ms { font-size:15px; }
-  .appbar .who-chat { display:flex; align-items:center; gap:12px; flex:1; min-width:0; }
-  .appbar .who-chat .nm { font-size:16px; font-weight:700; line-height:1.2; }
-  .appbar .who-chat .st { font-size:12px; color:var(--on-surface-variant); display:flex; align-items:center; gap:4px; }
-  .appbar .who-chat .st .ms { font-size:13px; color:var(--pin); }
 
   /* buttons & chips */
   .btn { height:40px; border-radius:20px; display:inline-flex; align-items:center; justify-content:center;
@@ -855,75 +867,58 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
-        <span class="title">Pesan</span>
-        <span class="spacer"></span>
-        <span class="iconbtn"><span class="ms">notifications</span><span class="badge">3</span></span>
-      </header>
-      <div class="content pad-top">
-        <div class="searchbar"><span class="ms">search</span>Cari percakapan</div>
+      <header class="appbar slim"><span class="title">Pesan</span></header>
+      <div class="content">
+        <div class="searchpill"><span class="ms">search</span>Cari percakapan</div>
 
-        <div class="litem unread">
-          <div class="avatar av-t">DL<span class="online"></span></div>
+        <div class="crow unread">
+          <div class="avatar av-t">DL</div>
           <div class="mid">
-            <div class="t1"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
-            <div class="t2"><b>Iya beneran enak! Besok ke sana bareng?</b></div>
+            <div class="l1"><span class="name">Dewi Lestari<span class="ms fill">workspace_premium</span></span><span class="time">09.12</span></div>
+            <div class="l2"><span class="text">Iya beneran enak! Besok ke sana bareng?</span><span class="count">2</span></div>
           </div>
-          <div class="trail"><span class="time">09.12</span><span class="count">2</span></div>
         </div>
-
-        <div class="litem">
+        <div class="crow">
           <div class="avatar av-p">RP</div>
           <div class="mid">
-            <div class="t1">Raka Pratama</div>
-            <div class="t2">Oke siap, ketemu di lobby ya 👍</div>
+            <div class="l1"><span class="name">Raka Pratama</span><span class="time">08.45</span></div>
+            <div class="l2"><span class="text">Oke siap, ketemu di lobby ya 👍</span></div>
           </div>
-          <div class="trail"><span class="time">08.45</span></div>
         </div>
-
-        <div class="litem unread">
+        <div class="crow unread">
           <div class="avatar av-s">AS</div>
           <div class="mid">
-            <div class="t1">Andi Saputra</div>
-            <div class="t2"><b>Bro, futsal jadi nggak malam ini?</b></div>
+            <div class="l1"><span class="name">Andi Saputra</span><span class="time">08.02</span></div>
+            <div class="l2"><span class="text">Bro, futsal jadi nggak malam ini?</span><span class="count">1</span></div>
           </div>
-          <div class="trail"><span class="time">08.02</span><span class="count">1</span></div>
         </div>
-
-        <div class="litem">
-          <div class="avatar av-c">MP<span class="online"></span></div>
+        <div class="crow">
+          <div class="avatar av-c">MP</div>
           <div class="mid">
-            <div class="t1">Maya Putri</div>
-            <div class="t2">Makasih infonya! Membantu banget 🙏</div>
+            <div class="l1"><span class="name">Maya Putri</span><span class="time">Kemarin</span></div>
+            <div class="l2"><span class="text">Makasih infonya! Membantu banget 🙏</span></div>
           </div>
-          <div class="trail"><span class="time">Kemarin</span></div>
         </div>
-
-        <div class="litem">
+        <div class="crow">
           <div class="avatar av-g">FR</div>
           <div class="mid">
-            <div class="t1">Fajar Ramadhan</div>
-            <div class="t2">Sampai ketemu besok di acara bazar</div>
+            <div class="l1"><span class="name">Fajar Ramadhan</span><span class="time">Kemarin</span></div>
+            <div class="l2"><span class="text">Postingan dibagikan</span></div>
           </div>
-          <div class="trail"><span class="time">Kemarin</span></div>
         </div>
-
-        <div class="litem">
+        <div class="crow">
           <div class="avatar av-a">PA</div>
           <div class="mid">
-            <div class="t1">Putri Ayu</div>
-            <div class="t2">Wkwkwk iya bener 😂</div>
+            <div class="l1"><span class="name">Putri Ayu</span><span class="time">Sel</span></div>
+            <div class="l2"><span class="text">Wkwkwk iya bener 😂</span></div>
           </div>
-          <div class="trail"><span class="time">Sel</span></div>
         </div>
-
-        <div class="litem">
+        <div class="crow">
           <div class="avatar av-p">SM</div>
           <div class="mid">
-            <div class="t1">Sinta Maharani</div>
-            <div class="t2">Kamu: Nanti aku kabari lagi ya</div>
+            <div class="l1"><span class="name">Sinta Maharani</span><span class="time">Sen</span></div>
+            <div class="l2"><span class="text">Kamu: Nanti aku kabari lagi ya</span></div>
           </div>
-          <div class="trail"><span class="time">Sen</span></div>
         </div>
       </div>
       <div class="fab"><span class="ms">edit_square</span></div>
@@ -938,9 +933,10 @@
     </div>
     <div class="cap">
       <h3>2 · Pesan — daftar percakapan</h3>
-      <p>SearchBar M3 · ListItem 2 baris: avatar (dot online = success), display name, chat terakhir,
-        waktu + badge jumlah belum dibaca (primary) · FAB <i>edit_square</i> untuk pesan baru
-        · chat 1:1, batas 2000 karakter per spec.</p>
+      <p>Bar 48dp · pil cari 40dp · baris 62dp tanpa garis: avatar 44dp, nama dan waktu di baris pertama, chat
+        terakhir dan jumlah belum dibaca di baris kedua · belum dibaca: waktu primary, teks semibold · tombol
+        <i>edit_square</i> untuk pesan baru · chat 1:1, batas 2000 karakter per spec. "Pesan baru" dan daftar "Kirim
+        ke…" memakai bar yang sama dengan panah kembali.</p>
       <span class="tag ada">Sudah ada di app — ConversationListScreen (#247); pratinjau pesan, SearchBar, FAB pesan baru (#727)</span>
       <span class="tag ada">Sudah ada di app — seksi bottom-nav Pesan, header judul saja tanpa tombol kembali (chat-bottom-nav-section)</span>
       <span class="tag ada">Sengaja tidak dibangun: lonceng di app bar Pesan (Notifikasi ada di bar bawah)</span>
@@ -1049,88 +1045,71 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar slim line">
         <span class="title">Notifikasi</span>
         <span class="spacer"></span>
-        <span class="textbtn">Tandai semua dibaca</span>
+        <span class="iconbtn" aria-label="Tandai semua dibaca" style="color:var(--on-surface);"><span class="ms">done_all</span></span>
       </header>
       <div class="content">
-        <div class="subhead">Baru</div>
-
-        <div class="nitem unread">
-          <div class="nicon" style="background:var(--premium-container); color:var(--premium);"><span class="ms fill">workspace_premium</span></div>
+        <div class="nhead new">Baru</div>
+        <div class="nrow unread">
+          <span class="ms fill" style="color:var(--premium);">workspace_premium</span>
           <div class="mid">
-            <div class="txt">Badge Premium kamu naik ke <b>Emas</b> ✦</div>
-            <div class="sub">90 hari masa Premium — lihat Perjalanan Premium kamu</div>
-            <div class="when">2 j</div>
-          </div>
-          <div class="udot"></div>
-        </div>
-
-        <div class="nitem unread">
-          <div class="nicon" style="background:var(--pin-container); color:var(--pin);"><span class="ms fill">favorite</span></div>
-          <div class="mid">
-            <div class="txt"><b><span class="pname pname-sapphire">Dewi Lestari</span></b> menyukai postingan kamu</div>
-            <div class="sub">"Ada yang tau kenapa Jalan Senopati ditutup…"</div>
-            <div class="when">5 mnt</div>
-          </div>
-          <div class="udot"></div>
-        </div>
-
-        <div class="nitem unread">
-          <div class="nicon" style="background:var(--primary-container); color:var(--on-primary-container);"><span class="ms fill">mode_comment</span></div>
-          <div class="mid">
-            <div class="txt"><b>Raka Pratama</b> membalas postingan kamu</div>
-            <div class="sub">"Setuju, jam 5.30 jauh lebih sepi"</div>
-            <div class="when">20 mnt</div>
-          </div>
-          <div class="udot"></div>
-        </div>
-
-        <div class="nitem unread">
-          <div class="nicon" style="background:var(--secondary-container); color:var(--on-secondary-container);"><span class="ms fill">person_add</span></div>
-          <div class="mid">
-            <div class="txt"><b>Maya Putri</b> mulai mengikuti kamu</div>
-            <div class="when">1 j</div>
-          </div>
-          <div class="udot"></div>
-        </div>
-
-        <div class="divider" style="margin-top:6px;"></div>
-        <div class="subhead" style="color:var(--on-surface-variant);">Sebelumnya</div>
-
-        <div class="nitem">
-          <div class="nicon" style="background:var(--tertiary-container); color:var(--on-tertiary-container);"><span class="ms fill">chat_bubble</span></div>
-          <div class="mid">
-            <div class="txt">Pesan baru dari <b>Andi Saputra</b></div>
-            <div class="sub">"Bro, futsal jadi nggak malam ini?"</div>
-            <div class="when">3 j</div>
+            <div class="l1"><span>Badge Premium kamu naik ke <b>Emas</b> ✦</span><span class="when">2 j</span></div>
+            <div class="sub">90 hari masa Premium, lihat Perjalanan Premium kamu</div>
           </div>
         </div>
-
-        <div class="nitem">
-          <div class="nicon" style="background:var(--warning-container); color:var(--on-warning-container);"><span class="ms fill">visibility_off</span></div>
+        <div class="nrow unread">
+          <span class="ms fill" style="color:var(--pin);">favorite</span>
           <div class="mid">
-            <div class="txt">Postingan kamu disembunyikan otomatis setelah beberapa laporan</div>
-            <div class="sub">Tinjau pedoman komunitas untuk detailnya</div>
-            <div class="when">Kemarin</div>
+            <div class="l1"><div class="avatar av-t">DL</div><span class="when">5 mnt</span></div>
+            <b>Dewi Lestari</b> menyukai postingan kamu
+            <div class="sub">Ada yang tau kenapa Jalan Senopati ditutup malam ini?</div>
           </div>
         </div>
-
-        <div class="nitem">
-          <div class="nicon" style="background:var(--pin-container); color:var(--pin);"><span class="ms fill">favorite</span></div>
+        <div class="nrow unread">
+          <span class="ms fill" style="color:var(--primary);">mode_comment</span>
           <div class="mid">
-            <div class="txt"><b>Fajar Ramadhan</b> menyukai postingan kamu</div>
-            <div class="sub">"Sunset di Taman Langsat sore ini…"</div>
-            <div class="when">Kemarin</div>
+            <div class="l1"><div class="avatar av-p">RP</div><span class="when">20 mnt</span></div>
+            <b>Raka Pratama</b> membalas postingan kamu
+            <div class="sub">Setuju, jam 5.30 jauh lebih sepi</div>
           </div>
         </div>
-
-        <div class="nitem">
-          <div class="nicon" style="background:var(--secondary-container); color:var(--on-secondary-container);"><span class="ms fill">person_add</span></div>
+        <div class="nrow unread">
+          <span class="ms fill" style="color:var(--on-surface-variant);">person_add</span>
           <div class="mid">
-            <div class="txt"><b>Putri Ayu</b> mulai mengikuti kamu</div>
-            <div class="when">2 hr</div>
+            <div class="l1"><div class="avatar av-c">MP</div><span class="when">1 j</span></div>
+            <b>Maya Putri</b> mulai mengikuti kamu
+          </div>
+        </div>
+        <div class="nhead">Sebelumnya</div>
+        <div class="nrow">
+          <span class="ms fill" style="color:var(--on-tertiary-container);">chat_bubble</span>
+          <div class="mid">
+            <div class="l1"><div class="avatar av-s">AS</div><span class="when">3 j</span></div>
+            Pesan baru dari <b>Andi Saputra</b>
+            <div class="sub">Bro, futsal jadi nggak malam ini?</div>
+          </div>
+        </div>
+        <div class="nrow">
+          <span class="ms fill" style="color:var(--on-warning-container);">visibility_off</span>
+          <div class="mid">
+            <div class="l1"><span>Postingan kamu disembunyikan otomatis setelah beberapa laporan</span><span class="when">Kemarin</span></div>
+          </div>
+        </div>
+        <div class="nrow">
+          <span class="ms fill" style="color:var(--pin);">favorite</span>
+          <div class="mid">
+            <div class="l1"><div class="avatar av-g">FR</div><span class="when">Kemarin</span></div>
+            <b>Fajar Ramadhan</b> menyukai postingan kamu
+            <div class="sub">Sunset di Taman Langsat sore ini</div>
+          </div>
+        </div>
+        <div class="nrow">
+          <span class="ms fill" style="color:var(--on-surface-variant);">person_add</span>
+          <div class="mid">
+            <div class="l1"><div class="avatar av-a">PA</div><span class="when">2 hr</span></div>
+            <b>Putri Ayu</b> mulai mengikuti kamu
           </div>
         </div>
       </div>
@@ -1145,12 +1124,11 @@
     </div>
     <div class="cap">
       <h3>4 · Notifikasi — seksi bottom nav</h3>
-      <p>TopAppBar judul + aksi "Tandai semua dibaca" (string asli) · item belum dibaca diberi tint
-        surfaceContainerLow + titik primary · ikon kontainer per tipe: suka (coral), balasan (primary),
-        follow (secondary), pesan (tertiary), moderasi auto-hide (warning) — 5 tipe sesuai
-        <i>NotificationType</i> di app · bar bawah 5 seksi, ikon lonceng filled saat aktif
-        · plus contoh notifikasi <b>naik-tier badge Premium</b> (ikon amber; tipe baru — usulan,
-        perlu masuk katalog NotificationType).</p>
+      <p>Bar 48dp dengan ikon <i>done_all</i> ("Tandai semua dibaca" untuk pembaca layar) · baris rata dengan garis 1dp ·
+        ikon tipe 24dp tanpa lingkaran: suka (coral), balasan (primary), follow (netral), pesan (tertiary), moderasi
+        (warning) · avatar 30dp hanya kalau teksnya menyebut orang; tanpa orang, waktunya sebaris dengan teks · belum
+        dibaca = latar primary 7%, tanpa titik · plus contoh notifikasi <b>naik-tier badge Premium</b> (tipe baru:
+        usulan, belum ada di katalog NotificationType).</p>
       <span class="tag ada">Sudah ada di app sebagai seksi bottom-nav (#162)</span>
     </div>
   </article>
@@ -1167,21 +1145,21 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
-        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
-        <div class="who-chat">
+      <header class="appbar slim line">
+        <span class="iconbtn lead" style="color:var(--on-surface);"><span class="ms">arrow_back</span></span>
+        <div class="partner">
           <div class="avatar sm av-t">DL</div>
           <div>
-            <div class="nm"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="font-size:14px; color:var(--primary); vertical-align:-1px;">workspace_premium</span></div>
-            <div class="st"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+            <div class="nm">Dewi Lestari<span class="ms fill">workspace_premium</span></div>
+            <div class="st"><span class="ms fill">location_on</span>Jakarta Selatan</div>
           </div>
         </div>
-        <span class="iconbtn"><span class="ms">more_vert</span></span>
+        <span class="iconbtn" style="color:var(--on-surface);"><span class="ms">more_vert</span></span>
       </header>
       <div class="content">
-        <div class="chat-bg">
-          <div class="datechip">Hari ini</div>
-          <div class="bubble out wide">
+        <div class="room">
+          <div class="day">Hari ini</div>
+          <div class="msg out last">
             <div class="post embed">
               <div class="head">
                 <div class="avatar av-t">DL</div>
@@ -1191,23 +1169,22 @@
                 </div>
               </div>
               <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
-              <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+              <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan</div>
             </div>
-            Halo! Liat postingan ini — lokasinya tepatnya di mana ya? 😄
-            <span class="bt">09.02 <span class="ms">done_all</span></span>
+            Halo! Liat postingan ini, lokasi tepatnya di mana ya? 😄
           </div>
-          <div class="bubble in">Di belakang Blok M Square, deret warung yang baris kedua. Yang gerobaknya warna biru
-            <span class="bt">09.05</span></div>
-          <div class="bubble out">Wah oke besok aku mau coba ah. Buka sampai jam berapa?
-            <span class="bt">09.08 <span class="ms">done_all</span></span></div>
-          <div class="bubble in">Sampai jam 11 malam. Rame pas jam makan siang, mending sore
-            <span class="bt">09.10</span></div>
-          <div class="bubble in">Iya beneran enak! Besok ke sana bareng?
-            <span class="bt">09.12</span></div>
+          <div class="t me">09.02<span class="ms">done_all</span></div>
+          <div class="msg in last">Di belakang Blok M Square, deret warung baris kedua</div>
+          <div class="t">09.05</div>
+          <div class="msg out last">Wah oke besok aku mau coba ah. Buka sampai jam berapa?</div>
+          <div class="t me">09.08<span class="ms">done_all</span></div>
+          <div class="msg in">Sampai jam 11 malam. Rame pas jam makan siang, mending sore</div>
+          <div class="msg in last">Iya beneran enak! Besok ke sana bareng?</div>
+          <div class="t">09.12</div>
         </div>
-        <div class="chatinput column">
-          <div class="reply-preview">
-            <span class="ms rp-close">close</span>
+        <div class="dock">
+          <div class="pre">
+            <span class="ms x">close</span>
             <div class="post embed">
               <div class="head">
                 <div class="avatar av-t">DL</div>
@@ -1217,26 +1194,23 @@
                 </div>
               </div>
               <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
-              <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+              <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan</div>
             </div>
           </div>
-          <div class="ci-row">
-            <div class="field">Tulis pesan…<span class="spacer"></span><span class="ms">image</span></div>
-            <div class="sendbtn"><span class="ms fill">send</span></div>
-          </div>
+          <div class="pill">Tulis pesan…<span class="send"><span class="ms fill">send</span></span></div>
         </div>
       </div>
       <div class="handle" style="background:var(--on-surface);"></div>
     </div>
     <div class="cap">
       <h3>5 · Ruang chat 1:1</h3>
-      <p>Header lawan bicara dengan konteks khas NearYou: kota + jarak (coral pin, tetap difuzz ≥5km)
-        · bubble masuk = surfaceContainerHigh, keluar = primaryContainer · centang dibaca <i>done_all</i>
-        · <b>embed postingan = reuse kartu post timeline</b> (varian kompak read-only: header author +
-        teks 2 baris + pin kota/jarak) di dua keadaan — preview di atas chat box (bisa ✕) saat masuk via
-        tombol kirim-pesan, dan <b>di dalam bubble terkirim</b> bersama teks pesan (spek docs/02:
-        <i>embedded_post_snapshot</i> disalin saat chat dimulai)
-        · input TextField pill + tombol kirim primary · batas pesan 2000 karakter.</p>
+      <p>Bar 48dp dengan garis: avatar 32dp, nama, kota (tanpa jarak) · bubble masuk = surfaceContainerHigh, keluar =
+        primaryContainer, paling lebar 76% · pesan beruntun dari satu orang jadi satu kelompok: sudut kecil dan satu
+        waktu hanya di pesan terakhir, <i>done_all</i> kalau sudah dibaca · pesan terbaru tetap terlihat saat keyboard
+        terbuka · <b>embed postingan</b> (header author + teks 2 baris + pin kota) di dua keadaan: preview di atas kolom
+        tulis (bisa ✕) saat masuk via tombol kirim-pesan, dan <b>di dalam bubble terkirim</b> bersama teks pesan (spek
+        docs/02: <i>embedded_post_snapshot</i> disalin saat chat dimulai) · kolom tulis satu pil dengan tombol kirim di
+        dalamnya · batas pesan 2000 karakter.</p>
       <span class="tag ada">Sudah ada di app — ChatThreadScreen + EmbeddedPostCard (#247)</span>
       <span class="tag ada">Sudah ada di app — kota lawan bicara di header (tanpa jarak: jarak sengaja tidak ditampilkan, keputusan operator 2026-12-18) + menu ⋮ Lihat profil / Blokir / Laporkan (#730)</span>
       <span class="tag ada">Sudah ada di app — centang dibaca done_all di pesan sendiri yang sudah dibaca lawan bicara, langsung tanpa refresh; tanpa centang tunggal "terkirim"; ikut sakelar "Tanda dibaca" di Pengaturan (chat-read-receipts)</span>

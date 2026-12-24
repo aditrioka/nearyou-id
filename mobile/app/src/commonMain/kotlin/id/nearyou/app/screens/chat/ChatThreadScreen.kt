@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -94,6 +96,9 @@ const val CHAT_THREAD_TOO_LONG_TAG: String = "chatThreadTooLong"
 /** Test tag on a redacted message bubble (asserts the placeholder, not an empty/null bubble). */
 const val CHAT_THREAD_REDACTED_TAG: String = "chatThreadRedacted"
 
+/** Test tag on the partner header's top bar. */
+const val CHAT_THREAD_TOP_BAR_TAG: String = "chatThreadTopBar"
+
 /** Test tag on the back affordance. */
 const val CHAT_THREAD_BACK_TAG: String = "chatThreadBack"
 
@@ -103,7 +108,7 @@ const val CHAT_THREAD_PREMIUM_BADGE_TAG: String = "chatThreadPremiumBadge"
 /** Test tag on a day chip ("Hari ini" / "Kemarin" / the date). */
 const val CHAT_THREAD_DAY_CHIP_TAG: String = "chatThreadDayChip"
 
-/** Test tag on a bubble's send time. */
+/** Test tag on the time below a message group. */
 const val CHAT_THREAD_MESSAGE_TIME_TAG: String = "chatThreadMessageTime"
 
 /** The done_all read-receipt tick on an own message the partner has read (chat-read-receipts). */
@@ -404,6 +409,7 @@ private fun ChatThreadContent(
         bottomBar = {
             // Bottom-bar insets: keep the send-state row + input above the nav bar AND the keyboard.
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
                 when (sendBar) {
                     SendBarState.Blocked -> SendBlockedBanner()
                     SendBarState.NetworkRetry -> SendRetryBanner(canRetry = canSend, onRetry = onSend)
