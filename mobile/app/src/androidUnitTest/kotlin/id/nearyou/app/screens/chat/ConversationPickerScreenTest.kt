@@ -3,12 +3,14 @@ package id.nearyou.app.screens.chat
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.chat.ChatFlow
@@ -137,7 +139,8 @@ class ConversationPickerScreenTest {
     // The picker reuses the conversation-list row (frame 2), so it shows the same partner identity: the display
     // name over the @handle.
     @Test
-    fun pickerRow_showsTheConversationListIdentity() {
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun pickerRow_showsTheConversationListIdentity_directlyBelowThe48dpBar() {
         installKoin(SendOutcome.NetworkError)
         runComposeUiTest {
             setContent {
@@ -150,6 +153,7 @@ class ConversationPickerScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Raka").assertExists()
             onNodeWithText("@raka").assertExists()
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).assertTopPositionInRootIsEqualTo(49.dp)
         }
     }
 
