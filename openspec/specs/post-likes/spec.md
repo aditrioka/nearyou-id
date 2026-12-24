@@ -375,7 +375,7 @@ The burst limiter MUST count INSERTs only — unlike (`DELETE`) MUST NOT consume
 
 ### Requirement: `premium_like_cap_override` Firebase Remote Config flag
 
-The like service SHALL read the Firebase Remote Config flag `premium_like_cap_override` on every `POST /api/v1/posts/{post_id}/like` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them).
+The like service SHALL read the Firebase Remote Config flag `premium_like_cap_override` on every `POST /api/v1/posts/{post_id}/like` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them). The value MAY come from the shared 30-second Redis cache of flag reads (docs/11 § 3.3), so a changed flag binds within 30 seconds.
 
 When the flag is unset, malformed, ≤ 0, or unavailable due to Remote Config error: the daily cap is `10` (the canonical default). When the flag is set to a positive integer N: the daily cap is `N`. The flag MUST NOT affect the burst limit (500/hour stays fixed for both tiers per the previous requirement).
 
@@ -391,7 +391,7 @@ The flag is intended for ops-side adjustment per Decision 28 in [`docs/08-Roadma
 
 #### Scenario: Flag = 5 lowers the cap mid-day
 - **WHEN** Free caller A has 7 successful likes today (under the original 10 cap) AND `premium_like_cap_override = 5` is set AND A attempts an 8th like
-- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are immediately rate-limited)
+- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are rate-limited as soon as the new value is read)
 
 #### Scenario: Flag = 0 falls back to default
 - **WHEN** `premium_like_cap_override = 0` (invalid) AND Free caller A attempts an 11th like in a day

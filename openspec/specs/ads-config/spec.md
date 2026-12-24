@@ -3,7 +3,6 @@
 ## Purpose
 The server-authoritative ad-serving configuration read — the operator-controllable gate that makes Free-tier ad serving BUILT-but-OFF until launch. `GET /api/v1/config/ads` returns the viewer's effective `{adsEnabled, timelineFrequency}`: the global `ads_enabled` kill-switch is sourced from the Remote-Config→Redis flag seam (`{scope:remote_config}:{flag:ads_enabled}`) with a 30s per-flag short-TTL emergency override (fail-closed FALSE), and premium viewers (`subscription_status ∈ {premium_active, premium_billing_retry}` — the access-control formula, grace keeps the ad-free benefit) are suppressed server-side so the client never needs a premium boolean. No schema, no migration, no new admin surface — the flag is operated through the existing feature-flag tooling; mobile (`mobile-ads`) initializes the ad SDK and interleaves placements ONLY when this endpoint says so.
 ## Requirements
-
 ### Requirement: Ad-serving configuration read endpoint
 
 The backend SHALL expose `GET /api/v1/config/ads` returning the viewer's ad-serving configuration as `{ "ads_enabled": Boolean, "timeline_frequency": Int }`, where `ads_enabled` is the effective gate for THIS viewer and `timeline_frequency` is the number of feed posts between native-ad slots. The route SHALL be a thin route delegating to an ads-config service (no SQL in the route, docs/11 §3.1) and SHALL require an authenticated session.
@@ -20,7 +19,7 @@ The backend SHALL expose `GET /api/v1/config/ads` returning the viewer's ad-serv
 
 ### Requirement: Ad serving is OFF by default via the `ads_enabled` kill-switch
 
-`ads_enabled` SHALL be sourced from the Remote-Config→Redis flag seam at `remote_config:{flag:ads_enabled}` (docs/11 §3.3) and SHALL default to `false` when the flag is absent or `false`. The endpoint SHALL NOT serve `ads_enabled = true` to any viewer unless the flag is explicitly `true`. This is the launch kill-switch (BUILT-but-OFF, the `image_upload_enabled` precedent).
+`ads_enabled` SHALL be sourced from the Remote-Config→Redis flag seam at `{scope:remote_config}:{flag:ads_enabled}` (docs/11 §3.3) and SHALL default to `false` when the flag is absent or `false`. The endpoint SHALL NOT serve `ads_enabled = true` to any viewer unless the flag is explicitly `true`. This is the launch kill-switch (BUILT-but-OFF, the `image_upload_enabled` precedent).
 
 #### Scenario: Flag absent or false yields ads OFF
 
@@ -63,3 +62,4 @@ This change SHALL NOT add any database table, column, or migration, and SHALL NO
 
 - **WHEN** this change is implemented
 - **THEN** no new Flyway migration file is added for ad configuration and the `ads_enabled` flag is editable via the existing feature-flag admin tooling
+

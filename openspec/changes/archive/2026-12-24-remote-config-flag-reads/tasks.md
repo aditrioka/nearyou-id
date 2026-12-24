@@ -22,7 +22,7 @@
 - [x] 4.2 Local gate per `docs/13` § 5 on fresh containers.
 - [x] 4.3 Local check on a running server; before and after pictures of the flag page, the audit log and the hard-delete page. Evidence stays outside the repository.
 - [x] 4.4 `openspec validate remote-config-flag-reads --strict`.
-- [ ] 4.5 At archive: write the Purpose of `remote-config-flag-reads` and refresh the Purpose of `admin-feature-flags`.
+- [x] 4.5 At archive: write the Purpose of `remote-config-flag-reads` and refresh the Purpose of `admin-feature-flags`.
 
 ## 5. Human-required (after the release; none blocks the merge)
 
