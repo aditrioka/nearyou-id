@@ -145,6 +145,9 @@
   /* bar logo Beranda: 48dp, logo 28dp (compact-shell-bars) */
   .appbar.center { justify-content:center; padding:0 16px; height:48px; }
   .appbar .logo { width:28px; height:28px; color:var(--primary); display:block; }
+  .appbar.slim { height:48px; padding:0 8px; }
+  .appbar.slim .iconbtn { color:var(--on-surface); }
+  .appbar.slim .title { font-size:17px; font-weight:700; }
 
   /* radius slider (M3 Slider, 4 posisi diskret — spek docs/02: 10/20/50/100 km), di dalam lembar radius (frame 25). */
   .slider { position:relative; height:24px; }
@@ -458,15 +461,46 @@
   .pstat .l { font-size:12px; color:var(--on-surface-variant); margin-top:2px; font-weight:500; }
 
   /* composer */
-  .composer-body { padding:16px; display:flex; gap:12px; }
-  .composer-body .hint { color:var(--on-surface-variant); font-size:17px; padding-top:8px; }
-  .composer-text { font-size:17px; line-height:1.55; padding-top:8px; }
+  .composer-body { padding:6px 12px; display:flex; gap:10px; }
+  .composer-text { font-size:18px; line-height:26px; padding-top:8px; }
   .caret { display:inline-block; width:2px; height:20px; background:var(--primary);
     vertical-align:-4px; margin-left:1px; }
-  .composer-bar { position:absolute; left:0; right:0; bottom:0; border-top:1px solid var(--outline-variant);
-    background:var(--surface); padding:10px 16px 26px; display:flex; align-items:center; gap:4px; }
-  .composer-bar .spacer { flex:1; }
-  .composer-bar .iconbtn { width:40px; height:40px; color:var(--primary); }
+  .composer-bar { position:absolute; left:0; right:0; bottom:0; border-top:1px solid var(--sc-highest);
+    background:var(--surface); padding-bottom:24px; }
+  .composer-bar .note { display:flex; gap:5px; align-items:center; padding:9px 14px 5px;
+    font-size:13px; line-height:18px; color:var(--on-surface-variant); }
+  .composer-bar .note .ms { font-size:15px; color:var(--success); }
+  .composer-bar .tools { display:flex; align-items:center; padding:0 12px 2px 2px; }
+  .composer-bar .iconbtn { color:var(--primary); }
+  .composer-bar .place { flex:1; display:flex; gap:4px; align-items:center; padding:0 4px; font-size:14px; font-weight:600; }
+  .composer-bar .place .ms { font-size:18px; color:var(--pin); }
+  .composer-bar .num { font-size:13px; color:var(--on-surface-variant); }
+  .composer-bar .ring { width:26px; height:26px; margin-left:8px; border-radius:50%;
+    background:conic-gradient(var(--primary) 28%, var(--outline-variant) 0);
+    -webkit-mask:radial-gradient(circle, transparent 10px, #000 10.5px); mask:radial-gradient(circle, transparent 10px, #000 10.5px); }
+
+  /* detail postingan (flat-post-screens) */
+  .pdetail { padding:8px 12px 0; }
+  .pdetail .who { display:flex; gap:10px; align-items:center; }
+  .pdetail .who .nm { flex:1; font-size:15px; line-height:20px; font-weight:700; }
+  .pdetail .who .nm small { display:block; font-size:14px; font-weight:400; color:var(--on-surface-variant); }
+  .pdetail .body { margin-top:10px; font-size:17px; line-height:24px; }
+  .pdetail .from { display:flex; gap:4px; align-items:center; margin-top:8px; font-size:14px; line-height:20px; color:var(--on-surface-variant); }
+  .pdetail .from .ms { font-size:15px; color:var(--pin); }
+  .pdetail .actions { position:relative; height:48px; margin:8px 0 0; border-top:1px solid var(--sc-highest); }
+  .pdetail .action { position:absolute; top:0; height:48px; margin:0; padding:0; display:flex; gap:5px; align-items:center;
+    font-size:14px; font-weight:400; color:var(--on-surface-variant); }
+  .pdetail .action:nth-child(2) { left:calc(50% - 10px); }
+  .pdetail .action:nth-child(3) { right:0; }
+  .pdetail .action.liked, .pdetail .action.liked .ms { color:var(--pin); }
+  .replies-head { padding:9px 12px; font-size:14px; line-height:20px; font-weight:700;
+    border-top:1px solid var(--sc-highest); border-bottom:1px solid var(--sc-highest); }
+  .prow.reply { padding-bottom:12px; }
+  .dock { position:absolute; left:0; right:0; bottom:0; display:flex; gap:8px; align-items:center; padding:4px 10px 28px;
+    border-top:1px solid var(--sc-highest); background:var(--surface); }
+  .dock .pill { flex:1; display:flex; align-items:center; height:48px; border-radius:24px; padding-left:14px;
+    background:var(--sc-high); font-size:15px; color:var(--on-surface-variant); }
+  .dock .pill .ms { width:48px; margin-left:auto; text-align:center; font-size:20px; opacity:.4; }
   .counter { font-size:12.5px; font-weight:600; color:var(--on-surface-variant); }
   .privacy-note { display:flex; gap:8px; align-items:center; margin:4px 16px;
     font-size:12px; color:var(--on-surface-variant); }
@@ -1237,8 +1271,8 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
-        <span class="iconbtn lead"><span class="ms">close</span></span>
+      <header class="appbar slim">
+        <span class="iconbtn"><span class="ms">close</span></span>
         <span class="spacer"></span>
         <span class="btn filled sm">Posting</span>
       </header>
@@ -1249,28 +1283,26 @@
             <div class="composer-text">Sore ini ada bazar UMKM di Taman Menteng, rame banget! Ada live music juga 🎶<span class="caret"></span></div>
           </div>
         </div>
-        <div style="padding:4px 16px 10px;">
-          <span class="chip loc"><span class="ms fill">location_on</span>Jakarta Selatan</span>
-        </div>
-        <div class="privacy-note">
-          <span class="ms fill">verified_user</span>
-          Lokasi kamu disamarkan sebelum tampil ke pengguna lain
-        </div>
         <div class="composer-bar">
-          <span class="iconbtn"><span class="ms">image</span></span>
-          <span class="iconbtn"><span class="ms">photo_camera</span></span>
-          <span class="spacer"></span>
-          <span class="counter">78/280</span>
+          <div class="note"><span class="ms fill">verified_user</span>Lokasi kamu disamarkan sebelum tampil ke pengguna lain</div>
+          <div class="tools">
+            <span class="iconbtn"><span class="ms">image</span></span>
+            <span class="place"><span class="ms fill">location_on</span>Lokasi saat ini</span>
+            <span class="num">78/280</span><span class="ring"></span>
+          </div>
         </div>
       </div>
       <div class="handle"></div>
     </div>
     <div class="cap">
       <h3>6 · Buat postingan (composer)</h3>
-      <p>Full-screen dialog: tutup ✕ + tombol <b>Posting</b> (string <i>cta_post</i> asli) · TextField
-        multiline · chip lokasi coral container + catatan privasi fuzzing (UU PDP) · toolbar lampiran
-        gambar · counter <b>78/280</b> sesuai <i>post_create_char_counter</i>.</p>
-      <span class="tag ada">Sudah ada — lampiran gambar Premium shipped (image-attached-posts #354)</span>
+      <p>Bar 48dp tanpa judul: tutup ✕ + tombol <b>Posting</b> (string <i>cta_post</i>) · kolom tulis tanpa kotak,
+        18/26, langsung fokus · gambar dan pesan gagal di bawah tulisan, ikut tergulir · bar tepat di atas keyboard:
+        catatan privasi (UU PDP), lalu tombol gambar, "Lokasi saat ini" (tanpa kota dan koordinat), counter
+        <i>post_create_char_counter</i> + lingkaran, keduanya warna error di atas 280.
+        · Menutup atau kembali saat ada tulisan bertanya dulu: "Buang postingan ini?" dengan <b>Buang</b> /
+        <b>Lanjut menulis</b>. Layar <b>Edit postingan</b> memakai susunan yang sama, dengan judul dan "Simpan", tanpa lokasi.</p>
+      <span class="tag ada">Sudah ada — lampiran gambar Premium shipped (image-attached-posts #354), gaya baru (flat-post-screens)</span>
     </div>
   </article>
 
@@ -1281,82 +1313,69 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
-        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+      <header class="appbar slim">
+        <span class="iconbtn"><span class="ms">arrow_back</span></span>
         <span class="title">Postingan</span>
         <span class="spacer"></span>
         <span class="iconbtn"><span class="ms">more_vert</span></span>
       </header>
-      <div class="content pad-top">
-
-        <div class="post" style="border:none; margin-top:0; padding-top:8px;">
-          <div class="head">
+      <div class="content">
+        <div class="pdetail">
+          <div class="who">
             <div class="avatar av-p">RP</div>
-            <div class="who">
-              <div class="name">Raka Pratama</div>
-              <div class="meta">@raka.jkt · Jakarta Selatan · 5km</div>
-            </div>
+            <div class="nm">Raka Pratama<small>@raka.jkt</small></div>
             <span class="btn tonal sm">Ikuti</span>
           </div>
-          <div class="body" style="font-size:17px;">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
-          <div class="loc"><span class="ms">schedule</span>09.36 · 11 Jun 2026</div>
-          <div class="divider" style="margin:12px 0 2px;"></div>
+          <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+          <div class="from"><span class="ms fill">location_on</span>Diposting dari Jakarta Selatan, 25 menit lalu</div>
           <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>4</span>
+            <span class="action"><span class="ms">mode_comment</span>3</span>
             <span class="action liked"><span class="ms fill">favorite</span>13</span>
             <span class="action"><span class="ms">send</span></span>
           </div>
         </div>
-        <div class="divider"></div>
-        <div class="subhead" style="color:var(--on-surface-variant);">4 balasan</div>
-
-        <div class="litem" style="align-items:flex-start;">
+        <div class="replies-head">3 balasan</div>
+        <div class="prow reply">
           <div class="avatar av-a">SM</div>
-          <div class="mid">
-            <div class="t1" style="font-size:14px;">Sinta Maharani <span style="font-weight:500; color:var(--on-surface-variant); font-size:12px;">· 25 mnt</span></div>
-            <div class="t2" style="white-space:normal; color:var(--on-surface);">Iya ada perbaikan gorong-gorong, kemarin juga ditutup setengah jalan</div>
-            <div class="actions" style="margin-top:2px;">
-              <span class="action" style="padding:4px 8px;"><span class="ms" style="font-size:16px;">favorite</span>3</span>
-            </div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name">Sinta Maharani</span><span class="age">· 25 mnt</span></div>
+            <div class="body">Iya ada perbaikan gorong-gorong, kemarin juga ditutup setengah jalan</div>
           </div>
         </div>
-
-        <div class="litem" style="align-items:flex-start;">
+        <div class="prow reply">
           <div class="avatar av-g">BW</div>
-          <div class="mid">
-            <div class="t1" style="font-size:14px;">Bagus Wicaksono <span style="font-weight:500; color:var(--on-surface-variant); font-size:12px;">· 18 mnt</span></div>
-            <div class="t2" style="white-space:normal; color:var(--on-surface);">Lewat Wolter aja, muter dikit tapi lancar kok</div>
-            <div class="actions" style="margin-top:2px;">
-              <span class="action" style="padding:4px 8px;"><span class="ms" style="font-size:16px;">favorite</span>5</span>
-            </div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name">Bagus Wicaksono</span><span class="age">· 18 mnt</span></div>
+            <div class="body">Lewat Wolter aja, muter dikit tapi lancar kok</div>
           </div>
         </div>
-
-        <div class="litem" style="align-items:flex-start;">
+        <div class="prow reply">
           <div class="avatar av-t">DL</div>
-          <div class="mid">
-            <div class="t1" style="font-size:14px;"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="font-size:14px; color:var(--primary);">workspace_premium</span> <span style="font-weight:500; color:var(--on-surface-variant); font-size:12px;">· 10 mnt</span></div>
-            <div class="t2" style="white-space:normal; color:var(--on-surface);">Makanya tadi pagi ojolku muter jauh banget 😅</div>
-            <div class="actions" style="margin-top:2px;">
-              <span class="action" style="padding:4px 8px;"><span class="ms" style="font-size:16px;">favorite</span>1</span>
-            </div>
+          <div class="col">
+            <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name">Dewi Lestari</span><span class="ms fill star">workspace_premium</span><span class="age">· 10 mnt</span></div>
+            <div class="body">Makanya tadi pagi ojolku muter jauh banget 😅</div>
           </div>
         </div>
 
-        <div class="chatinput">
-          <div class="avatar sm av-p" style="flex:none;">AN</div>
-          <div class="field">Tulis balasan…<span class="spacer"></span></div>
-          <div class="sendbtn"><span class="ms fill">send</span></div>
+        <div class="dock">
+          <div class="avatar sm av-p">AN</div>
+          <div class="pill">Tulis balasan…<span class="ms fill">send</span></div>
         </div>
       </div>
       <div class="handle"></div>
     </div>
     <div class="cap">
       <h3>7 · Detail postingan + balasan</h3>
-      <p>Post diperbesar (bodyLarge → 17sp) + tombol <b>Ikuti</b> tonal · daftar balasan (cap 280 kar.)
-        dengan suka per balasan · bar tulis balasan menempel bawah · counter balasan tanpa
-        block-exclusion sesuai keputusan privasi <i>post-replies-v8</i>.</p>
-      <span class="tag ada">Sudah ada di app — PostDetailScreen (#159), restyle frame 7 (#573)</span>
+      <p>Teks postingan 17/24 + tombol <b>Ikuti</b> tonal, tanpa jarak (<i>hide-distance</i>) · baris aksi seperti di
+        beranda, di antara dua garis: jumlah balasan (bukan tombol), suka, bagikan ke chat · balasan sebagai
+        <b>baris rata</b> seperti postingan, tanpa @username; suka per balasan belum ada (#570) · kolom balas: satu kapsul
+        berisi tulisan (sampai 5 baris) dan ikon kirim; counter baru muncul saat ada tulisan · "Diedit …" membuka
+        <b>Riwayat edit</b> sebagai lembar bawah · counter balasan tanpa block-exclusion sesuai keputusan privasi
+        <i>post-replies-v8</i>.</p>
+      <span class="tag ada">Sudah ada di app — PostDetailScreen (#159), restyle frame 7 (#573), gaya baru (flat-post-screens)</span>
     </div>
   </article>
 

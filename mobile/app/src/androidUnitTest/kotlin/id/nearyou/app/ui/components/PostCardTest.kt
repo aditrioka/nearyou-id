@@ -709,6 +709,42 @@ class PostCardTest {
             assertEquals(distance.top.value, label.top.value, 1f)
         }
 
+    // mobile-post-card § "A wrapped location line has no loose separator".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aWrappedLocationLineHasNoLooseSeparator() =
+        runComposeUiTest {
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            var city by mutableStateOf("")
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Box(Modifier.width(320.dp)) { Card(model = model(cityName = city, editedAt = editedAt)) }
+                }
+            }
+            for (name in listOf("Jakarta Selatan", "Bogor")) {
+                city = name
+                waitForIdle()
+                val distance = DistanceRenderer.render(5400.0)
+                val parts =
+                    listOf(name, distance, "Diedit 5 menit lalu").map { part ->
+                        onNodeWithText(part, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+                    }
+                assertTrue(parts.last().top >= parts.first().bottom, "the line does wrap: $parts")
+                val dots = onAllNodes(hasTestTag(POST_META_SEPARATOR_TAG), useUnmergedTree = true)
+                dots.fetchSemanticsNodes().forEachIndexed { index, node ->
+                    if (!node.layoutInfo.isPlaced) return@forEachIndexed
+                    val dot = dots[index].getUnclippedBoundsInRoot()
+                    val beside = parts.filter { it.top < dot.bottom && it.bottom > dot.top }
+                    // The first dots of the tree belong to the name line, which has its own test.
+                    if (beside.isEmpty()) return@forEachIndexed
+                    assertTrue(
+                        beside.any { it.right <= dot.left } && beside.any { it.left >= dot.right },
+                        "$dot stands between two of $beside",
+                    )
+                }
+            }
+        }
+
     @Test
     fun uneditedPostShowsNoDieditLabel() =
         runComposeUiTest {

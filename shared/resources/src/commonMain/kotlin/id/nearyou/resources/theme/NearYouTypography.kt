@@ -85,3 +85,11 @@ val Typography.rowSmall: TextStyle
 /** The title of a screen without rows (`ListMessageContent`) and of the login sheet. */
 val Typography.stateTitle: TextStyle
     get() = headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold)
+
+/** A post's text on its own page, larger than the replies below it (flat-post-screens). */
+val Typography.postText: TextStyle
+    get() = bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.sp)
+
+/** The text while writing or editing a post (flat-post-screens). */
+val Typography.writingText: TextStyle
+    get() = bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp)

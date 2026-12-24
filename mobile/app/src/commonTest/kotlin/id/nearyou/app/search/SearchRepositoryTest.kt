@@ -172,7 +172,7 @@ class SearchRepositoryTest {
                     respond(
                         """{"id":"p1","authorUsername":"budi","authorDisplayName":"Budi","content":"halo",""" +
                             """"createdAt":"2026-10-03T09:00:00Z","city_name":"Jakarta","liked_by_viewer":true,""" +
-                            """"reply_count":5,"imageUrl":"https://img.example.test/p1.jpg","authorIsPremium":true}""",
+                            """"reply_count":5,"like_count":12,"imageUrl":"https://img.example.test/p1.jpg","authorIsPremium":true}""",
                         HttpStatusCode.OK,
                         JSON_HEADERS,
                     )
@@ -191,6 +191,7 @@ class SearchRepositoryTest {
                     createdAtIso = "2026-10-03T09:00:00Z",
                     likedByViewer = true,
                     replyCount = 5,
+                    likeCount = 12,
                     imageUrl = "https://img.example.test/p1.jpg",
                     authorIsPremium = true,
                 ),

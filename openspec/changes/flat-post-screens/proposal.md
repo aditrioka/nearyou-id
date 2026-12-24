@@ -32,6 +32,6 @@ None.
 ## Impact
 
 - `:mobile:app` common code: `screens/post`, the like count in the timeline, guest and single-post DTOs with their mappings, `PostDetailRoute`, and two shared pieces (`PostCard`, `PostIdentity`).
-- `:shared:resources`: four new strings, one changed string, three removed strings, two text styles.
+- `:shared:resources`: four new strings, one changed string, two removed strings, two text styles.
 - Docs: `docs/03-UX-Design.md`, frames 6 and 7 of the screens mockup board.
 - No backend, wire, schema or dependency change. No admin surface. Shared code uses no Compose 1.12 API (Android stays on 1.11.1).

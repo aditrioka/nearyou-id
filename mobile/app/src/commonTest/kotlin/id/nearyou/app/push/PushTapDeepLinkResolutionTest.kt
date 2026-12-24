@@ -33,6 +33,7 @@ class PushTapDeepLinkResolutionTest {
             createdAtIso = "2026-12-01T10:00:00Z",
             likedByViewer = false,
             replyCount = 2,
+            likeCount = 12,
             imageUrl = null,
             authorIsPremium = false,
         )

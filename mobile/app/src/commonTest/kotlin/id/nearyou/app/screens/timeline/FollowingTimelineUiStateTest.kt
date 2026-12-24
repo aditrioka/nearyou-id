@@ -36,7 +36,7 @@ class FollowingTimelineUiStateTest {
     @Test
     fun `loaded non-empty with no upsell maps to Content`() {
         val state = followingTimelineUiState(FollowingTimelineOutcome.Loaded(onePost, "tok", null), isInitialLoad = false)
-        assertEquals(1, assertIs<FollowingTimelineUiState.Content>(state).posts.size)
+        assertEquals(listOf<Int?>(12), assertIs<FollowingTimelineUiState.Content>(state).posts.map { it.likeCount })
     }
 
     @Test

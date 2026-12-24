@@ -491,6 +491,7 @@ class SearchScreenTest {
                     createdAtIso = "2026-05-31T10:00:00Z",
                     likedByViewer = false,
                     replyCount = 0,
+                    likeCount = null,
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = null,
@@ -599,6 +600,7 @@ class SearchScreenTest {
                     createdAtIso = "2026-10-03T09:00:00Z",
                     likedByViewer = true,
                     replyCount = 4,
+                    likeCount = 12,
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = "https://img.example/p1.jpg",
@@ -786,6 +788,7 @@ class SearchScreenTest {
             createdAtIso = "2026-10-03T09:00:00Z",
             likedByViewer = true,
             replyCount = 4,
+            likeCount = 12,
             imageUrl = "https://img.example/$postId.jpg",
             authorIsPremium = true,
         )

@@ -2,37 +2,37 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 1. Like count (specs `post-likes`, `mobile-post-card`, `mobile-post-detail`, design D1, D2)
 
-- [ ] 1.1 DTO tests for the three timelines, guest and single post: key present, zero, missing. Then the DTOs, UI models and card mappings.
-- [ ] 1.2 A common test for the shared like change: up, down, same state twice, not known, zero. Then the function and its four callers.
-- [ ] 1.3 ViewModel tests: the number follows a like and returns after a rate limit, a gone post and a network error.
-- [ ] 1.4 `PostDetailRoute.likeCount` with its old-payload test; every entry passes it (feeds, guest, profile, notification, search). Post detail: seed, failed request, late answer.
+- [x] 1.1 DTO tests for the three timelines, guest and single post: key present, zero, missing. Then the DTOs, UI models and card mappings.
+- [x] 1.2 A common test for the shared like change: up, down, same state twice, not known, zero. Then the function and its four callers.
+- [x] 1.3 ViewModel tests: the number follows a like and returns after a rate limit, a gone post and a network error.
+- [x] 1.4 `PostDetailRoute.likeCount` with its old-payload test; every entry passes it (feeds, guest, profile, notification, search). Post detail: seed, failed request, late answer.
 
 ## 2. Shared pieces (spec `mobile-post-card`, design D3, D4, D8)
 
-- [ ] 2.1 `PostCardTest`: the location line at 200% text has no dot at the end or start of a line. Then `PostIdentity.kt`.
-- [ ] 2.2 `PostIdentityText` without a handle, the card's action usable by post detail.
-- [ ] 2.3 `:shared:resources`: two text styles, strings. `PlainTextField`, the bar button and the counter.
+- [x] 2.1 `PostCardTest`: the location line at 200% text has no dot at the end or start of a line. Then `PostIdentity.kt`.
+- [x] 2.2 `PostIdentityText` without a handle, the card's action usable by post detail.
+- [x] 2.3 `:shared:resources`: two text styles, strings. `PlainTextField`, the bar button and the counter.
 
 ## 3. Post detail (spec `mobile-post-detail`)
 
-- [ ] 3.1 `PostDetailScreenTest`: action order and distances, spoken labels, counts. Then `PostDetailHeader.kt`.
-- [ ] 3.2 Reply rows: full width, name line, kebab in the corner, long name at 200%, states from the kit. Then `PostDetailReplies.kt`.
-- [ ] 3.3 Reply field: send icon inside the pill, grows with the text, counter. Then `PostDetailComposer.kt`.
+- [x] 3.1 `PostDetailScreenTest`: action order and distances, spoken labels, counts. Then `PostDetailHeader.kt`.
+- [x] 3.2 Reply rows: full width, name line, kebab in the corner, long name at 200%, states from the kit. Then `PostDetailReplies.kt`.
+- [x] 3.3 Reply field: send icon inside the pill, grows with the text, counter. Then `PostDetailComposer.kt`.
 
 ## 4. Composer (specs `mobile-post-creation`, `mobile-image-attachment`, design D5, D6)
 
-- [ ] 4.1 `PostCreationScreenTest`: focus on entry, bar contents and order, image icon enabled and disabled, error scrolled into view. Then `PostCreationScreen.kt`.
-- [ ] 4.2 The question before a draft is lost: ✕ and system back, with and without text, both answers. Then the dialog.
+- [x] 4.1 `PostCreationScreenTest`: focus on entry, bar contents and order, image icon enabled and disabled, error scrolled into view. Then `PostCreationScreen.kt`.
+- [x] 4.2 The question before a draft is lost: ✕ and system back, with and without text, both answers. Then the dialog.
 
 ## 5. Edit, edit history, Mengikuti text (specs `mobile-post-editing`, `mobile-following-timeline`, design D7)
 
-- [ ] 5.1 `EditPostScreenTest`: title, field, counter. Then `EditPostScreen.kt`.
-- [ ] 5.2 History as a sheet: rows, states, back closes only the sheet. Then `EditHistorySheet.kt`.
-- [ ] 5.3 "Lihat Sekitar atau Global dulu." in the string, its comment and the three tests.
+- [x] 5.1 `EditPostScreenTest`: title, field, counter. Then `EditPostScreen.kt`.
+- [x] 5.2 History as a sheet: rows, states, back closes only the sheet. Then `EditHistorySheet.kt`.
+- [x] 5.3 "Lihat Sekitar atau Global dulu." in the string, its comment and the three tests.
 
 ## 6. Docs, mockup board, gates
 
-- [ ] 6.1 `docs/03-UX-Design.md`; frames 6 and 7 of `dev/mockups/nearyou-screens-mockup.html`; README if the inventory changes.
+- [x] 6.1 `docs/03-UX-Design.md`; frames 6 and 7 of `dev/mockups/nearyou-screens-mockup.html`; README if the inventory changes.
 - [ ] 6.2 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
 - [ ] 6.3 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
 

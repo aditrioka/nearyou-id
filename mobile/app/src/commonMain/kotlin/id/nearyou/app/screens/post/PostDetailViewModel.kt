@@ -28,6 +28,7 @@ import id.nearyou.app.screens.profile.settle
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.afterLikeChange
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -96,7 +97,9 @@ class PostDetailViewModel(
         // The session user id — stamps ReplyUi.isOwn; never projected itself.
         val selfUserId: String? = null,
         val liked: Boolean,
-        val likeCount: Long? = null,
+        val likeCount: Int?,
+        // The viewer has pressed like here: a count that arrives later may be older than the tap.
+        val likeTouched: Boolean = false,
         val likeInFlight: Boolean = false,
         val likeOutcome: LikeOutcome? = null,
         val replyCount: Int,
@@ -131,6 +134,7 @@ class PostDetailViewModel(
                 content = route.content,
                 authorIsPremium = route.authorIsPremium,
                 liked = route.likedByViewer,
+                likeCount = route.likeCount,
                 replyCount = route.replyCount,
             ),
         )
@@ -183,14 +187,11 @@ class PostDetailViewModel(
 
     init {
         loadReplies()
-        // The like count is fetched once (no single-post GET); it degrades to null when unavailable.
+        // One read corrects the opening card's like count, or supplies it. A failed read keeps what is known, and
+        // so does one that answers after the viewer pressed like.
         viewModelScope.launch {
-            val count =
-                when (val outcome = flow.likeCount(postId)) {
-                    is LikeCountOutcome.Available -> outcome.count
-                    LikeCountOutcome.Unavailable -> null
-                }
-            state.update { it.copy(likeCount = count) }
+            val count = (flow.likeCount(postId) as? LikeCountOutcome.Available)?.count?.toInt() ?: return@launch
+            state.update { if (it.likeTouched && it.likeCount != null) it else it.copy(likeCount = count) }
         }
         // The session user id for the reply authorship gates. Null (resolving / malformed token) keeps every
         // gate CLOSED: no delete item anywhere, and the block item never shows on an own reply.
@@ -330,7 +331,8 @@ class PostDetailViewModel(
         state.update {
             it.copy(
                 liked = !wasLiked,
-                likeCount = it.likeCount?.let { count -> if (wasLiked) count - 1 else count + 1 },
+                likeCount = it.likeCount.afterLikeChange(wasLiked, !wasLiked),
+                likeTouched = true,
                 likeOutcome = null,
                 likeInFlight = true,
             )
@@ -635,7 +637,6 @@ class PostDetailViewModel(
             authorIsPremium = authorIsPremium,
             liked = liked,
             likeCount = likeCount,
-            likeInFlight = likeInFlight,
             likeOutcome = likeOutcome,
             replyCount = replyCount,
             replies = repliesUiState(repliesOutcome, repliesInFlight, selfUserId),

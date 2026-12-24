@@ -16,7 +16,7 @@ What must keep working: one `Scaffold` per screen that owns the insets, the repl
 
 Every DTO decodes `like_count` as `Int? = null`. A missing key means "not known", never zero, so an older server shows no wrong number. The type is the one of `reply_count`.
 
-The count changes with the like state in one shared function: plus or minus one only when the state really changes, never below zero, and not at all when it is not known. The like controller of the feeds writes the wanted state twice (at the tap and when the server answers), and a refresh in between may bring server data that already contains the like. "Only when the state changes" is right in all of these cases, and it makes the way back after a failure the same function with the old state.
+The count changes with the like state in one shared function: plus or minus one only when the state really changes, and not at all when it is not known. It has no lower limit, so that the way back always ends at the number before; a number of zero or less is simply not shown. The like controller of the feeds writes the wanted state twice (at the tap and when the server answers), and a refresh in between may bring server data that already contains the like. "Only when the state changes" is right in all of these cases, and it makes the way back after a failure the same function with the old state.
 
 ### D2: Post detail starts with the card's number
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,7 +84,8 @@ import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading (initial-load skeleton)
-private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Nearby atau Global dulu." // timeline_following_placeholder
+// timeline_following_placeholder
+private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Sekitar atau Global dulu."
 private const val SEE_GLOBAL = "Lihat Global" // cta_see_global
 private const val LIMIT_HARD = "Kamu sudah mencapai batas baca untuk jam ini. Coba lagi sebentar lagi ya."
 private const val LIMIT_SOFT = "Kamu lagi aktif-aktifnya! Premium membuka akses baca tanpa batas."
@@ -440,10 +442,12 @@ class FollowingTimelineScreenTest {
             setContent { KoinContext { NearYouTheme { FollowingTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
+            onNodeWithContentDescription("Suka, 13 suka").assertExists()
             assertEquals(listOf("p1" to false), likeFake.invocations, "the like direction is the card's current state")
         }
     }
@@ -464,6 +468,7 @@ class FollowingTimelineScreenTest {
                     "Upgrade ke Premium untuk like tanpa batas, atau tunggu reset dalam 19 mnt.",
             ).assertExists()
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             onNodeWithTag(DAILY_CAP_DIALOG_CLOSE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(DAILY_CAP_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }
         }

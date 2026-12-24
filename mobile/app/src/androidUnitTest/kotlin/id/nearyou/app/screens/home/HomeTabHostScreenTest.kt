@@ -147,14 +147,13 @@ import kotlin.test.assertTrue
 private const val TAB_NEARBY = "Sekitar" // tab_nearby
 private const val TAB_FOLLOWING = "Mengikuti" // tab_following
 private const val TAB_GLOBAL = "Global" // tab_global
-private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Nearby atau Global dulu."
+private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Sekitar atau Global dulu."
 private const val RADIUS_20 = "20 km" // radius_value_km
 private const val CHANGE_RADIUS = "Ubah radius" // radius_change_cd
 private const val RADIUS_UPSELL_BODY = "Pengguna gratis tetap di 20 km. Aktifkan Premium untuk memilih radius 10, 50, atau 100 km."
 private const val ACTIVATE_PREMIUM = "Aktifkan Premium" // cta_activate_premium
 private const val SEE_GLOBAL = "Lihat Global" // cta_see_global
 private const val FAB_POST = "Posting" // cta_post — the home-level icon-only composer FAB contentDescription
-private const val COMPOSER_TITLE = "Buat postingan" // post_create_title
 
 /**
  * Render + interaction coverage of the `HomeScreen` Nearby/Following/Global **tab host**
@@ -645,7 +644,7 @@ class HomeTabHostScreenTest {
                 backStack.last() == PostCreationRoute,
                 "the FAB appends PostCreationRoute to the root back stack (was: ${backStack.toList()})",
             )
-            onNodeWithText(COMPOSER_TITLE).assertExists()
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists()
         }
     }
 
@@ -726,7 +725,7 @@ class HomeTabHostScreenTest {
             assertEquals(1, globalFake.loadInvocationCount, "Global loads once on first show")
 
             onNodeWithContentDescription(FAB_POST).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             // Pop back to Home — still on the Global tab (selectedTab is rememberSaveable) and the
             // HomeRoute-scoped Global VM survived.
@@ -808,7 +807,7 @@ class HomeTabHostScreenTest {
             waitUntil(timeoutMillis = 5_000) { globalFake.loadInvocationCount == 1 }
 
             onNodeWithContentDescription(FAB_POST).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(FAB_POST).performClick() // the composer CTA (same "Posting" copy) → Success
 
@@ -838,6 +837,7 @@ class HomeTabHostScreenTest {
             assertTrue(top is PostDetailRoute, "tapping a Nearby card pushes PostDetailRoute (was: ${backStack.toList()})")
             assertEquals("NEARBY_POST", top.content)
             assertEquals(true, top.authorIsPremium, "the badge rides the route")
+            assertEquals(12, top.likeCount, "the card's like count rides the route")
             assertTrue(top.distanceM != null, "a Nearby-origin route carries the card's distance")
             // mobile-timeline-card-redesign — the route carries the author DISPLAY identity (and,
             // structurally, no lat/lng/UUID: PostDetailRoute declares no such properties).
@@ -979,6 +979,7 @@ class HomeTabHostScreenTest {
             assertEquals("dewi.kuliner", top.authorUsername)
             assertEquals("Dewi Lestari", top.authorDisplayName)
             assertEquals(true, top.authorIsPremium, "the badge rides the route too")
+            assertEquals(12, top.likeCount, "and so does the like count")
             assertEquals(false, top.focusReplyComposer, "a whole-card open pushes focusReplyComposer = false")
         }
     }

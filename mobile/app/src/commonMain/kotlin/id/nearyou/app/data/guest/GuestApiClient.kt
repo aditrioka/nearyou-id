@@ -30,6 +30,8 @@ data class GuestPostDto(
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("reply_count") val replyCount: Int,
+    // post-likes: the public like count. Null = the server did not send it (an older one), so "not known", never 0.
+    @SerialName("like_count") val likeCount: Int? = null,
     val editedAt: String? = null,
 )
 

@@ -257,7 +257,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Post Edit UX
 
-- An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens a "Riwayat edit" modal with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)
+- An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens "Riwayat edit", a bottom sheet with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)
 - Content version display: "Versi ke-N"
 - Transactional error edge case (sub-microsecond collision): return 409 CONFLICT with "Coba lagi sebentar."
 
@@ -453,10 +453,16 @@ Every feed, the guest home, the profile's lists and the search results show post
 
 - **One line for the author**: name, Premium star, @username, age ("Dewi Lestari ★ @dewi.lestari · 18 mnt"). When it does not fit, the username is shortened first and then left out, and only then the name. The star and the age are always whole.
 - **Text** 15 sp, then the image, then one line with the pin, city, distance and "Diedit". That line wraps instead of being cut.
-- **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon; the like count follows with #756. Without a DM action (own posts, the guest home) the other two keep their places.
+- **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon and changes at once with a tap on the heart. Without a DM action (own posts, the guest home) the other two keep their places.
 - The menu of a row stands in its top right corner, in line with the name.
 
 An ad is a row of the same shape, with "Bersponsor" beside its headline. People (followers, following, new message, username suggestions) are rows of 40 dp avatar, name and username, 60 dp high, with their button at the end. The composer button is a circle in `primary`.
+
+### Post detail, composer and editor
+
+Post detail (`mobile-post-detail`, mockup frame 7) continues the row style: the post's text is 17 sp, and the same three actions stand between two lines, here with the number of replies as information instead of a button. Replies are flat rows like posts, without the @username. The reply field is one pill that holds the text, up to five lines, and the send icon.
+
+The composer (`mobile-post-creation`, mockup frame 6) is a text field without a box that has the focus at once. Directly above the keyboard stand the privacy note and one row with the image button, "Lokasi saat ini" and the counter with its ring. Errors and the attached image stand below the text and scroll with it. Closing the composer or going back with a text in it first asks "Buang postingan ini?": "Buang" throws it away, "Lanjut menulis" keeps it. The editor (`mobile-post-editing`) looks the same, with its title and "Simpan", and without a location.
 
 ### States without rows
 

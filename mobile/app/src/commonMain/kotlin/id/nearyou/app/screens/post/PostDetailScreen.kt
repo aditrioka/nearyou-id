@@ -1,6 +1,5 @@
 package id.nearyou.app.screens.post
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -211,57 +210,55 @@ fun PostDetailScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                PostDetailTopBar(
-                    onBack = onBack,
-                    editEligible = editEligible,
-                    onEdit = { onEditPost(route.postId, uiState.content) },
-                    // mobile-content-report: the post report item shows only for a non-authored post.
-                    reportEligible = !uiState.isAuthor,
-                    onReportPost = viewModel::onReportPostClicked,
-                    // mobile-block-from-content: a NON-authored post + the freshness-read author UUID + a payload
-                    // username; any missing → the item is simply absent (graceful degradation).
-                    onBlockPost =
-                        if (uiState.authorUserId != null && !uiState.isAuthor && route.authorUsername.isNotEmpty()) {
-                            viewModel::onBlockPostClicked
-                        } else {
-                            null
-                        },
-                    blockUsername = route.authorUsername,
-                    onShareToChat = { onShareToChat(route.postId) },
-                    // mobile-post-deletion: the viewer's own post only (server-authoritative `isAuthor`).
-                    onDeletePost = if (uiState.isAuthor) viewModel::onDeletePostClicked else null,
-                )
-            },
-            bottomBar = {
-                ReplyComposer(
-                    content = replyContent,
-                    onContentChange = { replyContent = it },
-                    inFlight = uiState.replyInFlight,
-                    banner = replyBanner(uiState.replyOutcome),
-                    onSubmit = { viewModel.onSubmitReply(replyContent) },
-                    focusRequester = replyFocusRequester,
-                    selfIdentity = uiState.selfIdentity,
-                )
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { padding ->
-            PostDetailContent(
-                route = route,
-                uiState = uiState,
-                viewModel = viewModel,
-                onOpenHistory = { historyOpen = true },
+    Scaffold(
+        topBar = {
+            PostDetailTopBar(
+                onBack = onBack,
+                editEligible = editEligible,
+                onEdit = { onEditPost(route.postId, uiState.content) },
+                // mobile-content-report: the post report item shows only for a non-authored post.
+                reportEligible = !uiState.isAuthor,
+                onReportPost = viewModel::onReportPostClicked,
+                // mobile-block-from-content: a NON-authored post + the freshness-read author UUID + a payload
+                // username; any missing → the item is simply absent (graceful degradation).
+                onBlockPost =
+                    if (uiState.authorUserId != null && !uiState.isAuthor && route.authorUsername.isNotEmpty()) {
+                        viewModel::onBlockPostClicked
+                    } else {
+                        null
+                    },
+                blockUsername = route.authorUsername,
                 onShareToChat = { onShareToChat(route.postId) },
-                onOpenProfile = onOpenProfile,
-                modifier = Modifier.fillMaxSize().padding(padding),
+                // mobile-post-deletion: the viewer's own post only (server-authoritative `isAuthor`).
+                onDeletePost = if (uiState.isAuthor) viewModel::onDeletePostClicked else null,
             )
-            // The dialogs are hosted inside the Scaffold content (each is its own Dialog window, so z-order is
-            // unaffected) — NOT as Scaffold siblings, which triggered an infinite measure loop in the LazyColumn.
-            PostDetailDialogs(uiState = uiState, viewModel = viewModel, onActivatePremium = onActivatePremium)
-        }
-        // mobile-post-editing: the screen-local "Riwayat edit" overlay (NOT a NavKey) over the detail.
+        },
+        bottomBar = {
+            ReplyComposer(
+                content = replyContent,
+                onContentChange = { replyContent = it },
+                inFlight = uiState.replyInFlight,
+                banner = replyBanner(uiState.replyOutcome),
+                onSubmit = { viewModel.onSubmitReply(replyContent) },
+                focusRequester = replyFocusRequester,
+                selfIdentity = uiState.selfIdentity,
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        PostDetailContent(
+            route = route,
+            uiState = uiState,
+            viewModel = viewModel,
+            onOpenHistory = { historyOpen = true },
+            onShareToChat = { onShareToChat(route.postId) },
+            onOpenProfile = onOpenProfile,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        )
+        // The dialogs are hosted inside the Scaffold content (each is its own Dialog window, so z-order is
+        // unaffected) — NOT as Scaffold siblings, which triggered an infinite measure loop in the LazyColumn.
+        PostDetailDialogs(uiState = uiState, viewModel = viewModel, onActivatePremium = onActivatePremium)
+        // mobile-post-editing: the screen-local "Riwayat edit" sheet (NOT a NavKey).
         if (historyOpen) {
             EditHistorySheet(postId = route.postId, onDismiss = { historyOpen = false })
         }
@@ -326,7 +323,6 @@ private fun PostDetailContent(
                 liked = uiState.liked,
                 likeCount = uiState.likeCount,
                 replyCount = uiState.replyCount,
-                likeInFlight = uiState.likeInFlight,
                 banner = likeBanner(uiState.likeOutcome),
                 onToggleLike = viewModel::onToggleLike,
                 onShare = onShareToChat,

@@ -556,6 +556,7 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         imageUrl = imageUrl,
         focusReplyId = focusReplyId,
         authorIsPremium = authorIsPremium,
+        likeCount = likeCount,
     )
 
 /**

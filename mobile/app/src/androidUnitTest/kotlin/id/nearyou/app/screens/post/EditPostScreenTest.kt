@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -39,6 +40,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val CTA_CANCEL = "Batal" // cta_cancel
 
@@ -84,8 +86,11 @@ class EditPostScreenTest {
         installKoin(FakePostEditFlow())
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { EditPostScreen(route = route(), onBack = {}, onPostEdited = {}) } } }
-            onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal")
+            val field = onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal").getUnclippedBoundsInRoot()
             onNodeWithTag(EDIT_POST_SAVE_TAG).assertIsEnabled()
+            onNodeWithText("Edit postingan").assertExists() // post_edit_title
+            val counter = onNodeWithText("8/280").getUnclippedBoundsInRoot()
+            assertTrue(counter.top >= field.bottom, "the counter $counter stands in the bar below the field $field")
         }
     }
 

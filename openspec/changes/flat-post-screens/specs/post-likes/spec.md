@@ -11,7 +11,7 @@ The mobile app SHALL decode `like_count` on every wire of § "Post reads carry t
 
 The field SHALL be optional in the app. A missing key (an older server) SHALL mean "not known", so no number is shown. It SHALL NOT be read as `0`.
 
-The number SHALL follow the like button at once: one more when the post becomes liked, one less when it stops being liked, and never below zero. It SHALL change only when the like state of the shown post really changes. When the request fails, the number SHALL return together with the like state. A number that is not known SHALL stay not known.
+The number SHALL follow the like button at once: one more when the post becomes liked and one less when it stops being liked. It SHALL change only when the like state of the shown post really changes. When the request fails, the number SHALL return together with the like state. A number that is not known SHALL stay not known.
 
 The number is public and the like state is the reader's own. For a shadow-banned reader they can differ by their own like; this is accepted (§ "Post reads carry the public like count").
 
