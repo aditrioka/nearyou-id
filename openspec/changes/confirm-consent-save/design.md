@@ -12,15 +12,21 @@
 
 ### D1: The result is cleared before the message is shown
 
-The screen calls `onSuccessShown()` first and then shows the snackbar from the screen's coroutine scope. Clearing after the snackbar has closed, as the other screens do, fails twice here: a rotation in those four seconds shows the message again, and a second save in those four seconds changes `Success` to `Success`, which is no change and shows nothing. The cost: a rotation while the message is visible takes it away early.
+The screen calls `onSuccessShown()` first and then shows the snackbar from the screen's coroutine scope. Clearing after the snackbar has closed, as the other screens do, shows the message again after a rotation in those four seconds. The cost: a rotation while the message is visible takes it away early.
 
 ### D2: "Simpan" closes the previous message
 
 A tap on "Simpan" dismisses the visible snackbar before the save starts. So a failed save never stands beside "Pilihan tersimpan", and a repeated message is a new one for a screen reader. The error already goes away in the same way.
 
-### D3: No live region of our own
+### D3: The live region stands on the text
 
-The Material `SnackbarHost` marks a snackbar as a polite live region and keeps it longer when an accessibility service is on. A test asserts the live region, because the requirement depends on it.
+The Material `SnackbarHost` puts its live region on a box around the snackbar. TalkBack announces that. Compose for iOS (1.12.2, `Accessibility.ios.kt`) announces a live region only when the node itself has a label, and the box has none. So this host draws the same Material `Snackbar` with a polite live region on the text, as the error text of this page has. A test asserts it on the text node.
+
+The other snackbars of the app have the same gap on iOS. They are not changed here; that is a change of its own.
+
+### D4: A refused save is an error
+
+`ConsentRepository` refuses a save while another one runs and answers `Cancelled`. The view model blocks its own double taps, so here `Cancelled` always means: a save of an earlier visit is still running, and this one was not sent. That was silent. It now shows the retryable error.
 
 ## Standards conformance
 

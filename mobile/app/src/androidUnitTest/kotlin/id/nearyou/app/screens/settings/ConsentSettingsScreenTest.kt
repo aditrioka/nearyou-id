@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
@@ -182,9 +181,10 @@ class ConsentSettingsScreenTest {
             setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
             onNodeWithText(SAVED).assertDoesNotExist()
             saveAndAwait(SAVED)
+            // On the text itself, not on a box around it: iOS announces nothing else.
             onNodeWithText(SAVED, useUnmergedTree = true)
                 .assertIsDisplayed()
-                .assert(hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
             onNodeWithText(RETRYABLE).assertDoesNotExist()
         }
     }
@@ -216,8 +216,8 @@ class ConsentSettingsScreenTest {
             setContent {
                 KoinContext { NearYouTheme { if (shown) ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } }
             }
-            onNodeWithText("Analitik penggunaan").performClick()
             saveAndAwait(SAVED)
+            onNodeWithText("Analitik penggunaan").performClick() // after the save, so only the ViewModel knows it
             shown = false
             waitForIdle()
             shown = true

@@ -112,7 +112,9 @@ class ConsentSettingsViewModel(
                             if (r == ConsentOutcome.Success) reconciler.mirrorSubmitted(submitted, since = generation)
                         }
                     }
-                state.update { it.copy(outcome = result) }
+                // Cancelled: an earlier visit's save still holds the repository's lock, so this one sent nothing. The user
+                // must hear that it was not saved.
+                state.update { it.copy(outcome = if (result == ConsentOutcome.Cancelled) ConsentOutcome.RetryableError else result) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } finally {

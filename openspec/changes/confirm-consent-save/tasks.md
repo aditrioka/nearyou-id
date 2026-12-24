@@ -1,8 +1,8 @@
-## 1. Confirmation (spec `mobile-settings`, design D1 to D3)
+## 1. Confirmation (spec `mobile-settings`, design D1 to D4)
 
-- [ ] 1.1 `ConsentSettingsViewModelTest`: a shown success is cleared and the next one is visible again; an error is not cleared by it. Then `onSuccessShown()`.
-- [ ] 1.2 `ConsentSettingsScreenTest`: success shown in a live region; a second save shows it again while the first message is still there; no repeat for a new composition with the same ViewModel; a failed save shows only the error, also right after a success. Then `settings_consent_saved` and `ConsentSettingsScreen.kt`.
-- [ ] 1.3 Move the clearing behind the snackbar once and see the repeat and rotation tests fail.
+- [ ] 1.1 `ConsentSettingsViewModelTest`: a shown success is cleared and the next one is visible again; an error is not cleared by it; a refused save is an error. Then `onSuccessShown()` and `save()`.
+- [ ] 1.2 `ConsentSettingsScreenTest`: success shown, its text a live region; a second save shows it again while the first message is still there; no repeat for a new composition with the same ViewModel; a failed save shows only the error, also right after a success. Then `settings_consent_saved` and `ConsentSettingsScreen.kt`.
+- [ ] 1.3 Break it on purpose once: with the clearing behind the snackbar the rotation test fails; without the dismiss the repeat and the failed-save tests fail.
 
 ## 2. Mockup board
 

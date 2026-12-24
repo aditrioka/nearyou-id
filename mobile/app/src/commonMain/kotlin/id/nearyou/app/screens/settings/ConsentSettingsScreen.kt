@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -71,8 +72,8 @@ fun ConsentSettingsScreen(
         // Terminal 401 → route to sign-in (the just-verified token failed; rare).
         if (outcome == ConsentOutcome.TokenInvalid) onTokenInvalid()
         if (outcome == ConsentOutcome.Success) {
-            // Cleared before the snackbar, not after it: a rotation must not show it again, and a second save within
-            // its four seconds must. In `scope`, because clearing restarts this effect.
+            // Cleared before the snackbar, not after it: a rotation in its four seconds must not show it again. In
+            // `scope`, because clearing restarts this effect.
             viewModel.onSuccessShown()
             scope.launch { snackbarHostState.showSnackbar(savedText) }
         }
@@ -96,7 +97,15 @@ fun ConsentSettingsScreen(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                // The live region stands on the text itself: VoiceOver does not announce the one that Material puts on the
+                // box around it.
+                Snackbar(modifier = Modifier.padding(12.dp)) {
+                    Text(data.visuals.message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+            }
+        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Outside the scrolling part, so it is visible wherever the page is scrolled. Gone while saving, so a second

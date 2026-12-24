@@ -7,6 +7,7 @@ On Pengaturan › Privasi › "Privasi & data" a successful save shows nothing. 
 - A successful save shows the snackbar "Pilihan tersimpan" (new text, approved by the operator on 24 December 2026). A screen reader announces it.
 - Every successful save shows it once. A second save shows it again; a rotation or a return to the page does not.
 - A new save takes the message of the previous one away, so the confirmation and the error never stand together.
+- Found while reviewing: a save that is refused because the save of an earlier visit is still running ended in silence. It shows the existing error text.
 
 ## Capabilities
 

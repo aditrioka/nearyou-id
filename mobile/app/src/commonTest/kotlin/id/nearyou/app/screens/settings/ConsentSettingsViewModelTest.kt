@@ -211,6 +211,16 @@ class ConsentSettingsViewModelTest {
         }
     }
 
+    // Left and re-entered while the first save hangs: the repository refuses the second one, and nothing was sent.
+    @Test
+    fun aSaveRefusedBecauseAnotherOneIsRunning_isReportedAsAnError() {
+        val store = InMemoryConsentSnapshotStore()
+        val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.Cancelled), store)
+        vm.save()
+        assertEquals(ConsentOutcome.RetryableError, vm.uiState.value.outcome)
+        assertNull(store.read())
+    }
+
     @Test
     fun onSuccessShown_keepsAnError() {
         val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.RetryableError), InMemoryConsentSnapshotStore())
