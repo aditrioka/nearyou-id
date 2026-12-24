@@ -42,8 +42,12 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.data.profile.SelfProfileCache
+import id.nearyou.app.followlist.FakeFollowListFlow
+import id.nearyou.app.followlist.FollowListFlow
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsOutcome
@@ -131,6 +135,8 @@ class AppNavHostTest {
                     single { SelfProfileCache() }
                     single<PostDetailFlow> { FakePostDetailFlow() }
                     single<PostEditFlow> { FakePostEditFlow() }
+                    single<FollowListFlow> { FakeFollowListFlow() }
+                    single<ChatFlow> { FakeChatFlow() }
                 },
             )
         }
