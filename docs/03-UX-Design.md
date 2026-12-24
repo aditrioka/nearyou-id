@@ -286,7 +286,7 @@ Each Pesan row with unread messages shows an unread count badge at the end of it
 
 Your own messages that the partner has read show a double tick (`done_all`) next to the time below them (mockup frame 5, `chat-read-receipts`). Messages in a row share one time and one tick, and a group never mixes read and unread messages (§ Chat Thread), so the tick is true for every message above it. There is no single "sent" or "delivered" tick: a message the partner has not read and a message nobody may see receipts for both show no tick. A message still sending, or one whose send failed, never shows it. The conversation list shows no ticks.
 
-- **One switch, both ways.** Settings › PRIVASI › "Tanda dibaca" ("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain") is on by default and free on every tier. Whoever turns it off neither sends receipts nor sees anyone's. Reads made while it was off never show later.
+- **One switch, both ways.** Settings › Privasi › "Tanda dibaca" ("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain") is on by default and free on every tier. Whoever turns it off neither sends receipts nor sees anyone's. Reads made while it was off never show later.
 - **What hides the ticks.** A block in either direction, a partner shown as "Akun Dihapus" (deleted or hidden) and a partner who left the conversation all hide the ticks. Messages read before this feature shipped show no tick until the partner opens the thread again.
 - **When a read counts.** The thread marks read only while it is on screen. A message that arrives while another screen is on top or the app is in the background is marked read when the thread is shown again, so a tick never claims a read nobody saw.
 - **Live.** While the thread is open, the tick appears as soon as the partner reads, with no refresh. A read sends no push notification and creates no notification.
@@ -423,7 +423,7 @@ The authenticated surface applies window insets in exactly **one** place — the
 
 #### Bars: 48 dp, and out of the way while reading
 
-- **Top bar.** Every screen uses `NearYouTopBar` (`ui/components/`): 48 dp plus the status bar, at every font size. The title is 17 sp bold and starts at 56 dp next to a back or close button and at 16 dp without one. A long title is cut before the actions. The logo stands only on Beranda and on the guest home, without a button beside it. Screens that still use Material's bar move to this one in their own change.
+- **Top bar.** Every screen uses `NearYouTopBar` (`ui/components/`): 48 dp plus the status bar, at every font size. The title is 17 sp bold and starts at 56 dp next to a back or close button and at 16 dp without one. A long title is cut before the actions. The logo stands in the middle on Beranda and on the guest home, without a button beside it, and on the sign-in and consent pages; sign-in has the back button beside it when it was opened from the guest home. The pages of Pengaturan have a thin line below the bar, because their content scrolls under it. Screens that still use Material's bar move to this one in their own change.
 - **Bottom bar.** 48 dp plus the system navigation area, five icons without visible labels: Beranda, Cari, Notifikasi, Pesan, Profil. The open section has the filled icon. A screen reader hears the section's name, that it is selected, and the badge ("3 percakapan belum dibaca"). Notifikasi has a dot, Pesan a number that grows with the font up to 130%, so that it stays whole in the bar.
 - **Feed tabs.** 48 dp, text only: Sekitar with its radius ("20 km"), Mengikuti, Global. The labels are never cut or shrunk: when they do not fit at a large font, the row scrolls sideways and brings the open tab into view.
 - **Hiding.** On Beranda and on the guest home the logo bar, the tabs and the bottom bar move with the finger while the feed scrolls down, and come back on the first scroll up. Let go half way, they finish within 200 ms in the last direction. They return when the user opens another feed or section, taps Beranda or comes back from another screen, and when the feed shows no list. They stay for a short feed and while a screen reader is on. Other sections keep their bar.
@@ -467,11 +467,22 @@ Every feed, the guest home, the profile's lists and the search results show post
 - **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon; the like count follows with #756. Without a DM action (own posts, the guest home) the other two keep their places.
 - The menu of a row stands in its top right corner, in line with the name.
 
-An ad is a row of the same shape, with "Bersponsor" beside its headline. People (followers, following, new message, username suggestions) are rows of 40 dp avatar, name and username, 60 dp high, with their button at the end. The composer button is a circle in `primary`.
+An ad is a row of the same shape, with "Bersponsor" beside its headline. People (followers, following, blocked users, new message, username suggestions) are rows of 40 dp avatar, name and username, 60 dp high, with their button at the end. The composer button is a circle in `primary`.
+
+### Pengaturan, Undang teman, sign-in and consent
+
+- **Pengaturan** (mockup frame 16, `mobile-settings`). Rows are at least 48 dp high: icon 22 dp, title 15 sp semibold, a text of 13 sp below it, and an arrow or a switch. About twelve rows fit on a phone without scrolling. A thin line and a bold name in `primary` ("Akun", "Premium", "Privasi", "Lainnya") start a group; a line stands before "Keluar". A tap anywhere on a row with a switch turns it.
+- **Privasi & data** (frame 27). "Simpan" stands in the bar, so it is visible wherever the page is scrolled. When saving fails, the message stands directly below the bar.
+- **Pengguna diblokir** (frame 28). Only "Buka blokir" reacts; the row opens nothing. At a large font the button moves below the name, so that the name stays whole.
+- **Undang teman** (frame 20, `mobile-referral`). The code and "Salin kode" share one row, the progress is one row, and "Bagikan" is as wide as the page. At a large font the second part of a row moves below the first.
+- **Sign-in** (frame 13, `mobile-auth-signin`). The headline "Lihat yang terjadi di sekitarmu" of 32 sp stands in the middle of the space above the buttons, which stand at the bottom. "Sesi kamu berakhir", an error and "Ajukan banding" appear directly above the Google button, which keeps its place.
+- **Consent** (frame 15, `mobile-analytics-consent`). The three choices are the same rows as in Pengaturan, with "Simpan & lanjutkan" at the bottom.
+
+When the content of one of these pages is higher than the screen, the page scrolls and nothing is cut.
 
 ### States without rows
 
-Empty, failed, blocked and redirect states look the same on the feeds, the guest home and the profile, and on the remaining lists as their screens are redesigned (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error always has the crossed-out cloud and "Coba lagi". When the content is higher than the screen, it scrolls.
+Empty, failed, blocked and redirect states look the same on the feeds, the guest home, the profile, Pengguna diblokir and Undang teman, and on the remaining lists as their screens are redesigned (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error always has the crossed-out cloud and "Coba lagi". When the content is higher than the screen, it scrolls.
 
 ### Canonical list loading and refresh pattern
 

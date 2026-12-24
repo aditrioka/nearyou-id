@@ -126,7 +126,7 @@ import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /**
- * The Terms / Privacy Policy URL opened by the LAINNYA row. A non-secret string constant (the project's
+ * The Terms / Privacy Policy URL opened by the Lainnya row. A non-secret string constant (the project's
  * "URLs in source, secrets in Secret Manager" posture) — opened via Compose's [LocalUriHandler], no new
  * dependency. The page's existence is a content/ops concern, not this change's.
  */
@@ -134,13 +134,13 @@ private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
 
 /**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
- * overlay owning its own Scaffold + back bar, rendering the grouped AKUN / PREMIUM / PRIVASI / LAINNYA
+ * overlay owning its own Scaffold + back bar, rendering the grouped Akun / Premium / Privasi / Lainnya
  * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
  * "Pengguna diblokir" → [onOpenBlocked],
  * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
  * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
  * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a
- * non-trapping "Segera hadir" snackbar and perform NO backend write and NO navigation. The PRIVASI
+ * non-trapping "Segera hadir" snackbar and perform NO backend write and NO navigation. The Privasi
  * toggles are now BACKED: "Sembunyikan jarak" (the `hide-distance` capability, `PATCH /api/v1/user/hide-distance`)
  * and "Profil privat" (the `private-profile` capability, `PATCH /api/v1/user/private-profile` — the
  * sanctioned `user_settings` privacy-flag write; the interactive write goes through that endpoint ONLY).
@@ -363,10 +363,10 @@ fun SettingsScreen(
                 UsernameRetainedBanner(username = retained.username)
             }
 
-            // AKUN — "Edit profil" is BACKED (profile-edit): the row pushes EditProfileRoute; "Ganti username" is BACKED
+            // Akun — "Edit profil" is BACKED (profile-edit): the row pushes EditProfileRoute; "Ganti username" is BACKED
             // (mobile-premium-username): the row pushes UsernameCustomizationRoute — the route-scoped screen
             // owns the Free/Premium gate — except during the 30-day cooldown, when it is disabled (#333).
-            SettingsSectionHeader(stringResource(Res.string.settings_section_account))
+            SettingsSectionHeader(stringResource(Res.string.settings_section_account), first = true)
             SettingsRow(
                 icon = Res.drawable.ic_nav_profile,
                 title = stringResource(Res.string.settings_row_edit_profile),
@@ -403,7 +403,7 @@ fun SettingsScreen(
                 onClick = onComingSoon,
             )
 
-            // PRIVASI — "Profil privat" + "Sembunyikan jarak" are backed Premium toggles, the
+            // Privasi — "Profil privat" + "Sembunyikan jarak" are backed Premium toggles, the
             // chat-preview row is a backed device-local toggle; "Privasi & data" + "Pengguna
             // diblokir" navigate.
             SettingsSectionHeader(stringResource(Res.string.settings_section_privacy))
@@ -470,7 +470,7 @@ fun SettingsScreen(
                 onClick = onOpenBlocked,
             )
 
-            // LAINNYA — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
+            // Lainnya — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
             // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); legal opens the
             // external policy URL; logout confirms then wipes the token.
             SettingsSectionHeader(stringResource(Res.string.settings_section_other))
@@ -500,6 +500,7 @@ fun SettingsScreen(
                 subtitle = dataExportRowSubtitle(dataExportState),
                 onClick = { if (dataExportVm.canRequest()) showDataExportDialog = true },
             )
+            SettingsSectionLine()
             SettingsRow(
                 icon = Res.drawable.ic_logout,
                 title = stringResource(Res.string.settings_row_logout),

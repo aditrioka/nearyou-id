@@ -3,7 +3,6 @@
 ## Purpose
 
 The `mobile-referral` capability is the mobile app's referral surface: a parameterless `ReferralRoute` mapping to a `ReferralScreen` + `ReferralViewModel` that displays the user's shareable invite code with a copy-to-clipboard action and a share action, the "X dari 5" progress toward the 5-referral inviter reward plus a distinct reward-unlocked state, and explanatory reward copy — reached from a Settings "Undang teman" entry row. It is open to all tiers (no Premium gate; `docs/01-Business.md` § Referral System makes participation universal — the rewards are Premium grants, but sharing and progress are not gated), backed by a `ReferralApiClient` + `ReferralRepository` data layer over the `referral-read` endpoint, with all copy sourced from `:shared:resources`. The code can be copied to the clipboard or sent as a short invitation text through the phone's own share menu. It exists to give users a way to find, copy, and track their referral code so the open-signup virality + Premium-grant loop has a usable mobile entry point.
-
 ## Requirements
 ### Requirement: ReferralRoute is a parameterless NavKey on the serializable back stack
 
@@ -15,7 +14,7 @@ The mobile app SHALL define a `ReferralRoute` `NavKey` as a parameterless `@Seri
 
 ### Requirement: ReferralScreen displays the invite code with a copy action
 
-`ReferralScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/referral/ReferralScreen.kt`) SHALL display the user's shareable invite code (the `inviteCode` from the referral read) prominently AND SHALL provide a copy-to-clipboard action (Compose `LocalClipboardManager`, commonMain) labelled via a `:shared:resources` string. Tapping the copy action SHALL place the invite code on the clipboard. All UI copy SHALL come from `:shared:resources` CMP Resources (no hardcoded UI string literals). The screen SHALL render under `NearYouTheme` and reuse the Settings sub-surface visual idiom (the `ConsentSettingsScreen` / `BlockedUsersScreen` precedent), per the `mobile-design-system` substrate (mockup frame 20 "Undang teman" of `dev/mockups/nearyou-screens-mockup.html` mirrors this surface).
+`ReferralScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/referral/ReferralScreen.kt`) SHALL display the user's shareable invite code (the `inviteCode` from the referral read) prominently AND SHALL provide a copy-to-clipboard action (Compose `LocalClipboardManager`, commonMain) labelled via a `:shared:resources` string. Tapping the copy action SHALL place the invite code on the clipboard. The code SHALL stand under its heading in one row with the copy action, an outlined pill at the end of the row; when large text does not fit beside it, the pill SHALL move below the code. Neither the code nor the label is ever cut or broken over two lines. All UI copy SHALL come from `:shared:resources` CMP Resources (no hardcoded UI string literals). The screen SHALL render under `NearYouTheme` and reuse the Settings sub-surface visual idiom (the `ConsentSettingsScreen` / `BlockedUsersScreen` precedent), per the `mobile-design-system` substrate: its loading and failed states come from the shared list-state kit, and the failed state shows `error_generic` with a `cta_retry` button (mockup frame 20 "Undang teman" of `dev/mockups/nearyou-screens-mockup.html` mirrors this surface).
 
 #### Scenario: Loaded screen renders the invite code and a copy action
 - **GIVEN** the referral state has loaded with `inviteCode = "a3f7k2mq"`
@@ -30,6 +29,16 @@ The mobile app SHALL define a `ReferralRoute` `NavKey` as a parameterless `@Seri
 #### Scenario: No hardcoded UI strings in the referral surface source
 - **WHEN** inspecting `ReferralScreen.kt`
 - **THEN** every `Text(...)` / `contentDescription = ...` / similar UI-string-bearing call site sources its text via `stringResource(Res.string.<name>)`; zero literal string arguments appear in such call sites
+
+#### Scenario: Code and copy action share a row
+- **GIVEN** a loaded `ReferralScreen` on a 360 dp wide screen at font scale 1.0
+- **WHEN** the screen is shown
+- **THEN** the copy action is beside the code, at the end of the row
+
+#### Scenario: Large text moves the copy action below the code
+- **GIVEN** a loaded `ReferralScreen` on a 320 dp wide screen at font scale 2.0
+- **WHEN** the screen is shown
+- **THEN** the code is on one line AND the copy action is completely visible below it
 
 ### Requirement: ReferralScreen shows referral progress and reward state
 
@@ -92,7 +101,7 @@ The referral surface SHALL NOT be Premium-gated: `ReferralRoute` SHALL carry no 
 
 ### Requirement: ReferralScreen shares the invite code through the system share menu
 
-In the loaded state, `ReferralScreen` SHALL show a "Bagikan" action next to the copy action, labelled via a `:shared:resources` string. One tap SHALL open the platform's own share menu once, with the text of the `:shared:resources` string `referral_share_message` with the user's invite code filled in. While the code is loading or failed to load, the action SHALL NOT be shown and nothing SHALL be shared. The copy action stays available beside it.
+In the loaded state, `ReferralScreen` SHALL show a "Bagikan" action as a wide button below the progress, labelled via a `:shared:resources` string. One tap SHALL open the platform's own share menu once, with the text of the `:shared:resources` string `referral_share_message` with the user's invite code filled in. While the code is loading or failed to load, the action SHALL NOT be shown and nothing SHALL be shared. The copy action stays available with it.
 
 The shared text SHALL contain the invite code and SHALL say that it is entered at sign-up. It SHALL NOT promise a reward, because the reward depends on conditions the sender cannot see (`docs/01-Business.md` § Referral System), and it SHALL NOT contain a link while no public store page or website exists.
 

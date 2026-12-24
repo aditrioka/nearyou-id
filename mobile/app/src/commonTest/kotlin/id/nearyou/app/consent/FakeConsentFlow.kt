@@ -17,7 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
  */
 class FakeConsentFlow(
     private val outcome: ConsentOutcome = ConsentOutcome.Success,
-    private val gate: CompletableDeferred<Unit>? = null,
+    var gate: CompletableDeferred<Unit>? = null,
     private val fetched: ConsentSnapshot? = null,
     private val fetchGate: CompletableDeferred<Unit>? = null,
 ) : ConsentFlow {
