@@ -106,7 +106,7 @@ class ConversationPanesTest {
     private val people = FakeFollowListFlow()
     private val pushTaps = PushTapNavSignal()
     private val partner = ThreadPartner("partner-c1", "dewi.kuliner", "Dewi Lestari", isPremium = false, locationCity = null)
-    private val chat = FakeChatFlow(partnerOutcomes = listOf(ThreadPartnerOutcome.Loaded(partner)))
+    private val chat = FakeChatFlow(partnerOutcomes = listOf(ThreadPartnerOutcome.Loaded(partner), ThreadPartnerOutcome.Unavailable))
     private val systemBack = FakeSystemBack()
     private lateinit var backStack: NavBackStack<NavKey>
 
@@ -158,14 +158,14 @@ class ConversationPanesTest {
         host: @Composable (app: @Composable () -> Unit) -> Unit = { it() },
         block: ComposeUiTest.() -> Unit,
     ) = runComposeUiTest {
-            setContent {
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
-                    KoinContext { host { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
-                }
+        setContent {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                KoinContext { host { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
             }
-            tap(SHELL_NAV_CHAT_TAG)
-            block()
         }
+        tap(SHELL_NAV_CHAT_TAG)
+        block()
+    }
 
     private fun ComposeUiTest.tap(
         tag: String,
