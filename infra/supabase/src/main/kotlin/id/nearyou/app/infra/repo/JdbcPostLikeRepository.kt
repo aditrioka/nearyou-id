@@ -55,11 +55,10 @@ class JdbcPostLikeRepository(
         // Viewer-block exclusion is deliberately NOT applied here — the count must be
         // a function of (post_id, shadow-ban state) only. Per-viewer variance would
         // leak the caller's private `user_blocks` set (post-likes spec requirement
-        // "Count endpoint does NOT apply viewer-block exclusion").
+        // "Count endpoint does NOT apply viewer-block exclusion"). The post reads project the same SQL as
+        // `like_count`, so the feeds and this endpoint always agree.
         dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                "SELECT COUNT(*) FROM post_likes pl JOIN visible_users vu ON vu.id = pl.user_id WHERE pl.post_id = ?",
-            ).use { ps ->
+            conn.prepareStatement("$VISIBLE_LIKE_COUNT_SQL ?").use { ps ->
                 ps.setObject(1, postId)
                 ps.executeQuery().use { rs ->
                     rs.next()

@@ -121,6 +121,7 @@ class JdbcProfilePostsRepository(
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
                      WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                    $POST_EDITED_AT_SQL AS edited_at
               FROM posts p
               JOIN users u ON u.id = p.author_id
@@ -162,6 +163,7 @@ class JdbcProfilePostsRepository(
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
                      WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                    $POST_EDITED_AT_SQL AS edited_at
               FROM visible_posts p
               JOIN visible_users u ON u.id = p.author_id
@@ -210,13 +212,15 @@ class JdbcProfilePostsRepository(
         // Author identity via raw users (visible_posts already dropped shadow-banned authors; a tombstoned
         // author renders anonymized, as in Global). No coordinates are selected. Every list's reply counter is
         // the Global one: shadow-banned repliers and deleted replies excluded, viewer blocks deliberately NOT
-        // applied (counts are public + viewer-independent, post-replies-v8 Decision 5).
+        // applied (counts are public + viewer-independent, post-replies-v8 Decision 5). `like_count` is the shared
+        // VISIBLE_LIKE_COUNT_SQL, with the same two rules.
         val sql =
             """
             SELECT p.id, p.author_id, p.author_username, p.author_display_name, p.author_is_premium, p.content, p.city_name,
                    p.image_id, p.created_at, p.liked_at, TRUE AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
                      WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                    $POST_EDITED_AT_SQL AS edited_at
               FROM (
                   (
@@ -316,6 +320,7 @@ class JdbcProfilePostsRepository(
                 createdAt = getTimestamp("created_at").toInstant(),
                 likedByViewer = getBoolean("liked_by_viewer"),
                 replyCount = getInt("reply_count"),
+                likeCount = getLong("like_count"),
                 cityName = getString("city_name"),
                 imageId = getString("image_id"),
                 editedAt = getTimestamp("edited_at")?.toInstant(),

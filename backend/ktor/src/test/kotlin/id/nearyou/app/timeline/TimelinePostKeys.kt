@@ -16,4 +16,5 @@ val TIMELINE_POST_KEYS: Set<String> =
         "createdAt",
         "liked_by_viewer",
         "reply_count",
+        "like_count",
     )
