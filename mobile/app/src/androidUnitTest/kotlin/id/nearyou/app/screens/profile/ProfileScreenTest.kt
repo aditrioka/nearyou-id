@@ -13,8 +13,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -284,13 +286,13 @@ class ProfileScreenTest {
             assertEquals(1, editOpened, "tapping Edit Profil invokes onEditProfile")
         }
 
-    /** The self header at [fontScale] on 320 dp, with a city and a joined date. */
+    /** A Premium viewer's own header, with a city and a joined date. */
     @Composable
     private fun LargeTextHeader() =
         ProfileHeader(
             profile =
                 FakeProfileFlow.sampleProfile("self-1", isSelf = true)
-                    .copy(locationCity = CITY, joinedAt = "2026-12-14T03:00:00Z", postCount = 12_345),
+                    .copy(displayName = "Raka Pratama", isPremium = true, locationCity = CITY, joinedAt = "2026-12-14T03:00:00Z"),
             followedByViewer = false,
             isFollowInFlight = false,
             onToggleFollow = {},
@@ -331,20 +333,49 @@ class ProfileScreenTest {
             assertTrue(labels.none { it.isLineEllipsized(0) })
         }
 
-    /** The top of the city text and of the joined date, once both are one line. */
-    private fun cityAndJoinedTops(
+    private fun largeTextHeader(
         fontScale: Float,
-        check: (city: Dp, joined: Dp) -> Unit,
+        check: ComposeUiTest.() -> Unit,
     ) = runComposeUiTest {
         setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 NearYouTheme { Box(Modifier.width(320.dp)) { LargeTextHeader() } }
             }
         }
+        check()
+    }
+
+    private fun SemanticsNodeInteraction.lines(): List<String> {
         val layouts = mutableListOf<TextLayoutResult>()
-        onNodeWithTag(PROFILE_JOINED_TAG).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        assertEquals("Gabung Des 2026", layouts.single().layoutInput.text.text)
-        assertEquals(1, layouts.single().lineCount, "the joined date moves as a whole")
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        return List(layout.lineCount) { layout.layoutInput.text.substring(layout.getLineStart(it), layout.getLineEnd(it)).trim() }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumName_at200Percent_breaksOnlyBetweenWords_withTheBadgeBelow() =
+        largeTextHeader(fontScale = 2f) {
+            val name = onNodeWithText("Raka Pratama")
+            assertEquals(listOf("Raka", "Pratama"), name.lines())
+            assertTrue(onNodeWithText("Premium").getUnclippedBoundsInRoot().top >= name.getUnclippedBoundsInRoot().bottom)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumBadge_staysBesideTheNameAtTheNormalFontScale() =
+        largeTextHeader(fontScale = 1f) {
+            assertTrue(
+                onNodeWithText("Premium").getUnclippedBoundsInRoot().left > onNodeWithText("Raka Pratama").getUnclippedBoundsInRoot().right,
+            )
+        }
+
+    /** The top of the city text and of the joined date, once both are one line. */
+    private fun cityAndJoinedTops(
+        fontScale: Float,
+        check: (city: Dp, joined: Dp) -> Unit,
+    ) = largeTextHeader(fontScale) {
+        assertEquals(listOf("Gabung Des 2026"), onNodeWithTag(PROFILE_JOINED_TAG).lines(), "the joined date moves as a whole")
         check(onNodeWithText(CITY).getUnclippedBoundsInRoot().top, onNodeWithTag(PROFILE_JOINED_TAG).getUnclippedBoundsInRoot().top)
     }
 

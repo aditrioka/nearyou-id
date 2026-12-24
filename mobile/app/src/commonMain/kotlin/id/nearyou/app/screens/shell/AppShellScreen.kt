@@ -253,15 +253,9 @@ fun AppShellScreen(
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    // Takes the sideways drags that no section handles, so a swipe never counts as a tap on a row.
-                    .draggable(rememberDraggableState {}, Orientation.Horizontal),
-        ) {
+        // The sideways drags that no section handles end here, so a swipe never counts as a tap on a row.
+        val takeSidewaysDrags = Modifier.draggable(rememberDraggableState {}, Orientation.Horizontal)
+        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).then(takeSidewaysDrags)) {
             CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {

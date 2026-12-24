@@ -7,6 +7,7 @@
 
 - [x] 2.1 Native-metrics tests at font scale 2.0 on 320 dp: the stat labels and counts are whole on one line at one size, the joined date is one line; unchanged at 1.0 (fail first).
 - [x] 2.2 `ProfileHeader`: shared sizes and the `FlowRow`.
+- [x] 2.2a Found on the emulator: the Premium badge squeezed the name to one letter per line at 200%. Test (fails first), the badge wraps below.
 - [x] 2.3 `FollowToggle`: test that the label fits inside the button at the largest scale and the button is 34 dp at 1.0 (fails first); the height follows the font scale.
 - [x] 2.4 `NotificationsScreen` header: test that the title is one line at the largest scale and shares a line with the action at 1.0 (fails first); the `FlowRow`.
 

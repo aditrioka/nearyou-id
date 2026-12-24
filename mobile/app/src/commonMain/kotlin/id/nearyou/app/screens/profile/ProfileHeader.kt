@@ -99,7 +99,9 @@ internal fun ProfileHeader(
         ) {
             LetterAvatar(displayName = profile.displayName, username = profile.username, modifier = Modifier.size(84.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val spacing = Arrangement.spacedBy(6.dp)
+                // With `weight`, the badge wraps below only when the longest word of the name does not fit beside it.
+                FlowRow(horizontalArrangement = spacing, itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = profile.displayName,
                         style = MaterialTheme.typography.titleLarge,
@@ -108,12 +110,14 @@ internal fun ProfileHeader(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (profile.isPremium) {
-                        PremiumBadgeIcon(size = 20.dp)
-                        Text(
-                            text = stringResource(Res.string.profile_premium_badge),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                            PremiumBadgeIcon(size = 20.dp)
+                            Text(
+                                text = stringResource(Res.string.profile_premium_badge),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
                 Text(
