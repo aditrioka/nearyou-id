@@ -897,12 +897,11 @@ class ConversationListViewModelTest {
         assertEquals(3, flow.calls.size, "no trailing re-read: the pull covers the count")
     }
 
-    // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects
-    // the projected state in these synchronous tests; the collector is abandoned at test end (no runTest).
     @Test
     fun `a change of the open conversation re-reads silently and an unchanged one reads nothing`() {
         val flow = FakeConversationsFlow(outcome = unreadList("c1" to 2, "c2" to 1))
         val vm = ConversationListViewModel(flow)
+        vm.activateUiState()
         vm.onOpenConversation(null)
         assertEquals(1, flow.loadInvocationCount, "no conversation open, as on a phone")
 
@@ -941,6 +940,8 @@ class ConversationListViewModelTest {
         assertEquals(3, flow.loadInvocationCount, "exactly one follows")
     }
 
+    // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects
+    // the projected state in these synchronous tests; the collector is abandoned at test end (no runTest).
     private fun ConversationListViewModel.activateUiState() {
         CoroutineScope(Dispatchers.Main).launch { uiState.collect {} }
     }

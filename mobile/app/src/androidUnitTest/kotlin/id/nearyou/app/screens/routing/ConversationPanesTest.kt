@@ -224,7 +224,8 @@ class ConversationPanesTest {
             }
             tap(CONVERSATION_ROW_TAG, 0)
             waitUntil(timeoutMillis = 5_000) { countOnPesan() == "1 percakapan belum dibaca" }
-            assertEquals(1, count(CONVERSATION_ROW_UNREAD_TAG), "only Raka's row is unread")
+            val unread = onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size
+            assertEquals(1, unread, "only Raka's row is unread")
 
             var reads = conversations.loadInvocationCount
             onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("halo")
