@@ -1,0 +1,36 @@
+## Preflight
+
+**Human-required tasks**: none. No credential, console setting, migration or device is needed.
+
+**Cross-layer cohesion (docs/12)**: backend only. Read paths: design D4. Mobile is deferred as an explicit requirement in `post-likes`, blocker category (b), tracked by [#756](https://github.com/aditrioka/nearyou-id/issues/756). Admin: not applicable.
+
+## 1. Backend
+
+- [ ] 1.1 `EXPLAIN (ANALYZE, BUFFERS)` of the eight queries on `main` (first page and cursor page), on 5,000 users and 200,000 posts
+- [ ] 1.2 `VISIBLE_LIKE_COUNT_SQL` next to `POST_EDITED_AT_SQL`; `countVisibleLikes` reads through it and keeps the block-exclusion comment at its call site
+- [ ] 1.3 `TimelineRow.likeCount` (no default); Nearby, Following, Global and the three profile queries project it; `NearbyPostDto`, `FollowingPostDto`, `GlobalPostDto` carry `like_count` with no default value
+- [ ] 1.4 `SinglePostRow` + `SinglePostResponse`
+- [ ] 1.5 `GuestPostRow` + `GuestPostDto`
+- [ ] 1.6 EXPLAIN again, compared with 1.1; result in the PR body
+
+## 2. Backend tests
+
+- [ ] 2.1 `PostLikeCountTest` (database), over HTTP on every wire of the `post-likes` table: visible, shadow-banned and deleted likers; the number equals `GET /likes/count`; no camelCase key
+- [ ] 2.2 Same file: blocks in both directions between reader and liker change nothing, and two readers get the same number
+- [ ] 2.3 Same file: zero likes sends `0`; the reader's own like counts, and leaves the number when it is taken back
+- [ ] 2.4 Same file: a shadow-banned author reads their own post, own like not counted, `liked_by_viewer` still `true`; other readers and guests do not get the post
+- [ ] 2.5 Same file: a page of posts with many likes returns each post once, with its own number
+- [ ] 2.6 Existing key-set and serialization tests updated: `TimelinePostKeys.kt`, `SinglePostResponseSerializationTest`, `GuestTimelineRoutesTest`, `GuestTestSupport`
+
+## 3. Docs
+
+- [ ] 3.1 docs/05: the count in the Nearby, Following, Global and profile queries, and a note on the shared constant; docs/06: the like-counter row of the known leaks
+
+## 4. Gates and verification
+
+- [ ] 4.1 `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
+- [ ] 4.2 The installed app's reader: the shipped mobile DTOs decode a feed, guest and single-post body that has `like_count` (throwaway check, nothing under `mobile/**` is committed)
+- [ ] 4.3 Local server on its own Postgres and Redis: every wire read once with `curl`, compared with `GET /likes/count`
+- [ ] 4.4 Implementation review, findings applied
+- [ ] 4.5 Archive: deltas synced
+- [ ] 4.6 Staging check after the merge, by the coordinating session
