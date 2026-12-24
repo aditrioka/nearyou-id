@@ -206,16 +206,16 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 
 `{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The push copy above deliberately keeps the username: it is resolved once at emit time for a lock-screen surface, while the list re-resolves the name on every read. The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
 
-**List layout (mockup frame 4)**: unread rows sit under a "Baru" header and read rows under "Sebelumnya". Each group keeps newest-first order, and an empty group has no header. Each row leads with a 40dp circular icon tinted by type family:
+**List layout (mockup frame 4)**: unread rows sit under a "Baru" header and read rows under "Sebelumnya". Each group keeps newest-first order, and an empty group has no header. The rows are flat, with a 1dp line under each. Each row leads with a 24dp icon without a circle, colored by type family:
 - like: coral;
 - reply: primary;
-- follow: secondary;
+- follow: neutral;
 - chat: tertiary;
 - auto-hide, moderation and privacy-flip: warning;
 - billing: amber;
 - other types: neutral bell.
 
-An unread row gets a light tint and a trailing dot. A day/time label sits under the copy, in the conversation list's format: the clock time today, "Kemarin", a short weekday within the week, else the date. A pull-to-refresh keeps a viewer at the top pinned to the newest row. Opening the list reloads it when the badge count shows unread notifications the loaded list does not have; an unchanged count never re-fetches.
+When the copy names a person, that person's 30dp avatar and, at the end of the same line, the age ("5 mnt", "1 j", "Kemarin") stand above the copy. Otherwise the age stands beside the copy. An unread row has a light `primary` tint and no dot; the "Baru" header says the same in words. While a tapped row opens its target, a progress circle takes the icon's place. "Tandai semua dibaca" is the double-tick button in the bar, shown only while there are rows. A pull-to-refresh keeps a viewer at the top pinned to the newest row. Opening the list reloads it when the badge count shows unread notifications the loaded list does not have; an unchanged count never re-fetches.
 
 ### User Toggle in Settings
 
@@ -267,10 +267,10 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 Pesan is a bottom-nav section between Notifikasi and Profil (mockup frame 2, `chat-bottom-nav-section`): the list is the section's body, under a title-only header with no back arrow and no bell. The Pesan item shows the number of conversations with unread messages, counted by the row rule in § Chat List Unread Badge; it reads "99+" above 99 and stays while Pesan is selected, like the Notifikasi badge. Opening a thread or "Pesan baru" covers the shell, and back returns to Pesan.
 
-Each row shows the partner's name over the last message, on one line, with that message's time (mockup frame 2, `chat-list-preview-search`):
-- Your own message reads "Kamu: …", a shared post reads "Postingan dibagikan", and a moderator-removed message reads "Pesan ini telah dihapus". A conversation without messages shows the @username and no time. On an unread row the line is bold.
+Each row shows a 44dp avatar and two lines without a divider: the partner's name with the last message's time at its end, and below it the last message with the unread count at its end (mockup frame 2, `chat-list-preview-search`, `flat-chat-and-notifications`):
+- Your own message reads "Kamu: …", a shared post reads "Postingan dibagikan", and a moderator-removed message reads "Pesan ini telah dihapus". A conversation without messages shows the @username and no time. On an unread row the line is semibold.
 - **Search** ("Cari percakapan") filters your conversations by the other person's name or username, never by message text. It is free. Nothing found: "Tidak ada percakapan dengan '{text}'. Coba nama atau username lain."
-- **New message**: the round button opens "Pesan baru", the people you follow. A tap opens the conversation, or the one you already have.
+- **New message**: the round button opens "Pesan baru", the people you follow. A tap opens the conversation, or the one you already have. An empty list shows the same action as a button under its text.
 - A conversation that was opened but never written in is listed only for the person who opened it. The other person sees it with the first message.
 - The list loads 50 conversations at a time while you scroll.
 
@@ -278,13 +278,13 @@ Each row shows the partner's name over the last message, on one line, with that 
 
 ## Chat List Unread Badge
 
-Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. The Pesan nav item's number counts the conversations that have such a badge, so it uses the same exclusions; it is re-read on start, whenever the shell is back on screen (a foreground return, or back from a thread or "Pesan baru", which lowers it after you read a thread), on a push, and when you leave Pesan. The thread marks read only while it is on screen (`mobile-chat` § "An open thread marks the conversation read"). Whether the partner learns how far you read is § Chat Read Receipts.
+Each Pesan row with unread messages shows an unread count badge at the end of its second line, under the time (mockup frame 2), and that time turns primary. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. The Pesan nav item's number counts the conversations that have such a badge, so it uses the same exclusions; it is re-read on start, whenever the shell is back on screen (a foreground return, or back from a thread or "Pesan baru", which lowers it after you read a thread), on a push, and when you leave Pesan. The thread marks read only while it is on screen (`mobile-chat` § "An open thread marks the conversation read"). Whether the partner learns how far you read is § Chat Read Receipts.
 
 ---
 
 ## Chat Read Receipts
 
-Each of your own messages that the partner has read shows a double tick (`done_all`) next to its time (mockup frame 5, `chat-read-receipts`). There is no single "sent" or "delivered" tick: a message the partner has not read and a message nobody may see receipts for both show no tick. A message still sending, or one whose send failed, never shows it. The conversation list shows no ticks.
+Your own messages that the partner has read show a double tick (`done_all`) next to the time below them (mockup frame 5, `chat-read-receipts`). Messages in a row share one time and one tick, and a group never mixes read and unread messages (§ Chat Thread), so the tick is true for every message above it. There is no single "sent" or "delivered" tick: a message the partner has not read and a message nobody may see receipts for both show no tick. A message still sending, or one whose send failed, never shows it. The conversation list shows no ticks.
 
 - **One switch, both ways.** Settings › Privasi › "Tanda dibaca" ("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain") is on by default and free on every tier. Whoever turns it off neither sends receipts nor sees anyone's. Reads made while it was off never show later.
 - **What hides the ticks.** A block in either direction, a partner shown as "Akun Dihapus" (deleted or hidden) and a partner who left the conversation all hide the ticks. Messages read before this feature shipped show no tick until the partner opens the thread again.
@@ -293,10 +293,21 @@ Each of your own messages that the partner has read shows a double tick (`done_a
 
 ---
 
+## Chat Thread
+
+- **Groups.** Messages of one person in a row form a group with one time below the last one, and only that one has the small corner on the sender's side. A new day, a pause of more than 15 minutes and the border between read and unread messages end a group too.
+- **Room on the other side.** A bubble takes at most 76% of the list's width.
+- **The newest message stays visible** above the input when the keyboard opens. Someone who scrolled up keeps the message at the lower edge. A short thread starts at the top.
+- **The input** is one pill with the send button inside. It grows to five lines, then scrolls.
+
+(Mockup frame 5, `flat-chat-and-notifications`.)
+
+---
+
 ## Chat Thread Header
 
-The thread's top bar (mockup frame 5, `chat-thread-header-menu`) shows the partner's avatar, name and Premium badge, and under the name:
-- the partner's city with the pin, when the profile would show one to you. It is the same public text as on their post cards and profile, under the same rule: their newest visible post's city, hidden while their account is private and you do not follow them, and hidden when either of you blocked the other. There is never a distance. Without a city the line shows the @username.
+The thread's 48dp top bar (mockup frame 5, `chat-thread-header-menu`) shows the partner's avatar, name and Premium badge, and under the name:
+- the partner's city with the pin, when the profile would show one to you. It is the same public text as on their post cards and profile, under the same rule: their newest visible post's city, hidden while their account is private and you do not follow them, and hidden when either of you blocked the other. There is never a distance. The two lines grow with the system text size up to 1.35x, the most that fits the bar. Without a city the line shows the @username.
 - A deleted or hidden partner shows "Akun Dihapus", with no city and no menu.
 
 The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Laporkan" once the conversation is read. "Lihat profil" goes back to the profile if you came from it, else opens it. After a block the thread stays open and readable: the send-blocked line shows at once, the city disappears, and the menu keeps only "Laporkan" for the rest of the visit.
@@ -408,7 +419,7 @@ User-facing: no extra consent beyond what's already handled in the Analytics & T
 
 ### Single Scaffold + edge-to-edge insets
 
-The authenticated surface applies window insets in exactly **one** place — the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (`enableEdgeToEdge()` in the Android entry + the shell `Scaffold`'s `contentWindowInsets`). For shell-rendered section surfaces, the shell `Scaffold`'s `topBar` slot is the only place a top app bar may exist: it hosts the logo bar of Beranda. Root-stack **overlay** screens (e.g. `PostDetailScreen`'s back bar) own their own chrome. Every composable inside the shell body — section content, the Home feed tab host, each feed/timeline screen — is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` of its own and consumes the shell's `innerPadding` (`Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`). A Compose `Scaffold` *applies but does not consume* insets, so nesting Scaffolds re-adds the status-bar inset (the gap) and re-owns content padding (the list won't fill) — the bug this rule prevents.
+The authenticated surface applies window insets in exactly **one** place — the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (`enableEdgeToEdge()` in the Android entry + the shell `Scaffold`'s `contentWindowInsets`). For shell-rendered section surfaces, the shell `Scaffold`'s `topBar` slot hosts the logo bar of Beranda, and another section may start its own body with the shared `NearYouTopBar` (Notifikasi and Pesan do), which adds no inset there. No other top app bar may exist in the shell body. Root-stack **overlay** screens (e.g. `PostDetailScreen`'s back bar) own their own chrome. Every composable inside the shell body — section content, the Home feed tab host, each feed/timeline screen — is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` of its own and consumes the shell's `innerPadding` (`Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`). A Compose `Scaffold` *applies but does not consume* insets, so nesting Scaffolds re-adds the status-bar inset (the gap) and re-owns content padding (the list won't fill) — the bug this rule prevents.
 
 #### Bars: 48 dp, and out of the way while reading
 

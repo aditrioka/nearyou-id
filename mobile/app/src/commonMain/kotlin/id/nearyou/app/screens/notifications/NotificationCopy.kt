@@ -50,17 +50,22 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 internal fun notificationCopy(row: NotificationRow): AnnotatedString {
-    val actorCopy =
-        when (row.type) {
-            "post_liked" -> Res.string.notif_post_liked_actor
-            "post_replied" -> Res.string.notif_post_replied_actor
-            "followed" -> Res.string.notif_followed_actor
-            "chat_message" -> Res.string.notif_chat_message_actor
-            else -> null
-        }
+    val actorCopy = actorCopy(row.type)
     val name = row.actorName
     return if (actorCopy != null && name != null) actorNamedCopy(actorCopy, name) else AnnotatedString(typeCopy(row))
 }
+
+/** The person [notificationCopy] names, or null when it names nobody: the row shows an avatar for this person only. */
+internal fun namedActor(row: NotificationRow): String? = row.actorName.takeIf { actorCopy(row.type) != null }
+
+private fun actorCopy(type: String): StringResource? =
+    when (type) {
+        "post_liked" -> Res.string.notif_post_liked_actor
+        "post_replied" -> Res.string.notif_post_replied_actor
+        "followed" -> Res.string.notif_followed_actor
+        "chat_message" -> Res.string.notif_chat_message_actor
+        else -> null
+    }
 
 /**
  * The actor-named copy with the name bold at the `%1$s` slot (mockup frame 4). The template is formatted
