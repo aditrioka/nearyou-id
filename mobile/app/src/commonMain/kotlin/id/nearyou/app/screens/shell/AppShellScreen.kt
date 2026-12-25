@@ -140,7 +140,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * notifications VM reloads its loaded rows when the forwarded unread count changed and exceeds its loaded unread rows
  * (STG-45, `mobile-notifications-list`); the conversation list's VM re-reads silently on each later Pesan entry and on
  * the same count rule with the unread-conversation count (`mobile-chat`, chat-bottom-nav-section).
- * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
+ * `selectedSection` is a `@Serializable` [Section] in the host's saveable [ShellState] (iOS-safe; default [Section.Home]).
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`. On Android, system back on a section
  * other than Home selects Home (section-back-to-home).
  *

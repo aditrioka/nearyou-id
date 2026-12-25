@@ -51,8 +51,8 @@ fun NavBackStack<NavKey>.restoreAfterReauth(destination: NavKey?) {
 }
 
 /**
- * Opens [thread] from the conversation list, "Pesan baru" or, on a wide tablet, a push notification. On a wide tablet a thread may stand beside the list already:
- * another one replaces it, and the same one stays as it is.
+ * Opens [thread] from the conversation list, "Pesan baru" or, on a wide tablet, a push notification. On a wide tablet a
+ * thread may stand beside the list already: another one replaces it, and the same one stays as it is.
  */
 fun NavBackStack<NavKey>.openConversation(thread: ChatThreadRoute) {
     val open = if (size == 2) last() as? ChatThreadRoute else null

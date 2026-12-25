@@ -37,7 +37,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -417,7 +419,11 @@ class AppNavHostTest {
     fun theFeedTabs_stayWhileAFeedIsRead() =
         onHost {
             val tab = onNodeWithText("Global").fetchSemanticsNode().positionInRoot
-            scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            val list = onNodeWithTag(NEARBY_TIMELINE_LIST_TAG)
+            // A finger, not `scrollInto`: only a drag tells the bars that a feed is read.
+            list.performTouchInput { swipeUp(endY = top, durationMillis = 500) }
+            waitForIdle()
+            assertTrue(list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
             assertEquals(tab, onNodeWithText("Global").fetchSemanticsNode().positionInRoot)
         }
 

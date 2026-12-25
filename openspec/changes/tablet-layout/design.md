@@ -42,7 +42,7 @@ On a phone a page slides in from the right edge. On a tablet it would cross up t
 
 A tap on a section closes the pages above the shell and selects the section. With a page open, a tap on the selected section only closes the page: the feed comes back where it was, and does not also jump to the top.
 
-While the composer, the post editor or the profile editor is open, the bar is dimmed and does not answer. Everywhere else in the app a draft ends only with the page's own close button or with back; a slip on the bar must not end it.
+While the composer, the post editor or the profile editor is open, the bar is dimmed and does not answer. On a phone these drafts end only with the page's own close button or with back; a slip on the bar must not end them. A reply under a post and a text in a conversation stay lighter: they already end without a question when the user goes back, and a tap on the bar ends them the same way.
 
 ### D6: Pesan in two columns
 
