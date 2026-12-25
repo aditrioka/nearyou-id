@@ -640,7 +640,7 @@
          profile's follower/following counts. The not-found state REUSES profile_not_found; the error +
          retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_back (the
          ProfileScreen overlay precedent) — no new keys for those. profile_followers_open_cd /
-         profile_following_open_cd are the tappable-count content descriptions on ProfileScreen. -->
+         profile_following_open_cd say what a tap on a count on ProfileScreen does (click labels). -->
     <string name="follow_list_tab_followers">Pengikut</string>
     <string name="follow_list_tab_following">Mengikuti</string>
     <string name="follow_list_empty_followers">Belum ada pengikut</string>

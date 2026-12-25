@@ -3,6 +3,7 @@ The test first, seen failing, then the fix.
 ## 1. Pengaturan (spec `mobile-settings`)
 
 - [x] 1.1 `SettingsScreenTest` and `SettingsAccountDeletionViewModelTest`: a confirmed deletion brings the banner into view, once; a deletion that was already pending moves nothing. Then `SettingsAccountDeletionViewModel` (one-shot signal, as the errors have) and `SettingsScreen` (scroll).
+- [x] 1.2 `ProfileScreenTest`: the counts have a click label and no content description (spec `mobile-profile`). Then `ProfileHeader`.
 
 ## 2. Gates and verification
 
