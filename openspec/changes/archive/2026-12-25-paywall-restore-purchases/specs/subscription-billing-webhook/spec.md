@@ -7,7 +7,7 @@ The backend SHALL acknowledge an authenticated RevenueCat `TRANSFER` event with 
 RevenueCat can move a store subscription from one NearYouID account to another, on a restore or on a purchase, and reports that with a `TRANSFER` event. The setting "Transferring purchases seen on multiple App User IDs" of the RevenueCat project decides which ones move. The operator chose "Transfer if there are no active subscriptions" (2026-12-25, #770):
 
 - an active subscription stays with its account;
-- only an expired one moves. Its account becomes Free with the `EXPIRATION` event, which can arrive after the move. The other account becomes Premium only when it buys again (`INITIAL_PURCHASE` or `RENEWAL`).
+- only an expired one moves. Its account becomes Free with the `EXPIRATION` event, unless another period of that account is active (§ "Expiration events downgrade the user to Free"). The event can arrive after the move. The other account becomes Premium only when it buys again (`INITIAL_PURCHASE` or `RENEWAL`).
 
 This SHALL be the setting of every RevenueCat project that serves real store purchases. With the default setting an active subscription moves, and the first account would stay Premium.
 

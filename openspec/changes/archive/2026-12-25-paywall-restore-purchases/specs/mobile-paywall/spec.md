@@ -95,7 +95,7 @@ A tap SHALL first align the RevenueCat identity via `PremiumEntitlementSession.s
 
 The Premium page SHALL link to the terms of service and to the privacy policy once both are published. Apple asks for both links in an app with auto-renewing subscriptions.
 
-Blocker category (`docs/12-Integration-Contracts.md` § 3): (a) operator-held input. The two texts are not written and no page of `nearyou.id` exists yet; tracked in #769. Until then the page SHALL NOT show a link to either: a link that opens a parked page is worse than none.
+Blocker category (`docs/12-Integration-Contracts.md` § 3): (a) operator-held input. The two texts are drafts (#773) and not published: no page of `nearyou.id` exists yet; tracked in #769. Until then the page SHALL NOT show a link to either: a link that opens a parked page is worse than none.
 
 #### Scenario: No link without a page
 
