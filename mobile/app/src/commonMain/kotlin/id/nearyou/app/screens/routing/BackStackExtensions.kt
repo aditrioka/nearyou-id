@@ -7,8 +7,8 @@ import androidx.navigation3.runtime.NavKey
  * Clears the back stack to a single [key] — the Nav3 equivalent of Voyager's `replaceAll`, used at
  * every auth boundary (`RootRouter` → Home/GuestHome, sign-in success → Home, age-gate success → Consent,
  * account-exists → SignIn, session-expiry → SignIn) so there is NO back-navigation across an auth
- * boundary (design Decision 6). In-auth transitions use `add(key)` (push) and `removeLastOrNull()`
- * (pop) directly on the back stack.
+ * boundary (design Decision 6). In-auth transitions use `add(key)` (push) and [close]
+ * (pop) on the back stack.
  */
 fun NavBackStack<NavKey>.replaceAll(key: NavKey) {
     clear()
@@ -21,6 +21,14 @@ fun NavBackStack<NavKey>.replaceAll(key: NavKey) {
  */
 fun NavBackStack<NavKey>.popUnlessLast() {
     if (size > 1) removeLastOrNull()
+}
+
+/**
+ * Closes the page [route], and only while it is on top. Its buttons stay pressable while it animates away, and a save
+ * can finish after it closed: neither may pop the page below, or the last entry, which closes the app.
+ */
+fun NavBackStack<NavKey>.close(route: NavKey) {
+    if (size > 1 && last() == route) removeAt(lastIndex)
 }
 
 /**

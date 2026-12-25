@@ -227,7 +227,7 @@ The mobile app SHALL model the screen state as a Compose-free `PostCreationUiSta
 
 The screen SHALL render the projected state with all copy via `stringResource`:
 - **Loading** (`inFlight`) → the CTA shows `stringResource(Res.string.post_create_loading)` and is disabled.
-- **Success** → the screen removes its own entry from the back stack (`backStack.removeLastOrNull()`, the Nav3 equivalent of pop) to return to the home surface; no coordinate is rendered.
+- **Success** → the screen removes its own entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface; no coordinate is rendered.
 A **banner** is a text in the `error` color below the content field, in the scrolling part of the screen.
 - **ContentEmpty** → a banner with `stringResource(Res.string.post_create_error_empty)`.
 - **ContentTooLong** → a banner with `stringResource(Res.string.post_create_error_too_long)`.
@@ -278,7 +278,7 @@ A **banner** is a text in the `error` color below the content field, in the scro
 #### Scenario: Success pops back to the home surface
 - **GIVEN** a `FakeCreatePostFlow` returning `Success`
 - **WHEN** the composer submits successfully within a `NavDisplay` over a test back stack (or with a recording pop callback)
-- **THEN** the composer's entry is removed from the back stack (`backStack.removeLastOrNull()`) and the home surface becomes current again
+- **THEN** the composer's entry is removed from the back stack (`backStack.close(PostCreationRoute)`) and the home surface becomes current again
 
 ### Requirement: Post location is automatic-only (device-acquired); no manual selection
 
@@ -352,7 +352,7 @@ The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/s
 
 ### Requirement: Successful post returns to Home and refreshes the Nearby and Global feeds
 
-On a `Success` outcome the composer SHALL invoke its hoisted `onPostCreated()` callback. `appEntryProvider` SHALL then (a) raise a one-shot post-created signal and (b) remove the composer entry from the back stack (`backStack.removeLastOrNull()`, the Nav3 equivalent of pop) to return to the home surface.
+On a `Success` outcome the composer SHALL invoke its hoisted `onPostCreated()` callback. `appEntryProvider` SHALL then (a) raise a one-shot post-created signal and (b) remove the composer entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface.
 
 The `HomeRoute` entry SHALL consume that signal into a **feed reload key**. The key is an integer counter held with `rememberSaveable` inside the `HomeRoute` entry, so it is saved and restored together with the HomeRoute-scoped feed ViewModels across a configuration change. The entry SHALL pass the key down `AppShellScreen` → `HomeScreen` to the Nearby and Global feed screens.
 
