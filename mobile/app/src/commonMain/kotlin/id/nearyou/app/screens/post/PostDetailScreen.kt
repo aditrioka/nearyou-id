@@ -309,7 +309,7 @@ private fun PostDetailContent(
                 authorUsername = route.authorUsername,
                 authorDisplayName = route.authorDisplayName,
                 authorIsPremium = uiState.authorIsPremium,
-                imageUrl = route.imageUrl,
+                imageUrl = uiState.imageUrl,
                 // post-detail-tap-to-profile: tappable iff the freshness read resolved the author UUID.
                 onOpenProfile = uiState.authorUserId?.let { id -> { onOpenProfile(id) } },
                 // post-detail-follow-and-self-avatar: "Ikuti" / "Mengikuti" for another author's resolved post.
