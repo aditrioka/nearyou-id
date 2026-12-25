@@ -10,7 +10,7 @@
 
 ## 3. Gates and verification
 
-- [ ] 3.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the mobile unit test variants.
-- [ ] 3.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 3.3 Android emulator with TalkBack: a message is spoken once, also with two in a row, on the settings page and on pages that used Material's default; before and after look the same.
-- [ ] 3.4 One general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
+- [x] 3.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the mobile unit test variants.
+- [x] 3.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 3.3 Android emulator with TalkBack: a message is spoken once, also with two in a row, on the settings page and on pages that used Material's default; before and after look the same.
+- [x] 3.4 One general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
