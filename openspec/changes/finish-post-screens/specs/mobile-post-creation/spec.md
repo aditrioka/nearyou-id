@@ -1,5 +1,63 @@
 ## MODIFIED Requirements
 
+### Requirement: PostCreationScreen renders the composer surface
+
+The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/PostCreationScreen.kt`), mapped from the `PostCreationRoute` `NavKey` by the `entryProvider`, that renders the post composer. The layout SHALL follow mockup frame 6. From top to bottom:
+
+- **(a) The shared 48 dp top bar** without a visible title: the close ✕ at the left, and at the right the "Posting" CTA (`stringResource(Res.string.cta_post)`) as a filled pill. The CTA is disabled while the content is blank, over the limit or in flight, **or while an image upload is in flight** (per `mobile-image-attachment`). Screen readers SHALL hear `stringResource(Res.string.post_create_title)` as the name of the screen.
+- **(b) The viewer's own avatar and a multiline content field** beside it, without a box, in 18/26 text, with the placeholder `stringResource(Res.string.post_create_content_placeholder)`. The field SHALL take the focus once, when the composer opens, so the keyboard opens by itself. Coming back from the paywall does not take it again. With a screen reader on, the field SHALL take the focus one second after the screen opens, so the name of the screen is said first.
+- **(c) The attached image and the error of a failed submit**, below the text in the scrolling part (§ "Screen state mapping covers loading, success, and each error, all copy via stringResource"). A new error SHALL be scrolled into view.
+- **(d) A bar directly above the keyboard**, with a 1 dp line on top, holding two rows:
+  - the **privacy note**: `ic_privacy_shield` (tinted the `NearYouColors` `success` token) + `stringResource(Res.string.post_create_privacy_note)` in 13/18 `onSurfaceVariant` text, the UU-PDP location-fuzzing transparency surface;
+  - the **image action** (gating, picker, upload and preview are governed by `mobile-image-attachment`), the **location label** — `ic_post_location` tinted `locationPin` + the static `stringResource(Res.string.post_create_location_chip)` — and, at the right end, the live **counter** `stringResource(Res.string.post_create_char_counter)` formatted with the current Unicode-code-point count, with a ring that fills up to the limit. Over the limit both are in the `error` color. The ring is decorative for screen readers.
+
+The location label MUST NOT render the device coordinate, a reverse-geocoded city, or any location-derived value (the composer has no geocoding capability and the PII discipline forbids rendering the actual coordinate). At large text the two rows SHALL wrap instead of cutting something off.
+
+No hardcoded UI string literals SHALL appear in the screen source. The screen SHALL render under `NearYouTheme` (light/dark).
+
+#### Scenario: Initial render shows the placeholder, a zero counter and a disabled CTA
+
+- **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` with a `FakeCreatePostFlow` and no text entered
+- **THEN** the rendered tree contains a field showing the `post_create_content_placeholder` text AND a counter node reflecting a count of `0` AND the "Posting" CTA in a disabled state AND no visible title, while the screen is announced as `stringResource(Res.string.post_create_title)`
+
+#### Scenario: The field has the focus on entry
+
+- **WHEN** the composer opens
+- **THEN** the content field is focused without a tap
+
+#### Scenario: A screen reader says the name of the composer first
+
+- **GIVEN** a screen reader is on
+- **WHEN** the composer opens
+- **THEN** the content field has no focus after 0.9 seconds AND has it after 1.2 seconds
+
+#### Scenario: The bar stays complete at 200% text
+
+- **GIVEN** a font scale of 2.0
+- **WHEN** the composer renders
+- **THEN** the privacy note, the image action, the location label and the counter are all fully inside the screen
+
+#### Scenario: Location label and privacy note are rendered with static copy only
+
+- **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` with a `FakeCreatePostFlow`
+- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_create_location_chip)` AND a node whose text matches `stringResource(Res.string.post_create_privacy_note)` AND no node renders a numeric coordinate or city name (the label and the note are static catalog strings)
+
+#### Scenario: The tools stand in one bar at the bottom
+
+- **WHEN** the composer renders and the layout bounds are read
+- **THEN** the privacy note is below the content field AND the image action, the location label and the counter stand below the note, on one line, in this order from left to right
+
+#### Scenario: A new error is scrolled into view
+
+- **GIVEN** a draft so long, at text scale 2.0, that the end of the scrolling part is not visible
+- **WHEN** a submit ends in a network error
+- **THEN** the error text and its retry control are displayed
+
+#### Scenario: No hardcoded UI strings in PostCreationScreen source
+
+- **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/PostCreationScreen.kt`
+- **THEN** every `Text(...)` / placeholder / `contentDescription = ...` / similar UI-string-bearing call site sources its text via `stringResource(Res.string.<name>)`; zero literal string arguments appear in such call sites
+
 ### Requirement: Successful post returns to Home and refreshes the Nearby and Global feeds
 
 On a `Success` outcome the composer's ViewModel SHALL invoke the hoisted `onPosted()` callback, and `appEntryProvider` SHALL then raise a one-shot post-created signal. After that the composer SHALL invoke its hoisted `onPostCreated()` callback, and `appEntryProvider` SHALL remove the composer entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface.

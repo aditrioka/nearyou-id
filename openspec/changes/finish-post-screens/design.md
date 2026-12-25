@@ -14,6 +14,8 @@ The composer and the editor share their parts in `PostWriting.kt`. Post detail r
 
 The composer's block (name the screen for screen readers, then focus the field once) moves into `PostWriting.kt`, and the editor calls it too. The field now keeps the cursor position itself. A field that gets plain text puts the cursor in front of a prefilled text, and the viewer would type at the wrong end.
 
+With a screen reader on, the cursor waits one second. TalkBack on the emulator showed why: a cursor that arrives before Android has told it the name of the screen sends it to the last text of the page ("41/280"), and a keyboard that opens too early swallows the name. The composer had the second fault already. Everyone else gets the keyboard at once, as before.
+
 ### D2: `NonCancellable` around the submit, and a callback for the late success
 
 The rule of docs/11 § 2.2 for writes, as in the editor. The submit also reads the position of the phone; it stays inside, because the text is lost just the same when that part is cut off. The position read has its own time limit, and the HTTP client has one too.

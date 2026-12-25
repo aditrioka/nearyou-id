@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.post
 
 import android.os.Looper
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -11,7 +12,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -96,6 +99,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -232,6 +236,22 @@ class PostCreationScreenTest {
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodes(hasTestTag(POST_CONTENT_FIELD_TAG) and isFocused()).fetchSemanticsNodes().isNotEmpty()
             }
+        }
+    }
+
+    // § "A screen reader says the name of the composer first".
+    @Test
+    fun withAScreenReader_theFieldTakesTheFocusAfterTheNameOfTheScreen() {
+        val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        shadowOf(accessibility).setTouchExplorationEnabled(true)
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            mainClock.autoAdvance = false
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            mainClock.advanceTimeBy(900)
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertIsNotFocused()
+            mainClock.advanceTimeBy(300)
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertIsFocused()
         }
     }
 

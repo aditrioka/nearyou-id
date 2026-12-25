@@ -2,6 +2,7 @@
 
 - [x] 1.1 `EditPostScreenTest`: the field has the focus, the cursor stands behind the text, the screen has its name; `PlainTextField` tells of every changed text and not of a moved cursor.
 - [x] 1.2 `rememberWritingFocus` in `PostWriting.kt`, used by `PostCreationScreen` (its tests unchanged) and `EditPostScreen`; the cursor position in `PlainTextField`.
+- [x] 1.3 With a screen reader on, the field waits for the name of the screen: `rememberWritingFocus`, one test for each writing screen.
 
 ## 2. A post on its way (spec `mobile-post-creation`, design D2)
 

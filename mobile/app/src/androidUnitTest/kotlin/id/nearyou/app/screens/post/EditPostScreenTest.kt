@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.post
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -60,6 +63,8 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
@@ -135,6 +140,22 @@ class EditPostScreenTest {
             onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Edit postingan")).assertExists()
             onNodeWithTag(EDIT_POST_FIELD_TAG).performTextInput(" baru")
             onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal baru")
+        }
+    }
+
+    // mobile-post-editing § "A screen reader says the name of the editor first".
+    @Test
+    fun withAScreenReader_theFieldTakesTheFocusAfterTheNameOfTheScreen() {
+        val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        shadowOf(accessibility).setTouchExplorationEnabled(true)
+        installKoin(FakePostEditFlow())
+        runComposeUiTest {
+            mainClock.autoAdvance = false
+            setContent { KoinContext { NearYouTheme { EditPostScreen(route = route(), onBack = {}, onPostEdited = {}) } } }
+            mainClock.advanceTimeBy(900)
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertIsNotFocused()
+            mainClock.advanceTimeBy(300)
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertIsFocused()
         }
     }
 

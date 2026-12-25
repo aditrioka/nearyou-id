@@ -48,6 +48,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import id.nearyou.app.screens.onboarding.announcePage
+import id.nearyou.app.ui.components.rememberScreenReaderOn
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_create_char_counter
 import id.nearyou.resources.generated.resources.post_create_discard_confirm
@@ -56,6 +57,7 @@ import id.nearyou.resources.theme.rowMeta
 import id.nearyou.resources.theme.rowSmall
 import id.nearyou.resources.theme.topBarTitle
 import id.nearyou.resources.theme.writingText
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 /*
@@ -117,21 +119,27 @@ internal fun leaveAskingFirst(
     return { if (asksFirst && isTopEntry) asking = true else onLeave() }
 }
 
+/** TalkBack says the name up to 0.6 s after the screen opened. */
+private const val SCREEN_NAME_MILLIS: Long = 1_000
+
 /**
  * For the text field of a writing screen: puts the cursor into it when the screen opens, once. Coming back from the
- * paywall or a rotation does not open the keyboard again.
+ * paywall or a rotation does not open the keyboard again. With a screen reader on, the cursor waits until the name of the
+ * screen is said: TalkBack otherwise starts at the last text of the page (the counter) or skips the name.
  */
 @Composable
 internal fun rememberWritingFocus(title: String): FocusRequester {
     val focusRequester = remember { FocusRequester() }
     var focused by rememberSaveable { mutableStateOf(false) }
+    val screenReaderOn = rememberScreenReaderOn()
     LaunchedEffect(Unit) {
         // A screen reader follows the cursor past the bar, so the screen says its name: Android by paneTitle, iOS by this call.
         announcePage(title)
         if (focused) return@LaunchedEffect
-        focused = true
+        if (screenReaderOn) delay(SCREEN_NAME_MILLIS)
         // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
         withFrameNanos {}
+        focused = true
         focusRequester.requestFocus()
     }
     return focusRequester
