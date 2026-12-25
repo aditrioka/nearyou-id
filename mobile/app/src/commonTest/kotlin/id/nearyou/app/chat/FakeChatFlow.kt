@@ -53,6 +53,10 @@ class FakeChatFlow(
         private set
     var sendCount: Int = 0
         private set
+
+    // Sends that ran to the end (past [sendGate]): proves the write survives a cleared VM.
+    var sendCompletedCount: Int = 0
+        private set
     val sentContents: MutableList<String?> = mutableListOf()
 
     // chat-embedded-posts: the send args captured so a test can assert an embed send carried the
@@ -79,6 +83,7 @@ class FakeChatFlow(
         sentContents.add(content)
         sentEmbeddedPostIds.add(embeddedPostId)
         sendGate?.await()
+        sendCompletedCount++
         return sendOutcome
     }
 

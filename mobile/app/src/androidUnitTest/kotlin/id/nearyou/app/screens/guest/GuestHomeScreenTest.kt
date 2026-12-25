@@ -81,7 +81,9 @@ import id.nearyou.app.screens.shell.SHELL_NAV_NOTIFICATIONS_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_SEARCH_TAG
 import id.nearyou.app.screens.shell.SHELL_TOP_APP_BAR_TAG
+import id.nearyou.app.screens.shell.SIDE_BAR_TAG
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.PAGE_COLUMN_TAG
 import id.nearyou.app.ui.components.POST_CARD_IDENTITY_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
@@ -284,7 +286,29 @@ class GuestHomeScreenTest {
         }
 
     @Test
-    fun everyGatedAction_opensTheSheetWithItsOwnTitle_andDoesNothingElse() =
+    fun everyGatedAction_opensTheSheetWithItsOwnTitle_andDoesNothingElse() = assertEveryGatedActionOpensItsSheet()
+
+    // mobile-guest-browse, "The guest home on a tablet": the side bar has the items and the button of the phone.
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_theSideBarReplacesTheBars() =
+        onGuestHome {
+            val sideBar = hasAnyAncestor(hasTestTag(SIDE_BAR_TAG))
+            onAllNodesWithTag(SHELL_NAV_HOME_TAG).assertCountEquals(1)
+            onNode(hasTestTag(SHELL_NAV_HOME_TAG) and sideBar).assertIsSelected()
+            onAllNodesWithContentDescription("Posting").assertCountEquals(1)
+            onNode(hasContentDescription("Posting") and sideBar).assertExists()
+            onNode(hasContentDescription("NearYouID") and sideBar).assertExists()
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertDoesNotExist()
+            val column = onNodeWithTag(PAGE_COLUMN_TAG).fetchSemanticsNode().boundsInRoot
+            assertEquals(380f to 980f, column.left to column.right)
+        }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_everyGatedActionDoesTheSame() = assertEveryGatedActionOpensItsSheet()
+
+    private fun assertEveryGatedActionOpensItsSheet() =
         onGuestHome {
             val triggers: Map<String, () -> SemanticsNodeInteraction> =
                 mapOf(

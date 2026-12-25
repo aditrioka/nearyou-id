@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The authenticated frame of `:mobile:app`: the section shell (Beranda, Cari, Notifikasi, Pesan, Profil) with its 48 dp bars, and Beranda's Sekitar/Mengikuti/Global tabs over one pager. While a feed is read, the logo bar, the feed tabs and the bottom bar move out of the way and return on the first scroll up. The body renders the selected section or feed **directly under the `HomeRoute` scope** — selection is a `rememberSaveable` serializable `Section` and `Tab` enum, NOT per-tab `NavDisplay` back stacks. Because each tab's feed screen composes directly under the `HomeRoute` NavEntry, its feed load-state ViewModel (resolved via `viewModel { }` inside the screen, exactly as the shipped Nearby feed already does) is `HomeRoute`-scoped and survives both tab switches and the composer round-trip with no re-fetch. A successful post is the one exception: the HomeRoute feed reload key re-fetches Nearby and Global once, and never Following (`mobile-post-creation`). Per-tab `NavDisplay` back stacks are **deferred** to the first intra-tab destination (post detail / profile) — there is no intra-tab navigation in this change, so building them now would be vestigial; the deferral is tracked by GitHub issue [#189](https://github.com/aditrioka/nearyou-id/issues/189) `mobile-home-tab-host-per-tab-backstacks` (label `follow-up`). The composer FAB stays at the home level (one affordance shared across all three tabs) and pushes `PostCreationRoute` onto the **root** back stack so the composer overlays the bottom bar. The Nearby tab hosts the shipped `NearbyTimelineScreen`; the Global tab hosts `GlobalTimelineScreen` (`mobile-global-timeline`); the Following tab hosts the live `FollowingTimelineScreen` (`mobile-following-timeline`, as of `mobile-following-timeline-screen`). Every label/copy is sourced via `:shared:resources`; the authenticated default tab is Nearby. This closes the earlier follow-ups `mobile-home-tab-host` + `mobile-timeline-empty-global-cta`.
+The authenticated frame of `:mobile:app`: the section shell (Beranda, Cari, Notifikasi, Pesan, Profil) with its 48 dp bars, and Beranda's Sekitar/Mengikuti/Global tabs over one pager. While a feed is read, the logo bar, the feed tabs and the bottom bar move out of the way and return on the first scroll up. In a tablet window a side bar takes the place of the logo bar, the bottom bar and the floating button, on every page. The body renders the selected section or feed **directly under the `HomeRoute` scope** — selection is a `rememberSaveable` serializable `Section` and `Tab` enum, NOT per-tab `NavDisplay` back stacks. Because each tab's feed screen composes directly under the `HomeRoute` NavEntry, its feed load-state ViewModel (resolved via `viewModel { }` inside the screen, exactly as the shipped Nearby feed already does) is `HomeRoute`-scoped and survives both tab switches and the composer round-trip with no re-fetch. A successful post is the one exception: the HomeRoute feed reload key re-fetches Nearby and Global once, and never Following (`mobile-post-creation`). Per-tab `NavDisplay` back stacks are **deferred** to the first intra-tab destination (post detail / profile) — there is no intra-tab navigation in this change, so building them now would be vestigial; the deferral is tracked by GitHub issue [#189](https://github.com/aditrioka/nearyou-id/issues/189) `mobile-home-tab-host-per-tab-backstacks` (label `follow-up`). The composer FAB stays at the home level (one affordance shared across all three tabs) and pushes `PostCreationRoute` onto the **root** back stack so the composer overlays the bottom bar. The Nearby tab hosts the shipped `NearbyTimelineScreen`; the Global tab hosts `GlobalTimelineScreen` (`mobile-global-timeline`); the Following tab hosts the live `FollowingTimelineScreen` (`mobile-following-timeline`, as of `mobile-following-timeline-screen`). Every label/copy is sourced via `:shared:resources`; the authenticated default tab is Nearby. This closes the earlier follow-ups `mobile-home-tab-host` + `mobile-timeline-empty-global-cta`.
 ## Requirements
 ### Requirement: HomeScreen is the Nearby/Following/Global tab host
 
@@ -46,7 +46,7 @@ The selected **feed tab** within the Home section SHALL be modeled as a `@Serial
 
 ### Requirement: The composer FAB stays at the home level and pushes onto the root back stack
 
-The **Home section** SHALL render a single **icon-only** `FloatingActionButton` (the composer affordance) — visible across all three feed tabs of the Home section — that invokes the injected `onOpenComposer` lambda, which appends `PostCreationRoute` to the **root** back stack (above the shell), so the composer overlays the entire surface including the bottom bar. The FAB SHALL render a Material **icon** (per `mobile-design-system` § "Material 3 icons are the canonical navigation and action affordance") with a `contentDescription` sourced via `stringResource(Res.string.cta_post)` — it SHALL NOT display a visible text label (it is a `FloatingActionButton`, NOT an `ExtendedFloatingActionButton`). It SHALL be a circle of 56 dp in `primary` with an `onPrimary` icon, on the guest home as well. The FAB MUST NOT be duplicated per feed tab; it pushes onto the root back stack only. The FAB belongs to the Home section (it is NOT shown on the Cari, Notifikasi, Pesan or Profil sections; Pesan's only button is its own new-message button, `chat_new_message`) and is NOT hosted by a nested `Scaffold` inside `HomeScreen` (the single Scaffold is the shell's; the FAB is rendered in the Home section's inset-free body or the shell's FAB slot gated on the Home section). When the bottom bar hides (§ "The bars hide while a feed is read"), the FAB SHALL move down with it and stay above the system navigation area.
+The **Home section** SHALL render a single **icon-only** `FloatingActionButton` (the composer affordance) — visible across all three feed tabs of the Home section — that invokes the injected `onOpenComposer` lambda, which appends `PostCreationRoute` to the **root** back stack (above the shell), so the composer overlays the entire surface including the bottom bar. The FAB SHALL render a Material **icon** (per `mobile-design-system` § "Material 3 icons are the canonical navigation and action affordance") with a `contentDescription` sourced via `stringResource(Res.string.cta_post)` — it SHALL NOT display a visible text label (it is a `FloatingActionButton`, NOT an `ExtendedFloatingActionButton`). It SHALL be a circle of 56 dp in `primary` with an `onPrimary` icon, on the guest home as well. The FAB MUST NOT be duplicated per feed tab; it pushes onto the root back stack only. In a tablet window the button stands in the side bar instead (§ "A side bar replaces the bottom bar on a tablet"), and the Home section SHALL render none. The FAB belongs to the Home section (it is NOT shown on the Cari, Notifikasi, Pesan or Profil sections; Pesan's only button is its own new-message button, `chat_new_message`) and is NOT hosted by a nested `Scaffold` inside `HomeScreen` (the single Scaffold is the shell's; the FAB is rendered in the Home section's inset-free body or the shell's FAB slot gated on the Home section). When the bottom bar hides (§ "The bars hide while a feed is read"), the FAB SHALL move down with it and stay above the system navigation area.
 
 #### Scenario: FAB is icon-only and present on every Home feed tab
 
@@ -271,15 +271,16 @@ The Profil bottom-nav section SHALL render the live self `ProfileScreen` (per `m
 
 ### Requirement: The Pesan section hosts the conversation list with an unread number on its nav item
 
-When the Pesan section is selected, the shell body SHALL render `ConversationListScreen` as a section body (per `mobile-chat` § "ConversationListScreen renders the Pesan surface"), with its row tap wired to a root-stack `ChatThreadRoute` push through the shell's hoisted `onOpenChatThread` and its new-message button wired to a root-stack `NewMessageRoute` push through a hoisted `onNewMessage`, both at the `appEntryProvider` call site. Its `ConversationListViewModel` SHALL resolve to the `HomeRoute` store, so the loaded list and the search text survive section switches. The Pesan item's icon SHALL be the Material `chat_bubble` glyph (bundled vectors, outlined when unselected and filled when selected) and the item's name is `stringResource(Res.string.section_chat)`.
+When the Pesan section is selected, the shell body SHALL render `ConversationListScreen` as a section body (per `mobile-chat` § "ConversationListScreen renders the Pesan surface"), with its row tap wired to a root-stack `ChatThreadRoute` push through the shell's hoisted `onOpenChatThread` and its new-message button wired to a root-stack `NewMessageRoute` push through a hoisted `onNewMessage`, both at the `appEntryProvider` call site; on a tablet the side bar's button does the latter (§ "A side bar replaces the bottom bar on a tablet"), and on a wide one the thread opens beside the list (`mobile-chat` § "Pesan shows the list and the conversation side by side on a wide tablet"). Its `ConversationListViewModel` SHALL resolve to the `HomeRoute` store, so the loaded list and the search text survive section switches. The Pesan item's icon SHALL be the Material `chat_bubble` glyph (bundled vectors, outlined when unselected and filled when selected) and the item's name is `stringResource(Res.string.section_chat)`.
 
 The Pesan item SHALL render an M3 `Badge` carrying a number when the caller has conversations with unread messages, sourced from `GET /api/v1/conversations/unread-count` (`chat-conversations`): the count itself, or `stringResource(Res.string.chat_unread_overflow)` ("99+") above 99. Its screen-reader text SHALL be the nav item's own `stateDescription` (as for the Notifikasi badge; the number itself is not read a second time): `stringResource(Res.string.chat_nav_unread_a11y, count)` ("{n} percakapan belum dibaca"), or `chat_nav_unread_overflow_a11y` ("Lebih dari 99 percakapan belum dibaca") above 99. The badge SHALL be shown only when the count is above 0, and SHALL stay shown while Pesan is selected, like the Notifikasi badge. A failed or absent read SHALL leave the current count unchanged; the count starts at 0.
 
 The count SHALL be owned by the `HomeRoute`-scoped `AppShellViewModel`, beside the notification count, read through `ConversationsFlow.unreadConversationCount()`, at these moments and no others:
 - once at construction;
 - once when the Pesan section leaves composition: a switch to another section, or a screen pushed over the shell from Pesan (a thread, "Pesan baru");
+- once each time a conversation opens beside the list, is marked as read there, or the user sends a message in it there: Pesan does not leave the composition then;
 - once for each push arrival observed on `NotificationArrivalSignal`, excluding the value current at construction, with arrivals during an in-flight read conflated to at most one trailing read;
-- once for each `ON_RESUME` the shell forwards, excluding the first resume after construction.
+- once for each `ON_RESUME` the shell forwards, excluding the first resume after construction; beside a page that covers the shell on a tablet, the side bar forwards it instead, and never both.
 
 The two counts SHALL be read independently: leaving Notifikasi reads only the notification count, leaving Pesan reads only the chat count, and a failure or a stall of one read SHALL NOT keep the other from running or change its value (each count has its own arrival collector). The shell SHALL NOT derive the chat count locally and SHALL NOT poll it.
 
@@ -339,6 +340,16 @@ The two counts SHALL be read independently: leaving Notifikasi reads only the no
 #### Scenario: The chat count is never polled
 - **WHEN** inspecting the `AppShellViewModel` and `AppShellScreen` sources (comments stripped)
 - **THEN** neither contains a polling loop (`while (`), a repeating `delay(`, or a `Timer`
+
+#### Scenario: Reading beside the list updates the badge
+- **GIVEN** a window of 1280 x 800 dp, Pesan selected and two unread conversations
+- **WHEN** the first one is opened and marked as read
+- **THEN** the badge reads "1" while the conversation is still open
+
+#### Scenario: A return to the app reads the counts once beside a conversation
+- **GIVEN** a conversation open beside the list
+- **WHEN** the app goes to the background and comes back
+- **THEN** each count is read once for that return
 
 ### Requirement: Android back from a section returns to Beranda
 
@@ -534,13 +545,13 @@ A sideways drag on the content of a section SHALL NOT count as a tap on the item
 
 ### Requirement: Bottom navigation is a top-level section shell (Beranda / Cari / Notifikasi / Pesan / Profil)
 
-The authenticated root surface SHALL be an app **section shell** (`screens/shell/AppShellScreen.kt`): one Material 3 `Scaffold` whose `bottomBar` holds exactly five top-level **sections** in this order: **Beranda**, **Cari**, **Notifikasi**, **Pesan**, **Profil**. This shell `Scaffold` SHALL be the **single inset-owning Scaffold** for the authenticated surface, running edge-to-edge (per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"); section, feed and screen content in its body is inset-free.
+The authenticated root surface SHALL be an app **section shell** (`screens/shell/AppShellScreen.kt`): one Material 3 `Scaffold` whose `bottomBar` holds exactly five top-level **sections** in this order: **Beranda**, **Cari**, **Notifikasi**, **Pesan**, **Profil**. This shell `Scaffold` SHALL be the **single inset-owning Scaffold** for the authenticated surface, running edge-to-edge (per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"); section, feed and screen content in its body is inset-free. In a tablet window the shell SHALL render neither the bottom bar nor the logo bar (§ "A side bar replaces the bottom bar on a tablet"); what follows about these two bars is about every other window.
 
 **Bottom bar.** The bar SHALL be 48 dp high plus the system navigation area, including a 1 dp line on its top edge. Each item SHALL show only a Material **icon** (a bundled vector drawable, outlined when not selected and filled when selected; the search glyph, which has no filled form, is drawn thicker) with no visible label. All items SHALL have the same width and be at least 48 dp high. Each item SHALL carry its section's name for screen readers through `stringResource` (`section_home`, `section_search`, `section_notifications`, `section_chat`, `section_profile`), the tab role and its selected state. The number in a badge SHALL grow with the text size only as far as the badge stays whole inside the bar. The guest home shares the bar.
 
 **Top bar.** With the Home section selected, the `topBar` slot SHALL render the shared 48 dp top bar with the brand logo centered (`mobile-design-system` § "One 48 dp top bar for every screen"): `Res.drawable.logo_brand_light` under the light scheme and `Res.drawable.logo_brand_dark` under the dark scheme, with `contentDescription = stringResource(Res.string.app_name)`. It SHALL hold no action. The other sections SHALL render no shell top bar; their content draws its own header.
 
-**Sections.** The shell body SHALL render the selected section's content: Beranda → `HomeScreen`; Cari → `SearchScreen` (`mobile-search`); Notifikasi → the notifications surface (`mobile-notifications-list`); Pesan → the conversation list (`mobile-chat` § "ConversationListScreen renders the Pesan surface" and § "The Pesan section hosts the conversation list with an unread number on its nav item"); Profil → the live self profile (§ "The Profil section renders the live self profile"). The selected section SHALL be a `@Serializable` `Section` enum held in `rememberSaveable` (iOS-safe), defaulting to Home. The shell SHALL be the authenticated root surface, mapped from the root `NavDisplay` via `AppEntryProvider`, and the sections SHALL render under the `HomeRoute` NavEntry scope, so their ViewModels resolve to `HomeRoute` scope and nothing is fetched again on a switch. The callbacks of the Cari section (a result, a profile, the paywall) SHALL be hoisted to the `appEntryProvider` call site like those of the other sections. No hardcoded UI string literals SHALL appear in the shell source. The shell SHALL render under `NearYouTheme`.
+**Sections.** The shell body SHALL render the selected section's content: Beranda → `HomeScreen`; Cari → `SearchScreen` (`mobile-search`); Notifikasi → the notifications surface (`mobile-notifications-list`); Pesan → the conversation list (`mobile-chat` § "ConversationListScreen renders the Pesan surface" and § "The Pesan section hosts the conversation list with an unread number on its nav item"); Profil → the live self profile (§ "The Profil section renders the live self profile"). The selected section SHALL be a `@Serializable` `Section` enum, defaulting to Home. It SHALL be saved with `rememberSaveable` (iOS-safe) by the navigation host, which shares it with the side bar, or by the shell itself where there is no host around it. The shell SHALL be the authenticated root surface, mapped from the root `NavDisplay` via `AppEntryProvider`, and the sections SHALL render under the `HomeRoute` NavEntry scope, so their ViewModels resolve to `HomeRoute` scope and nothing is fetched again on a switch. The callbacks of the Cari section (a result, a profile, the paywall) SHALL be hoisted to the `appEntryProvider` call site like those of the other sections. No hardcoded UI string literals SHALL appear in the shell source. The shell SHALL render under `NearYouTheme`.
 
 #### Scenario: Shell renders five sections in bar order and defaults to Home
 
@@ -629,7 +640,7 @@ The Home feed tab row (Sekitar, Mengikuti, Global), which the guest home shares,
 
 ### Requirement: The bars hide while a feed is read
 
-On Beranda and on the guest home the logo bar, the feed tab row and the bottom bar SHALL make room for the posts while the user scrolls down, and return when the user scrolls up:
+On Beranda and on the guest home the logo bar, the feed tab row and the bottom bar SHALL make room for the posts while the user scrolls down, and return when the user scrolls up. In a tablet window there is nothing to hide, and the feed tab row SHALL stay:
 
 - **Follow.** While the finger moves, the bars SHALL follow it 1:1: a scroll of 96 dp hides the logo bar and the tab row completely, and the bottom bar with its system navigation area hides over the same distance. A scroll up SHALL bring them back in the same way from any position in the list, before the list itself moves. A fling SHALL carry the posts as far as it would with bars that stay.
 - **Settle.** When the finger is lifted and the list has come to rest with the bars half hidden, they SHALL finish within 200 ms in the direction of the last scroll. A new scroll SHALL stop that movement.
@@ -677,4 +688,68 @@ Where the system asks for less motion, the settling SHALL be immediate; followin
 #### Scenario: Other sections keep their bars
 - **WHEN** Notifikasi, Pesan or Profil is scrolled down
 - **THEN** the bottom bar stays
+
+### Requirement: A side bar replaces the bottom bar on a tablet
+
+In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one column") a signed-in user SHALL see a **side bar** at the start edge instead of the bottom bar, the logo bar and the floating buttons of Beranda and Pesan:
+
+- **Place.** It is 80 dp wide, stands between the status bar and the bottom edge, and has a 1 dp line on its inner side. It SHALL stay in place, without being drawn anew at another position, on every page of the signed-in user: the sections and every page over them.
+- **Content**, from top to bottom: the brand logo (as in the logo bar), the five sections in the order of the bottom bar, and at the bottom one round button. Each item is at least 48 dp in both directions, with the same glyphs, badges, names and roles for a screen reader as in the bottom bar.
+- **Button.** The composer button (`cta_post`); while the Pesan section is selected, the new-message button (`chat_new_message`). A tap SHALL NOT open a second copy of a page that is already on top.
+- **Selected section.** The section below the open page stays selected.
+- **Reading order.** A screen reader SHALL read the side bar as one group, before the page.
+
+A tap on a section SHALL close every page over the shell and show that section. When a page is open, a tap on the selected section SHALL only close the page, and the section is as it was left. Without an open page it SHALL scroll the list to the top, as the bottom bar does.
+
+While the composer, the post editor or the profile editor is open, also under another page, the items and the button SHALL be dimmed, marked as disabled for a screen reader, and SHALL NOT answer a tap, so a draft is only given up through the page's own close button.
+
+The badges SHALL follow the shell's counts (§ "Notifikasi nav item shows an unread badge") while another page is open, and the counts SHALL be read again when the app returns to the foreground with a page open.
+
+The feed tab row SHALL stay in place while a feed is read, and the feeds SHALL lie below it.
+
+A new session SHALL start with Beranda selected.
+
+#### Scenario: The side bar takes over from the bars of a phone
+
+- **GIVEN** a signed-in user in a window of 1280 x 800 dp
+- **THEN** the side bar shows the logo, the five sections and the composer button AND there is no bottom bar, no logo bar and no second composer button
+
+#### Scenario: It stays while a post is open
+
+- **WHEN** a post is opened from Beranda
+- **THEN** the side bar is at the same place with Beranda selected, at every moment of the change
+
+#### Scenario: A section closes the open page
+
+- **GIVEN** a post opened from Beranda, and an author's profile opened from that post
+- **WHEN** the user taps Notifikasi
+- **THEN** Notifikasi is shown AND the root back stack holds only `HomeRoute`
+
+#### Scenario: The selected section brings back the feed as it was
+
+- **GIVEN** a feed scrolled down and a post opened from it
+- **WHEN** the user taps Beranda
+- **THEN** the feed is at the place where it was left; AND **WHEN** the user taps Beranda again **THEN** it scrolls to its top
+
+#### Scenario: A draft is not lost to a tap
+
+- **GIVEN** the composer with typed text
+- **WHEN** the user taps Notifikasi in the side bar
+- **THEN** the composer and its text are still there
+
+#### Scenario: The button follows the section
+
+- **WHEN** Pesan is selected **THEN** the button of the side bar opens "Pesan baru"; AND **WHEN** Profil is selected **THEN** it opens the composer
+
+#### Scenario: Badges change while a post is open
+
+- **GIVEN** a post opened over Beranda and no badge
+- **WHEN** a push arrives and the unread count is 2
+- **THEN** the Notifikasi item of the side bar shows its badge
+
+#### Scenario: Another session starts on Beranda
+
+- **GIVEN** Profil selected in a tablet window
+- **WHEN** the user signs out and signs in again
+- **THEN** Beranda is selected
 
