@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -166,6 +167,7 @@ private fun MessageBubble(
     // Merged, because the card of a deleted post is no button and its texts would be read without the state.
     val ownLabel = stringResource(Res.string.chat_message_own)
     val author = if (row.isOwn) Modifier.semantics(mergeDescendants = true) { stateDescription = ownLabel } else Modifier
+    val reportLabel = stringResource(Res.string.profile_report_action)
     val tail = if (endsGroup) 5.dp else 18.dp
     val bubbleShape =
         RoundedCornerShape(
@@ -190,11 +192,18 @@ private fun MessageBubble(
                 // message. The gate is `row.isReportable`; `senderId` never reaches this row (PII discipline).
                 modifier =
                     if (row.isReportable) {
-                        Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClickLabel = stringResource(Res.string.profile_report_action),
-                            onLongClick = { menuExpanded = true },
-                        )
+                        // A tap does nothing for a finger, yet a screen reader announces it: there it opens the same menu.
+                        Modifier
+                            .semantics {
+                                onClick(reportLabel) {
+                                    menuExpanded = true
+                                    true
+                                }
+                            }.combinedClickable(
+                                onClick = {},
+                                onLongClickLabel = reportLabel,
+                                onLongClick = { menuExpanded = true },
+                            )
                     } else {
                         Modifier
                     },
@@ -238,7 +247,7 @@ private fun MessageBubble(
             if (row.isReportable) {
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.profile_report_action)) },
+                        text = { Text(reportLabel) },
                         onClick = {
                             menuExpanded = false
                             onReport(row.id)

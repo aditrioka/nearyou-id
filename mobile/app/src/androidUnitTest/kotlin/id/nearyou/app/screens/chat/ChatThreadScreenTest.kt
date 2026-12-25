@@ -46,6 +46,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -1083,6 +1084,10 @@ class ChatThreadScreenTest {
             onNodeWithText("KIRIMANKU").assert(own)
             onNodeWithText("Post ini sudah dihapus").assert(own)
             onNodeWithTag(CHAT_THREAD_REDACTED_TAG).assert(own)
+            // The single action does what it is announced as: it opens the same menu as the long press.
+            assertEquals("Laporkan", partner.getOrNull(SemanticsActions.OnClick)?.label)
+            onNodeWithText("SATU").performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithText("Laporkan").assertIsDisplayed()
         }
     }
 
