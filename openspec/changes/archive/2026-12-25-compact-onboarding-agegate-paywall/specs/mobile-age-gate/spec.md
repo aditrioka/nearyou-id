@@ -81,6 +81,12 @@ The DOB sanity-validation SHALL take an injectable notion of "today" (a `Clock` 
 - **WHEN** the dialog opens
 - **THEN** each year is on one line with all four digits shown
 
+#### Scenario: The dialog stays readable at large text
+
+- **GIVEN** a font scale of 200% and no chosen date
+- **WHEN** the list of years, the calendar, the calendar's own list of years, and the field for typing the date are shown
+- **THEN** the headline is shown whole in each of them, every year keeps its four digits, AND the first and the last week of a month can be reached
+
 #### Scenario: The calendar opens on the list of years
 
 - **GIVEN** no date is chosen and an injected "today" in 2026
