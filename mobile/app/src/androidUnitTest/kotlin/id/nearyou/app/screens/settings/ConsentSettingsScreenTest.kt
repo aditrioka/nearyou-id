@@ -1,9 +1,13 @@
 package id.nearyou.app.screens.settings
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -52,11 +56,13 @@ import kotlin.test.assertTrue
 
 private const val SAVE = "Simpan"
 private const val RETRYABLE = "Gagal menyimpan preferensi. Coba lagi."
+private const val SAVED = "Pilihan tersimpan"
 
 /**
  * Render coverage of `ConsentSettingsScreen`. The submit/snapshot logic is covered by
  * `ConsentSettingsViewModelTest`; this suite verifies the toggles render seeded from the store, save
- * forwards the triple, a retryable error shows the banner, and a 401 routes to sign-in.
+ * forwards the triple, a success shows the snackbar once, a retryable error shows the banner, and a 401 routes to
+ * sign-in.
  */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
@@ -159,6 +165,80 @@ class ConsentSettingsScreenTest {
             setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
             onNodeWithText(SAVE).performClick()
             waitUntil { onAllNodesWithText(RETRYABLE).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(RETRYABLE).assertExists()
+        }
+    }
+
+    private fun ComposeUiTest.saveAndAwait(text: String) {
+        onNodeWithText(SAVE).performClick()
+        waitUntil { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aSuccessfulSave_isConfirmedInALiveRegion() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
+            onNodeWithText(SAVED).assertDoesNotExist()
+            saveAndAwait(SAVED)
+            // On the text itself, not on a box around it: iOS announces nothing else.
+            onNodeWithText(SAVED, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+            onNodeWithText(RETRYABLE).assertDoesNotExist()
+        }
+    }
+
+    // The second save lands while the first message would still be visible.
+    @Test
+    fun aSecondSuccessfulSave_isConfirmedAgain() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
+            saveAndAwait(SAVED)
+            val gate = CompletableDeferred<Unit>()
+            fake.gate = gate
+            onNodeWithText(SAVE).performClick()
+            waitUntil { onAllNodesWithText(SAVED).fetchSemanticsNodes().isEmpty() }
+            onNodeWithText(SAVE).assertIsNotEnabled()
+            gate.complete(Unit)
+            waitUntil { onAllNodesWithText(SAVED).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(2, fake.submitInvocationCount)
+        }
+    }
+
+    // A rotation and a return both compose the screen anew over the same ViewModel.
+    @Test
+    fun theConfirmation_isNotRepeatedWhenTheScreenIsComposedAnew() {
+        installKoin()
+        runComposeUiTest {
+            var shown by mutableStateOf(true)
+            setContent {
+                KoinContext { NearYouTheme { if (shown) ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } }
+            }
+            saveAndAwait(SAVED)
+            onNodeWithText("Analitik penggunaan").performClick() // after the save, so only the ViewModel knows it
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            onAllNodes(isToggleable())[0].assertIsOn() // the same ViewModel, so a kept result would show here
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(SAVED).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aFailedSaveRightAfterASuccess_showsOnlyTheError() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
+            saveAndAwait(SAVED)
+            fake.outcome = ConsentOutcome.RetryableError
+            saveAndAwait(RETRYABLE)
+            waitUntil { onAllNodesWithText(SAVED).fetchSemanticsNodes().isEmpty() }
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(SAVED).assertDoesNotExist()
             onNodeWithText(RETRYABLE).assertExists()
         }
     }

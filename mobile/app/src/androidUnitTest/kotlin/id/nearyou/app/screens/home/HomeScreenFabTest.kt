@@ -15,7 +15,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -77,7 +76,6 @@ import kotlin.test.assertNotEquals
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val FAB_CD = "Posting" // cta_post — the icon-only FAB contentDescription (no visible label)
-private const val COMPOSER_TITLE = "Buat postingan" // post_create_title — the appended composer surface
 private const val CTA_POST = "Posting" // cta_post — the composer's submit CTA text
 
 /**
@@ -144,7 +142,7 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists() // the hosted Nearby feed surface
             onNodeWithContentDescription(FAB_CD).assertExists() // the icon-only compose FAB (no text label)
-            onNodeWithText(COMPOSER_TITLE).assertDoesNotExist() // composer not yet open
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertDoesNotExist() // composer not yet open
         }
     }
 
@@ -182,8 +180,8 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(FAB_CD).performClick()
             waitForIdle()
-            // PostCreationScreen is now the current entry (its title renders); the Nearby feed is gone.
-            onNodeWithText(COMPOSER_TITLE).assertExists()
+            // PostCreationScreen is now the current entry (its field renders); the Nearby feed is gone.
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists()
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
     }
@@ -204,7 +202,7 @@ class HomeScreenFabTest {
 
             // Open the composer (FAB → append PostCreationRoute) — HomeRoute goes off-screen…
             onNodeWithContentDescription(FAB_CD).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             // …then pop back to Home.
             runOnIdle { backStack.removeLastOrNull() }
@@ -232,7 +230,7 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { nearbyFake.loadInvocationCount == 1 }
 
             onNodeWithContentDescription(FAB_CD).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick() // FakeCreatePostFlow → Success → onPostCreated
 

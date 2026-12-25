@@ -295,6 +295,7 @@ fun appEntryProvider(
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
                 // composer holds no back-stack reference.
                 onActivatePremium = backStack::openPaywall,
+                isTopEntry = backStack.lastOrNull() == PostCreationRoute,
             )
         }
         entry<PostDetailRoute> { route ->
@@ -440,10 +441,12 @@ fun appEntryProvider(
             )
         }
         entry<ChatThreadRoute> { route ->
-            // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it.
+            // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it. Only
+            // while this entry is on top: the arrow stays pressable during the exit transition, and quick presses must not
+            // pop the entries below.
             ChatThreadScreen(
                 route = route,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
                 // chat-embedded-posts: tapping a live shared-post context card opens that post's detail.
                 // The PostDetailRoute is built from the immutable snapshot's display fields (the nav-arg
                 // pattern a feed-card tap uses); the detail's /likes + /replies fetches are authoritative
@@ -564,6 +567,7 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         imageUrl = imageUrl,
         focusReplyId = focusReplyId,
         authorIsPremium = authorIsPremium,
+        likeCount = likeCount,
     )
 
 /**

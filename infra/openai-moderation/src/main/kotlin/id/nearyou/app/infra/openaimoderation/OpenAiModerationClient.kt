@@ -5,6 +5,8 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.header
 import io.ktor.client.request.headers
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -149,6 +151,8 @@ class OpenAiModerationClient(
         install(ContentNegotiation) {
             json(JSON)
         }
+        // Never a gzip answer: see VendorClientCompressedAnswerTest.
+        defaultRequest { header(HttpHeaders.AcceptEncoding, "identity") }
         expectSuccess = false
     }
 

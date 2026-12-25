@@ -75,7 +75,8 @@ fun followListTabUiState(
  *
  * [followInFlight] holds the row userIds whose inline follow toggle is mid-write (their toggles render
  * disabled); [message] is the toggle's one-shot snackbar (a 429 / constant 404), cleared via
- * `onMessageShown()` — state, not an event bus (docs/11 § 2.2).
+ * `onMessageShown()` — state, not an event bus (docs/11 § 2.2). [ownerName] is the display name of the user whose lists
+ * these are; null until it has been read, and when that read failed.
  */
 data class FollowListUiState(
     val followers: FollowListTabUiState,
@@ -84,6 +85,7 @@ data class FollowListUiState(
     val followingRefreshing: Boolean,
     val followInFlight: Set<String> = emptySet(),
     val message: ProfileMessage? = null,
+    val ownerName: String? = null,
 ) {
     fun tab(tab: FollowListTab): FollowListTabUiState =
         when (tab) {

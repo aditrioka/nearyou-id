@@ -8,11 +8,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -93,9 +97,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -206,13 +212,69 @@ class ConversationListScreenTest {
         }
     }
 
+    // mobile-chat § "Empty chat lists show an icon and the next step".
     @Test
-    fun emptyState_rendersEmptyCopy() {
+    fun emptyState_rendersEmptyCopy_andAButtonForANewMessage() {
         installKoin(ConversationListOutcome.Loaded(emptyList(), null))
+        var newMessages = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}, onNewMessage = { newMessages++ }) } }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(EMPTY).fetchSemanticsNodes().isNotEmpty() }
+            // By its text: the round button is named by its content description.
+            val button = onNodeWithText(NEW_MESSAGE)
+            assertTrue(button.getUnclippedBoundsInRoot().top >= onNodeWithText(EMPTY).getUnclippedBoundsInRoot().bottom)
+            button.performClick()
+            assertEquals(1, newMessages)
+        }
+    }
+
+    // mobile-chat § "The first conversation starts high on the screen", "The field is a full touch target".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun firstConversation_startsBelowA48dpBarAndTheSearchField() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last())), null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(EMPTY).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(EMPTY).assertExists()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_LIST_HEADER_TAG).assertHeightIsEqualTo(48.dp)
+            onNodeWithTag(SEARCH_FIELD_TAG).assertHeightIsEqualTo(48.dp)
+            // The avatar starts 9 dp below the row's top.
+            val row = onNodeWithTag(CONVERSATION_ROW_TAG).getUnclippedBoundsInRoot()
+            assertTrue(row.top + 9.dp <= 110.dp, "$row")
+            assertEquals(62f, (row.bottom - row.top).value, 1f, "the 44 dp avatar and 9 dp on both sides")
+        }
+    }
+
+    // mobile-chat § "A long name leaves the time whole"; the badge is on the second line.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongName_leavesTheBadgeAndTheTimeWhole_onItsLine() {
+        val long = "Nama Panggilan yang Jauh Lebih Panjang daripada Layar"
+        for (fontScale in listOf(1f, 2f)) {
+            val conversation = item("c1", displayName = long, lastMessage = last(), isPremium = true, unread = 3)
+            installKoin(ConversationListOutcome.Loaded(listOf(conversation), null))
+            runComposeUiTest {
+                setContent {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                        KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+                val name = onNodeWithText(long, useUnmergedTree = true)
+                assertTrue(name.textLayout().let { it.lineCount == 1 && it.isLineEllipsized(0) }, "precondition: the name is cut")
+                val star = onNodeWithContentDescription(PREMIUM_BADGE, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true)
+                assertFalse(time.textLayout().let { it.isLineEllipsized(0) || it.didOverflowHeight }, "the time is whole")
+                val (nameAt, timeAt) = listOf(name, time).map { it.getUnclippedBoundsInRoot() }
+                assertTrue(nameAt.right <= star.left && star.right <= timeAt.left && timeAt.right <= 346.dp, "$nameAt, $star, $timeAt")
+                assertEquals(((nameAt.top + nameAt.bottom) / 2).value, ((timeAt.top + timeAt.bottom) / 2).value, 1f, "one line")
+                val badge = onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertTrue(badge.top >= nameAt.bottom && badge.bottom - badge.top >= 20.dp, "$badge below $nameAt")
+            }
         }
     }
 
@@ -401,7 +463,7 @@ class ConversationListScreenTest {
     // --- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca") ---
 
     @Test
-    fun unreadRow_showsTheCountBadge_withItsDescription_aPrimaryBoldTime_andABoldPreview() {
+    fun unreadRow_showsTheCountBadge_withItsDescription_aPrimaryTime_andASemiboldPreview() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), unread = 3)), null))
         var primary = Color.Unspecified
         var strong = Color.Unspecified
@@ -420,10 +482,9 @@ class ConversationListScreenTest {
             onNode(hasText("3") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
             val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
             assertEquals(primary, time.color, "the unread time is primary")
-            assertEquals(FontWeight.Bold, time.fontWeight, "the unread time is bold")
             val preview = onNodeWithText("Halo", useUnmergedTree = true).textStyle()
             assertEquals(strong, preview.color, "the unread preview is onSurface")
-            assertEquals(FontWeight.Bold, preview.fontWeight, "the unread preview is bold")
+            assertEquals(FontWeight.SemiBold, preview.fontWeight, "the unread preview is semibold")
         }
     }
 
@@ -465,11 +526,10 @@ class ConversationListScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertDoesNotExist()
             val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
-            assertEquals(muted, time.color, "a read row keeps the shipped onSurfaceVariant time")
-            assertNotEquals(FontWeight.Bold, time.fontWeight, "a read row's time is not bold")
+            assertEquals(muted, time.color, "a read row's time is onSurfaceVariant")
             val preview = onNodeWithText("Halo", useUnmergedTree = true).textStyle()
             assertEquals(muted, preview.color, "a read preview is onSurfaceVariant")
-            assertNotEquals(FontWeight.Bold, preview.fontWeight, "a read preview is not bold")
+            assertNotEquals(FontWeight.SemiBold, preview.fontWeight, "a read preview has the normal weight")
         }
     }
 
@@ -734,8 +794,10 @@ private class TestOwner : LifecycleOwner {
 }
 
 // The style a Text node resolved to: M3 Text merges its color/fontWeight arguments into the laid-out style.
-private fun SemanticsNodeInteraction.textStyle(): TextStyle {
+private fun SemanticsNodeInteraction.textStyle(): TextStyle = textLayout().layoutInput.style
+
+private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     val results = mutableListOf<TextLayoutResult>()
     fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-    return results.first().layoutInput.style
+    return results.first()
 }

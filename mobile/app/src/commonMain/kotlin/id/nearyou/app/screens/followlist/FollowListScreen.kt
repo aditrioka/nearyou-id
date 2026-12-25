@@ -3,7 +3,6 @@ package id.nearyou.app.screens.followlist
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,17 +12,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,29 +40,37 @@ import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.followlist.FollowListUser
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.profile.resource
+import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.FollowToggle
+import id.nearyou.app.ui.components.ListCenteredMessageState
+import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.ListLoadingState
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.TextTabRow
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.cta_close
-import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.follow_list_empty_followers
 import id.nearyou.resources.generated.resources.follow_list_empty_following
 import id.nearyou.resources.generated.resources.follow_list_load_more_failed
 import id.nearyou.resources.generated.resources.follow_list_tab_followers
 import id.nearyou.resources.generated.resources.follow_list_tab_following
-import id.nearyou.resources.generated.resources.follow_list_title
+import id.nearyou.resources.generated.resources.ic_nav_profile
+import id.nearyou.resources.generated.resources.ic_person_add_filled
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.profile_not_found
-import id.nearyou.resources.generated.resources.signin_error_network
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import androidx.compose.material3.Tab as Material3Tab
 
 /** Test tags for the follow-list surface (Robolectric `FollowListScreenTest`). */
 const val FOLLOW_LIST_PAGER_TAG: String = "followListPager"
 const val FOLLOW_LIST_BACK_TAG: String = "followListBack"
 const val FOLLOW_LIST_LOAD_MORE_RETRY_TAG: String = "followListLoadMoreRetry"
+
+/** The state of a tab without rows: loading, empty, not found or failed. */
+const val FOLLOW_LIST_STATE_TAG: String = "followListState"
 
 /** The inline row follow toggle (one constant tag on every row — the row UUID never enters the semantics tree). */
 const val FOLLOW_LIST_TOGGLE_TAG: String = "followListToggle"
@@ -75,19 +78,18 @@ const val FOLLOW_LIST_TOGGLE_TAG: String = "followListToggle"
 /**
  * The follow-list surface (`mobile-follow-lists`) — a root-stack overlay reached via `FollowListRoute`,
  * opened by tapping the profile's follower / following counts. Renders a single screen with two tabs
- * (Pengikut / Mengikuti) as a Material 3 `PrimaryTabRow` + swipeable [HorizontalPager] synced to it (the
+ * (Pengikut / Mengikuti) as a [TextTabRow] + swipeable [HorizontalPager] synced to it (the
  * shipped Home feed-tabs idiom), opening on [initialTab] (the tapped count's side). Each tab is a paginated
  * `LazyColumn` over the shipped `GET /users/{id}/followers` + `/following`, observing a
  * `FollowListRoute`-scoped [FollowListViewModel]; the deep-linked tab fetches in the VM init, the other on
  * first reveal ([FollowListViewModel.onTabRevealed]). Each row taps through to [onOpenProfile]
- * (`ProfileRoute`). Owns its own back-bar chrome (a `TopAppBar` + back, like the other-user `ProfileScreen`
- * overlay). No hardcoded UI string literal appears here.
+ * (`ProfileRoute`). Owns its own bar, like the other-user `ProfileScreen` overlay, with the name of the lists' owner.
+ * No hardcoded UI string literal appears here.
  *
  * Each non-self row carries an inline follow toggle (`mobile-follow-list-inline-follow`) driven by the VM's
  * `ProfileFlow`-backed [FollowListViewModel.onToggleFollow]; its 429 / constant-404 message surfaces as a
  * snackbar. A row tap records the opened user, and every `ON_RESUME` lets the VM re-read that one user.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FollowListScreen(
     userId: String,
@@ -128,30 +130,21 @@ fun FollowListScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(Res.string.follow_list_title)) },
-                navigationIcon = {
-                    TextButton(onClick = onBack, modifier = Modifier.testTag(FOLLOW_LIST_BACK_TAG)) {
-                        Text(text = stringResource(Res.string.cta_close))
-                    }
-                },
-            )
+            NearYouTopBar(
+                navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(FOLLOW_LIST_BACK_TAG)) },
+            ) {
+                uiState.ownerName?.let { TopBarTitle(it) }
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
-                FollowListTabLabel(
-                    selected = pagerState.currentPage == FollowListTab.Followers.ordinal,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(FollowListTab.Followers.ordinal) } },
-                    label = stringResource(Res.string.follow_list_tab_followers),
-                )
-                FollowListTabLabel(
-                    selected = pagerState.currentPage == FollowListTab.Following.ordinal,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(FollowListTab.Following.ordinal) } },
-                    label = stringResource(Res.string.follow_list_tab_following),
-                )
-            }
+            TextTabRow(
+                // In the order of FollowListTab.
+                labels = listOf(stringResource(Res.string.follow_list_tab_followers), stringResource(Res.string.follow_list_tab_following)),
+                selected = pagerState.currentPage,
+                onSelect = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+            )
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().testTag(FOLLOW_LIST_PAGER_TAG),
@@ -177,18 +170,9 @@ fun FollowListScreen(
     }
 }
 
-@Composable
-private fun FollowListTabLabel(
-    selected: Boolean,
-    onSelect: () -> Unit,
-    label: String,
-) {
-    Material3Tab(selected = selected, onClick = onSelect, text = { Text(text = label) })
-}
-
 /**
- * One tab's body: a `PullToRefreshBox` over the tab's state. Every non-`Content` state renders inside a
- * single-item scrollable `LazyColumn` so the pull-to-refresh gesture is recognized from it too
+ * One tab's body: a `PullToRefreshBox` over the tab's state. Every non-`Content` state is the shared list-state kit,
+ * which scrolls, so the pull-to-refresh gesture is recognized from it too
  * (`mobile-design-system` § "Canonical list loading and refresh pattern"); [isRefreshing] drives only the
  * refresh indicator (never the initial-load skeleton).
  */
@@ -208,11 +192,25 @@ private fun FollowListTabContent(
 ) {
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         when (state) {
-            FollowListTabUiState.Loading -> ScrollableCentered { CircularProgressIndicator() }
-            FollowListTabUiState.Empty -> ScrollableCentered { EmptyText(tab) }
+            FollowListTabUiState.Loading -> ListLoadingState(stringResource(Res.string.loading), FOLLOW_LIST_STATE_TAG)
+            FollowListTabUiState.Empty ->
+                ListCenteredMessageState(
+                    message =
+                        when (tab) {
+                            FollowListTab.Followers -> stringResource(Res.string.follow_list_empty_followers)
+                            FollowListTab.Following -> stringResource(Res.string.follow_list_empty_following)
+                        },
+                    testTag = FOLLOW_LIST_STATE_TAG,
+                    icon = Res.drawable.ic_person_add_filled,
+                    rings = false,
+                )
             FollowListTabUiState.NotFound ->
-                ScrollableCentered { CenteredText(stringResource(Res.string.profile_not_found)) }
-            FollowListTabUiState.Error -> ScrollableCentered { ErrorRetry(onRetry) }
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.profile_not_found),
+                    testTag = FOLLOW_LIST_STATE_TAG,
+                    icon = Res.drawable.ic_nav_profile,
+                )
+            FollowListTabUiState.Error -> ListErrorState(onRetry = onRetry, testTag = FOLLOW_LIST_STATE_TAG)
             is FollowListTabUiState.Content ->
                 FollowListRows(
                     content = state,
@@ -250,7 +248,6 @@ private fun FollowListRows(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         items(items = content.users, key = { it.userId }, contentType = { "followUser" }) { user ->
             FollowListRow(
@@ -293,56 +290,6 @@ private fun FollowListRow(
                 onClick = onToggleFollow,
                 modifier = Modifier.testTag(FOLLOW_LIST_TOGGLE_TAG),
             )
-        }
-    }
-}
-
-/** A non-`Content` state rendered inside a single-item `LazyColumn` so `PullToRefreshBox` recognizes the
- *  pull gesture from it (a `PullToRefreshBox` requires a scrollable child). The single item fills the
- *  viewport and centers [content]. */
-@Composable
-private fun ScrollableCentered(content: @Composable () -> Unit) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyText(tab: FollowListTab) {
-    val message =
-        when (tab) {
-            FollowListTab.Followers -> stringResource(Res.string.follow_list_empty_followers)
-            FollowListTab.Following -> stringResource(Res.string.follow_list_empty_following)
-        }
-    CenteredText(message)
-}
-
-@Composable
-private fun CenteredText(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(24.dp),
-    )
-}
-
-@Composable
-private fun ErrorRetry(onRetry: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-        Text(
-            text = stringResource(Res.string.signin_error_network),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-            Text(text = stringResource(Res.string.cta_retry))
         }
     }
 }

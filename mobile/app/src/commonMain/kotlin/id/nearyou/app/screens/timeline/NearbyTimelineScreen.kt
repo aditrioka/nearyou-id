@@ -594,6 +594,7 @@ private fun NearbyTimelinePost.toCardModel(): PostCardModel =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )

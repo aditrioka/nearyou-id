@@ -70,6 +70,8 @@ data class SinglePostFullDto(
     @SerialName("city_name") val cityName: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // post-likes: the public like count. Null = the server did not send it (an older one), so "not known", never 0.
+    @SerialName("like_count") val likeCount: Int? = null,
     // image-attached-posts: bare camelCase on the wire like `createdAt`; omitted for a text-only post
     // (`explicitNulls = false` server-side) → decodes to null here. Opaque public delivery URL, no PII.
     val imageUrl: String? = null,

@@ -1,50 +1,51 @@
 package id.nearyou.app.screens.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
-import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.ui.components.BackNavigationIcon
+import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.ReportDialog
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_send_blocked
-import id.nearyou.resources.generated.resources.cta_close
-import id.nearyou.resources.generated.resources.ic_action_settings
+import id.nearyou.resources.generated.resources.ic_nav_profile
 import id.nearyou.resources.generated.resources.profile_action_failed
 import id.nearyou.resources.generated.resources.profile_action_user_unavailable
 import id.nearyou.resources.generated.resources.profile_block_rate_limited
@@ -53,12 +54,9 @@ import id.nearyou.resources.generated.resources.profile_follow_rate_limited
 import id.nearyou.resources.generated.resources.profile_not_found
 import id.nearyou.resources.generated.resources.profile_report_duplicate
 import id.nearyou.resources.generated.resources.profile_report_rate_limited
+import id.nearyou.resources.generated.resources.profile_report_reason_title
 import id.nearyou.resources.generated.resources.profile_report_success_toast
-import id.nearyou.resources.generated.resources.profile_settings_action
-import id.nearyou.resources.generated.resources.section_profile
-import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
@@ -97,22 +95,22 @@ const val PROFILE_POST_DELETE_DIALOG_TAG: String = "profilePostDeleteDialog"
 /**
  * The profile surface (`mobile-profile`). Renders a user from `GET /api/v1/users/{id}` via a
  * `viewModel { }`-scoped [ProfileViewModel]. Two modes (design D1):
- *  - **other-user overlay** ([onBack] non-null) — a root-stack `ProfileRoute` overlay owning its own
- *    `Scaffold` + back `TopAppBar` + `SnackbarHost`; shows the follow toggle, "Kirim pesan", and the
- *    Blokir/Laporkan kebab when the loaded profile's `isSelf` is false.
- *  - **self section** ([onBack] null, [targetUserId] null) — rendered inset-free in the shell's Profil
- *    section (no own `Scaffold`/`TopAppBar`); the loaded `isSelf = true` profile shows no follow/block/
- *    report actions, but DOES carry an in-body header (the `NotificationsScreen` idiom) with a trailing
- *    settings gear that invokes [onSettings] — the Settings surface's entry point (mockup frame 3; #288).
+ *  - **other-user overlay** ([onBack] non-null) — a root-stack `ProfileRoute` overlay with its own `Scaffold`,
+ *    back bar and `SnackbarHost`; when the loaded profile's `isSelf` is false it shows the follow toggle and
+ *    "Kirim pesan" beside the avatar, and the Blokir/Laporkan kebab in the bar.
+ *  - **self section** ([onBack] null, [targetUserId] null) — rendered inset-free in the shell's Profil section, with
+ *    "Edit Profil" and the settings gear beside the avatar ([onSettings], the Settings surface's entry point, #288).
+ *    It has no bar until the name has been scrolled away; before the profile is there, a bar with only the gear.
+ *
+ * The bar shows the name only while the header's name is out of view, so it is never on the screen twice.
  *
  * One-shot events: [ProfileUiState.message] → a snackbar (overlay only — the self read raises none);
  * [ProfileUiState.navigateBack] (block success) → [onBack] then cleared; [ProfileUiState.openChat]
  * ("Kirim pesan" resolved) → [onOpenChatThread] with the snapshotted display identity, then cleared (the host
  * pushes `ChatThreadRoute`). The target `userId` is the route resource key, never rendered.
  * [onSettings] is self-section-only (defaulted no-op so the other-user route need not pass it), as is
- * [onEditProfile] (`profile-edit`: the self profile's full-width "Edit Profil" button → `EditProfileRoute`).
+ * [onEditProfile] (`profile-edit`: "Edit Profil" → `EditProfileRoute`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     targetUserId: String?,
@@ -174,143 +172,120 @@ fun ProfileScreen(
         }
     }
 
-    if (onBack != null) {
-        // Other-user overlay: own chrome (back bar + snackbar host).
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                TopAppBar(
-                    title = { Text(text = stringResource(Res.string.section_profile)) },
-                    navigationIcon = {
-                        TextButton(onClick = onBack, modifier = Modifier.testTag(PROFILE_BACK_TAG)) {
-                            Text(text = stringResource(Res.string.cta_close))
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    val profile = (uiState.phase as? ProfilePhase.Content)?.profile
+    val listState = rememberLazyListState()
+    // The name is in the list's first item, so it is out of view exactly when that item is.
+    val nameInBar by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    val body: @Composable (Modifier) -> Unit = { bodyModifier ->
+        when (val phase = uiState.phase) {
+            // A loading / not-found / error profile has no tabs: the lists load only once the profile itself has
+            // loaded (mobile-profile-post-tabs).
+            ProfilePhase.Loading -> Box(bodyModifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            ProfilePhase.NotFound ->
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.profile_not_found),
+                    testTag = PROFILE_NOT_FOUND_TAG,
+                    modifier = bodyModifier,
+                    icon = Res.drawable.ic_nav_profile,
+                )
+            ProfilePhase.Error -> ListErrorState(viewModel::retry, PROFILE_ERROR_TAG, bodyModifier)
+            is ProfilePhase.Content ->
+                ProfileLoaded(
+                    profile = phase.profile,
+                    listState = listState,
+                    actions = {
+                        if (phase.profile.isSelf) {
+                            SelfProfileActions(onEditProfile, onSettings.takeIf { onBack == null })
+                        } else {
+                            OtherProfileActions(uiState, viewModel::onToggleFollow, onSendMessage)
                         }
                     },
+                    onOpenFollowList = onOpenFollowList,
+                    settledFollowedByViewer = viewModel.settledFollowedByViewer,
+                    resumeEpoch = viewModel.resumeEpoch,
+                    onRefreshProfile = viewModel::refresh,
+                    callbacks = postsCallbacks,
+                    modifier = bodyModifier,
                 )
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { padding ->
-            ProfileBody(
-                uiState = uiState,
-                settledFollowedByViewer = viewModel.settledFollowedByViewer,
-                resumeEpoch = viewModel.resumeEpoch,
-                onRefreshProfile = viewModel::refresh,
-                onToggleFollow = viewModel::onToggleFollow,
-                onSendMessage = onSendMessage,
-                onBlockConfirmed = viewModel::onBlockConfirmed,
-                onReportSubmitted = viewModel::onReportSubmitted,
-                onRetry = viewModel::retry,
-                onOpenFollowList = onOpenFollowList,
-                onEditProfile = onEditProfile,
-                posts = postsCallbacks,
-                modifier = Modifier.fillMaxSize().padding(padding),
-            )
-        }
-    } else {
-        // Self section: inset-free body under the shell's Scaffold, which already applies + consumes the
-        // window insets (mobile-design-system single-Scaffold contract) — so NO own Scaffold/TopAppBar
-        // and NO statusBarsPadding here (that would double-pad below the status bar). The section's chrome
-        // is an in-body header row (the NotificationsScreen idiom): the "Profil" title + the settings gear
-        // (mockup frame 3; #288). The body fills the remaining height (weight) so its inner scroll works.
-        Column(modifier = modifier.fillMaxSize()) {
-            SelfProfileHeader(onSettings = onSettings)
-            ProfileBody(
-                uiState = uiState,
-                settledFollowedByViewer = viewModel.settledFollowedByViewer,
-                resumeEpoch = viewModel.resumeEpoch,
-                onRefreshProfile = viewModel::refresh,
-                onToggleFollow = viewModel::onToggleFollow,
-                onSendMessage = onSendMessage,
-                onBlockConfirmed = viewModel::onBlockConfirmed,
-                onReportSubmitted = viewModel::onReportSubmitted,
-                onRetry = viewModel::retry,
-                onOpenFollowList = onOpenFollowList,
-                onEditProfile = onEditProfile,
-                posts = postsCallbacks,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
         }
     }
-}
 
-/**
- * The self-profile section's in-body header (mockup frame 3 "Profil — profil sendiri"): the section title
- * + a trailing settings gear. The self section declares NO own `Scaffold`/`TopAppBar` (the shell owns the
- * single Scaffold — mobile-design-system § single Scaffold), so this is a plain header `Row`, mirroring
- * `NotificationsScreen`'s in-body header. The gear is the Settings surface's only entry point (#288):
- * tapping it invokes [onSettings], which `AppShellScreen` wires to a `SettingsRoute` push.
- */
-@Composable
-private fun SelfProfileHeader(onSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(Res.string.section_profile),
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onSettings, modifier = Modifier.testTag(PROFILE_SETTINGS_TAG)) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_action_settings),
-                contentDescription = stringResource(Res.string.profile_settings_action),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileBody(
-    uiState: ProfileUiState,
-    settledFollowedByViewer: StateFlow<Boolean?>,
-    resumeEpoch: StateFlow<Int>,
-    onRefreshProfile: () -> Unit,
-    onToggleFollow: () -> Unit,
-    onSendMessage: (() -> Unit)?,
-    onBlockConfirmed: () -> Unit,
-    onReportSubmitted: (ReportReasonCategory, String?) -> Unit,
-    onRetry: () -> Unit,
-    onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit,
-    onEditProfile: () -> Unit,
-    posts: ProfilePostsCallbacks,
-    modifier: Modifier = Modifier,
-) {
-    when (val phase = uiState.phase) {
-        // A loading / not-found / error profile renders the shipped centered phase with no tabs: the lists load
-        // only once the profile itself has loaded (mobile-profile-post-tabs).
-        ProfilePhase.Loading -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        ProfilePhase.NotFound ->
-            ListCenteredMessageState(stringResource(Res.string.profile_not_found), PROFILE_NOT_FOUND_TAG, modifier)
-        ProfilePhase.Error -> ListErrorState(onRetry, PROFILE_ERROR_TAG, modifier)
-        is ProfilePhase.Content ->
-            ProfileLoaded(
-                profile = phase.profile,
-                header = { headerModifier, onBlock, onReport ->
-                    ProfileHeader(
-                        profile = phase.profile,
-                        followedByViewer = uiState.followedByViewer,
-                        isFollowInFlight = uiState.isFollowInFlight,
-                        onToggleFollow = onToggleFollow,
-                        isOpeningChat = uiState.isOpeningChat,
-                        onSendMessage = onSendMessage,
-                        onBlock = onBlock,
-                        onReport = onReport,
-                        onOpenFollowList = onOpenFollowList,
-                        onEditProfile = onEditProfile,
-                        modifier = headerModifier,
-                    )
-                },
-                settledFollowedByViewer = settledFollowedByViewer,
-                resumeEpoch = resumeEpoch,
-                onRefreshProfile = onRefreshProfile,
-                onBlockConfirmed = onBlockConfirmed,
-                onReportSubmitted = onReportSubmitted,
-                callbacks = posts,
+    when {
+        onBack != null ->
+            Scaffold(
                 modifier = modifier,
-            )
+                topBar = {
+                    NearYouTopBar(
+                        navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(PROFILE_BACK_TAG)) },
+                        actions = {
+                            if (profile != null && !profile.isSelf) {
+                                ProfileActionsMenu(
+                                    username = profile.username,
+                                    onBlock = { showBlockDialog = true },
+                                    onReport = { showReportDialog = true },
+                                )
+                            }
+                        },
+                    ) {
+                        if (profile != null && nameInBar) TopBarTitle(profile.displayName)
+                    }
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+            ) { padding ->
+                Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    body(Modifier.fillMaxSize())
+                    if (nameInBar) BarLine()
+                }
+            }
+        // The own section is inset-free under the shell's Scaffold (mobile-design-system single-Scaffold contract).
+        profile == null ->
+            Column(modifier = modifier.fillMaxSize()) {
+                NearYouTopBar(actions = { SettingsButton(onSettings) }) {}
+                body(Modifier.fillMaxWidth().weight(1f))
+            }
+        else ->
+            Box(modifier = modifier.fillMaxSize()) {
+                body(Modifier.fillMaxSize())
+                // Over the list: a bar that took space would move the list under the finger when it appears.
+                AnimatedVisibility(visible = nameInBar, enter = fadeIn(), exit = fadeOut()) {
+                    Column {
+                        NearYouTopBar(actions = { SettingsButton(onSettings) }) { TopBarTitle(profile.displayName) }
+                        BarLine()
+                    }
+                }
+            }
     }
+
+    if (profile != null && showBlockDialog) {
+        BlockConfirmDialog(
+            username = profile.username,
+            onConfirm = {
+                showBlockDialog = false
+                viewModel.onBlockConfirmed()
+            },
+            onDismiss = { showBlockDialog = false },
+            testTag = PROFILE_BLOCK_DIALOG_TAG,
+        )
+    }
+    if (showReportDialog) {
+        ReportDialog(
+            title = Res.string.profile_report_reason_title,
+            testTag = PROFILE_REPORT_DIALOG_TAG,
+            onSubmit = { reason, note ->
+                showReportDialog = false
+                viewModel.onReportSubmitted(reason, note)
+            },
+            onDismiss = { showReportDialog = false },
+        )
+    }
+}
+
+/** The line under a bar that has posts behind it. */
+@Composable
+private fun BarLine() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
 }
 
 internal fun ProfileMessage.resource(): StringResource =
