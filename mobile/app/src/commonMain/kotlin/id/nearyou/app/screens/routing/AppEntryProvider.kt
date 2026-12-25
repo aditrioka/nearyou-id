@@ -395,21 +395,20 @@ fun appEntryProvider(
             )
         }
         entry<NewMessageRoute> {
-            // "Pesan baru" overlays the shell's Pesan section. A pick pops it THEN pushes the thread, so back from the
+            // "Pesan baru" overlays the shell's Pesan section. A pick puts the thread in its place, so back from the
             // thread returns to the list (the share picker's idiom below). Both act only while this entry is on top: a
             // pick answered after a back (the VM outlives the pop during the exit transition) must not pop the shell.
             NewMessageScreen(
                 onBack = { backStack.close(NewMessageRoute) },
                 onOpenThread = { target ->
-                    if (backStack.close(NewMessageRoute)) {
-                        backStack.add(
+                    if (backStack.lastOrNull() == NewMessageRoute) {
+                        backStack[backStack.lastIndex] =
                             ChatThreadRoute(
                                 conversationId = target.conversationId,
                                 partnerUsername = target.partnerUsername,
                                 partnerDisplayName = target.partnerDisplayName,
                                 partnerIsPremium = target.partnerIsPremium,
-                            ),
-                        )
+                            )
                     }
                 },
             )
@@ -446,15 +445,16 @@ fun appEntryProvider(
         }
         entry<ConversationPickerRoute> { route ->
             // The share-to-chat picker overlays the post-detail it was opened from (appended ATOP it).
-            // On a successful share it pops itself THEN pushes the thread (so back from the thread
+            // On a successful share the thread takes its place (so back from the thread
             // returns to post-detail, not the picker); back from the picker pops to post-detail. Guarded on this
             // entry still being on top, like "Pesan baru" above.
             ConversationPickerScreen(
                 postId = route.postId,
                 onBack = { backStack.close(route) },
                 onSelectConversation = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
-                    if (backStack.close(route)) {
-                        backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
+                    if (backStack.lastOrNull() == route) {
+                        backStack[backStack.lastIndex] =
+                            ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium)
                     }
                 },
                 // cap-upsell-parity: a share is a chat send — the same 50/day cap dialog → CHAT_CAP.

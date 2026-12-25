@@ -25,13 +25,10 @@ fun NavBackStack<NavKey>.popUnlessLast() {
 
 /**
  * Closes the page [route], and only while it is on top. Its buttons stay pressable while it animates away, and a save
- * can finish after it closed: neither may pop the page below, or the last entry, which closes the app. False when
- * nothing closed.
+ * can finish after it closed: neither may pop the page below, or the last entry, which closes the app.
  */
-fun NavBackStack<NavKey>.close(route: NavKey): Boolean {
-    if (size < 2 || last() != route) return false
-    removeAt(lastIndex)
-    return true
+fun NavBackStack<NavKey>.close(route: NavKey) {
+    if (size > 1 && last() == route) removeAt(lastIndex)
 }
 
 /**
