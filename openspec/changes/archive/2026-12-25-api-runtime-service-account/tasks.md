@@ -16,8 +16,8 @@
 
 ## 4. Rollout (operator approval for each step; docs/07 has the commands)
 
-- [ ] 4.1 `grant`, before any deploy of this change.
-- [ ] 4.2 Branch deploy, then the staging checks.
+- [x] 4.1 `grant`, before any deploy of this change (2026-12-25).
+- [x] 4.2 Branch deploy, then the staging checks (2026-12-25: revision `00578-z9h` runs as `nearyou-api-staging`; health, `/admin/`, logs, Remote Config and one push pass).
 - [ ] 4.3 Archive, then merge; the `main` deploy runs as the new account.
 - [ ] 4.4 `revoke-compute`.
 - [ ] 4.5 Remove `serviceAccountTokenCreator` from the Firebase account; push and Remote Config still work.
