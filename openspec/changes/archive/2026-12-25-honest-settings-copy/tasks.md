@@ -15,7 +15,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 4. Gates and verification
 
-- [ ] 4.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` and the mobile unit test variants.
-- [ ] 4.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 4.3 Android emulator, before and after: the four texts, at 100% and at 200% text size for the two dialogs; the tap on "Kelola langganan" leaves the app with the right address.
-- [ ] 4.4 Review; `openspec validate --strict`; archive with the TBD-Purpose grep empty and the Purposes of `mobile-settings` and `account-data-export` updated.
+- [x] 4.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` and the mobile unit test variants.
+- [x] 4.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 4.3 Android emulator, before and after: the four texts, at 100% and at 200% text size for the two dialogs; the tap on "Kelola langganan" leaves the app with the right address.
+- [x] 4.4 Review; `openspec validate --strict`; archive with the TBD-Purpose grep empty and the Purposes of `mobile-settings` and `account-data-export` updated.
