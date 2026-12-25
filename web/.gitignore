@@ -1,0 +1,4 @@
+# Nilai isian (nama, alamat, email) tidak masuk ke repo publik ini.
+isian.json
+dist/
+.wrangler/
