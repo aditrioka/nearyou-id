@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -52,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.config.PRIVACY_POLICY_URL
+import id.nearyou.app.config.TERMS_URL
 import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseController
@@ -64,12 +67,15 @@ import id.nearyou.app.ui.components.ListScrollableState
 import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.ScrollWithFooter
+import id.nearyou.app.ui.components.openOrIgnore
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_activate_premium
 import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_continue
 import id.nearyou.resources.generated.resources.ic_premium_star
 import id.nearyou.resources.generated.resources.ic_workspace_premium
+import id.nearyou.resources.generated.resources.legal_privacy_policy
+import id.nearyou.resources.generated.resources.legal_terms
 import id.nearyou.resources.generated.resources.paywall_benefit_hide_distance
 import id.nearyou.resources.generated.resources.paywall_benefit_no_ads
 import id.nearyou.resources.generated.resources.paywall_benefit_radius
@@ -248,6 +254,7 @@ private fun PaywallContent(
         if (!content.purchasePending) {
             RestoreButton(content = content, onRestore = onRestore, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
+        LegalLinks(modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -260,12 +267,33 @@ private fun RestoreButton(
     TextButton(
         onClick = onRestore,
         enabled = !content.busy,
-        modifier = modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 48.dp).testTag(PAYWALL_RESTORE_TAG),
+        modifier = modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp).testTag(PAYWALL_RESTORE_TAG),
     ) {
         if (content.restoreInProgress) {
             CircularProgressIndicator(modifier = Modifier.size(22.dp))
         } else {
             Text(text = stringResource(Res.string.paywall_restore), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** The terms and the privacy policy: Apple asks for both in an app that sells subscriptions. */
+@Composable
+private fun LegalLinks(modifier: Modifier = Modifier) {
+    val uriHandler = LocalUriHandler.current
+    FlowRow(
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        listOf(Res.string.legal_terms to TERMS_URL, Res.string.legal_privacy_policy to PRIVACY_POLICY_URL).forEach { (name, url) ->
+            TextButton(onClick = { uriHandler.openOrIgnore(url) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(
+                    text = stringResource(name),
+                    style = MaterialTheme.typography.rowSmall,
+                    textDecoration = TextDecoration.Underline,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

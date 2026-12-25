@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,6 +22,12 @@ import androidx.compose.ui.unit.dp
  * actions never sit under it at scroll end (2026-06-10 audit, 06 low).
  */
 internal val FEED_BOTTOM_CLEARANCE = 88.dp
+
+/**
+ * The place of a feed. On a tablet the posts ([showsPosts], also the grey ones while loading) run on behind the system
+ * navigation area; a message with its buttons stays above it. On a phone the bottom bar has taken that area.
+ */
+internal fun Modifier.feedArea(showsPosts: Boolean): Modifier = if (showsPosts) fillMaxSize() else fillMaxSize().navigationBarsPadding()
 
 /**
  * The ONE shared timeline **feed list** (`ui/components/`, audit 05-#11) — collapses the verbatim-twin

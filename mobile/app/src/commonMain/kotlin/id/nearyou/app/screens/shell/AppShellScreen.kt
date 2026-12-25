@@ -3,11 +3,15 @@ package id.nearyou.app.screens.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -77,6 +82,7 @@ import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.TopBarLogo
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.components.hidesDownwards
 import id.nearyou.app.ui.components.hidesUpwards
 import id.nearyou.app.ui.components.rememberHidingBars
@@ -125,7 +131,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * This shell `Scaffold` is the **single inset-owning `Scaffold`** for the authenticated surface
  * (mobile-design-system § "The app shell owns a single Scaffold and window insets" / design D1): the
  * Android entry calls `enableEdgeToEdge()`, the shell `Scaffold` resolves the system-bar insets ONCE
- * (its default `contentWindowInsets` + the bottom bar), and the body applies
+ * ([shellWindowInsets] + the bottom bar), and the body applies
  * `Modifier.consumeWindowInsets(innerPadding)` so the section/feed/timeline composables below — which
  * declare NO `Scaffold` of their own — do not re-apply the inset (the fix for the nested-Scaffold status-bar gap).
  * The logo bar, the feed tabs and the bottom bar hide while a feed is scrolled down ([HidingBars]); opening another
@@ -267,10 +273,12 @@ fun AppShellScreen(
                 )
             }
         },
+        contentWindowInsets = shellWindowInsets,
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
-        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).sidewaysSwipeIsNoTap()) {
+        val body = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).sidewaysSwipeIsNoTap()
+        Box(modifier = if (selectedSection == Section.Home) body else body.navigationBarsPadding()) {
             CompositionLocalProvider(LocalOpenSectionTaps provides shell.openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {
@@ -368,6 +376,13 @@ const val SHELL_NAV_PROFILE_TAG: String = "shellNavProfile"
 
 /** Test tag on the Home top bar (signed-in shell and guest home). */
 const val SHELL_TOP_APP_BAR_TAG: String = "shellTopAppBar"
+
+/**
+ * The insets of the shell's and the guest home's `Scaffold`, without the bottom one: the bottom bar covers that area
+ * itself, and on a tablet, which has no bottom bar, the posts of a feed run on behind it ([feedArea]).
+ */
+internal val shellWindowInsets: WindowInsets
+    @Composable get() = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
 
 /**
  * The logo bar of Beranda and of the guest home. It hides with [bars]; the status bar area above it stays, so no post is

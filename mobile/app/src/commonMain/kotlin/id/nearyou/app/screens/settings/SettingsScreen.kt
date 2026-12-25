@@ -47,6 +47,7 @@ import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.localDateLabel
+import id.nearyou.app.ui.components.openOrIgnore
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.blocked_users_title
 import id.nearyou.resources.generated.resources.consent_title
@@ -222,13 +223,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    val openUri: (String) -> Unit = {
-        try {
-            uriHandler.openUri(it)
-        } catch (_: IllegalArgumentException) {
-            // Android: no app can open the address (no browser). The tap then does nothing.
-        }
-    }
+    val openUri: (String) -> Unit = uriHandler::openOrIgnore
     val storeName = stringResource(if (devicePlatform == "ios") Res.string.store_name_ios else Res.string.store_name_android)
     val comingSoonText = stringResource(Res.string.settings_coming_soon)
     // #517: after a confirmed purchase a Free read is the server tier lagging the webhook — the toggles'
