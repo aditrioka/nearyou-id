@@ -863,67 +863,63 @@ class ChatMessageNotificationTest : StringSpec({
     }
 
     // -----------------------------------------------------------------------
-    // 4.14 — preview frozen at emit (later content edit / redaction does not mutate).
+    // 4.14 — preview frozen at emit, except that a redacted message's text is not served.
     // -----------------------------------------------------------------------
-    "4.14 — preview frozen at emit (post-emit redaction does not mutate notification)" {
+    "4.14 — a content edit leaves the preview, a redaction makes the list return it as null" {
         val (sender, tok) = seedUser()
         val (recipient, recipientTok) = seedUser()
         val conv = createConv(sender, recipient)
-        // Post-V16: chat_messages.redacted_by is a validated FK to admin_users(id),
-        // so we need a real admin row to satisfy the FK when simulating redaction below.
+        // chat_messages.redacted_by is a validated FK to admin_users(id).
         val redactionAdminId = UUID.randomUUID()
-        try {
-            val recorder = RecordingNotificationEmitter(delegate = realDbEmitter)
-            withChat(emitter = recorder) { _, _ ->
-                postSend(tok, conv, content = "halo Alice").status shouldBe HttpStatusCode.Created
+
+        fun exec(
+            sql: String,
+            vararg args: Any,
+        ) = dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                args.forEachIndexed { i, arg -> ps.setObject(i + 1, arg) }
+                ps.executeUpdate()
             }
-            // Simulate redaction: set `redacted_at` + `redacted_by` (the V15 CHECK
-            // requires both be set together) and mutate `content` to a different value
-            // to demonstrate frozen-at-emit (the notification's preview must NOT track
-            // the new content). The first V15 CHECK forbids fully clearing content
-            // unless an embedded field is set; replacing it with a different non-null
-            // string is the strictest variant of "the source content changed".
-            val mid = recorder.invocations.single().targetId
-            dataSource.connection.use { conn ->
-                conn.prepareStatement(
-                    """
-                    INSERT INTO admin_users (id, email, display_name, password_hash, role)
-                    VALUES (?, ?, 'Test Admin', 'argon2id-placeholder-not-verified', 'moderator')
-                    """.trimIndent(),
-                ).use { ps ->
-                    ps.setObject(1, redactionAdminId)
-                    ps.setString(2, "admin-redaction-$redactionAdminId@test.local")
-                    ps.executeUpdate()
-                }
-                conn.prepareStatement(
-                    "UPDATE chat_messages SET redacted_at = NOW(), redacted_by = ?, content = ? WHERE id = ?",
-                ).use { ps ->
-                    ps.setObject(1, redactionAdminId)
-                    ps.setString(2, "REDACTED-DIFFERENT-CONTENT")
-                    ps.setObject(3, mid)
-                    ps.executeUpdate()
-                }
-            }
-            // Re-fetch via the route — preview is unchanged.
-            withChat(emitter = recorder) { _, _ ->
+        }
+
+        // Newest first.
+        suspend fun listedBodyData(): List<JsonObject> {
+            lateinit var bodyData: List<JsonObject>
+            withChat(emitter = realDbEmitter) { _, _ ->
                 val resp =
                     createClient { install(ClientCN) { json() } }
                         .get("/api/v1/notifications") { bearerAuth(recipientTok) }
                 val items = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["items"]!!.jsonArray
-                items.size shouldBe 1
-                items[0].jsonObject["body_data"]!!.jsonObject["preview"]!!.jsonPrimitive.content shouldBe "halo Alice"
+                bodyData = items.map { it.jsonObject["body_data"]!!.jsonObject }
             }
+            return bodyData
+        }
+        try {
+            val recorder = RecordingNotificationEmitter(delegate = realDbEmitter)
+            withChat(emitter = recorder) { _, _ ->
+                postSend(tok, conv, content = "halo Alice").status shouldBe HttpStatusCode.Created
+                postSend(tok, conv, content = "halo lagi").status shouldBe HttpStatusCode.Created
+            }
+            val emitted = recorder.invocations.first()
+            val mid = emitted.targetId!!
+            exec("UPDATE chat_messages SET content = 'DIFFERENT-CONTENT' WHERE id = ?", mid)
+            val before = listedBodyData()
+            before.map { it["preview"] } shouldBe listOf(JsonPrimitive("halo lagi"), JsonPrimitive("halo Alice"))
+
+            exec(
+                "INSERT INTO admin_users (id, email, display_name, password_hash, role) " +
+                    "VALUES (?, ?, 'Test Admin', 'argon2id-placeholder-not-verified', 'moderator')",
+                redactionAdminId,
+                "admin-redaction-$redactionAdminId@test.local",
+            )
+            exec("UPDATE chat_messages SET redacted_at = NOW(), redacted_by = ? WHERE id = ?", redactionAdminId, mid)
+            // Same row and same keys; only the text is gone. The other message keeps its preview, the stored row its text.
+            listedBodyData() shouldBe listOf(before[0], JsonObject(before[1] + ("preview" to JsonNull)))
+            readNotificationBodyData(emitted.returnedId!!)!!["preview"] shouldBe JsonPrimitive("halo Alice")
         } finally {
             cleanup(sender, recipient)
-            // Clean up the throwaway admin row used to satisfy the redacted_by FK.
-            // chat_messages was already deleted by cleanup() above, so the FK has no
-            // dependent rows; admin DELETE is unconditional.
-            dataSource.connection.use { conn ->
-                conn.prepareStatement("DELETE FROM admin_users WHERE id = ?").use { ps ->
-                    ps.setObject(1, redactionAdminId)
-                    ps.executeUpdate()
-                }
-            }
+            // cleanup() deleted the message, so the redacted_by FK has no dependent rows left.
+            exec("DELETE FROM admin_users WHERE id = ?", redactionAdminId)
         }
     }
 
