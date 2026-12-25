@@ -29,11 +29,11 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 ## 5. Gates
 
 - [ ] 5.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
-- [ ] 5.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 5.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
 
 ## 6. Verification (after PRs #759, #761 and #762 are on `main`)
 
-- [ ] 6.1 Android tablet emulator on a local backend with made-up users, before and after, lying and upright, light and dark, text at 100% and 200%: every page of the app, the loading, empty and failed states, the keyboard in the composer, a reply and a conversation, rotation.
-- [ ] 6.2 The phone layout on the emulator is unchanged.
-- [ ] 6.3 iPhone simulator: every screen of the redesign once.
-- [ ] 6.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
+- [x] 6.1 Android tablet emulator on a local backend with made-up users, before and after, lying and upright, light and dark, text at 100% and 200%: every page of the app, the loading, empty and failed states, the keyboard in the composer, a reply and a conversation, rotation.
+- [x] 6.2 The phone layout on the emulator is unchanged.
+- [x] 6.3 iPhone simulator: every screen of the redesign once.
+- [x] 6.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.

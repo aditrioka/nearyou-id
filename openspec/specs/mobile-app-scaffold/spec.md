@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the cross-cutting structure of the `:mobile:app` Compose Multiplatform application: a single shared `App()` composable in commonMain, a Material 3 theming root that follows the system dark-mode preference, a typed navigation host (Navigation 3) with a placeholder start destination (`HomeScreen`), a Koin DI initializer that is idempotent across Android Activity recreations + iOS Swift `iOSApp.init()` re-entries, and the iOS two-layer bridge (Swift `iOSApp` → `ContentView` → Kotlin `MainViewController()` → KMP `App()`). The capability's negative requirement explicitly forbids the scaffold from introducing networking, authentication, FCM token registration, hardcoded API base URLs, ad-hoc HTTP usage, backend or infra module dependencies, or any feature behavior — those concerns ship in subsequent mobile changes per [`openspec/project.md`](../../project.md) § Mobile + Admin Scaffolding Priority (Mobile #2 / #2.5 Resources scaffolding — Moko initially via [PR #116](https://github.com/aditrioka/nearyou-id/pull/116), swapped to Compose Multiplatform Resources via [PR #119](https://github.com/aditrioka/nearyou-id/pull/119); #3 Google Sign-In, #4 age gate, #5 first product screen, and beyond).
+Defines the cross-cutting structure of the `:mobile:app` Compose Multiplatform application: a single shared `App()` composable in commonMain, a Material 3 theming root that follows the system dark-mode preference, a typed navigation host (Navigation 3) with a placeholder start destination (`HomeScreen`), one 600 dp column for every page in a tablet window, a Koin DI initializer that is idempotent across Android Activity recreations + iOS Swift `iOSApp.init()` re-entries, and the iOS two-layer bridge (Swift `iOSApp` → `ContentView` → Kotlin `MainViewController()` → KMP `App()`). The capability's negative requirement explicitly forbids the scaffold from introducing networking, authentication, FCM token registration, hardcoded API base URLs, ad-hoc HTTP usage, backend or infra module dependencies, or any feature behavior — those concerns ship in subsequent mobile changes per [`openspec/project.md`](../../project.md) § Mobile + Admin Scaffolding Priority (Mobile #2 / #2.5 Resources scaffolding — Moko initially via [PR #116](https://github.com/aditrioka/nearyou-id/pull/116), swapped to Compose Multiplatform Resources via [PR #119](https://github.com/aditrioka/nearyou-id/pull/119); #3 Google Sign-In, #4 age gate, #5 first product screen, and beyond).
 
 See [`docs/04-Architecture.md`](../../../docs/04-Architecture.md) § Mobile Status for the current shipped scaffold shape and [`docs/03-UX-Design.md`](../../../docs/03-UX-Design.md) for the user-facing flows that subsequent mobile changes will implement on this foundation.
 ## Requirements
@@ -194,7 +194,7 @@ The `NavDisplay` SHALL include, in its `entryDecorators` (in this order), `remem
 
 #### Scenario: NavDisplay wires both entry decorators
 
-- **WHEN** inspecting the `NavDisplay` declaration in `mobile/app/src/commonMain/kotlin/id/nearyou/app/App.kt`
+- **WHEN** inspecting the `NavDisplay` declaration in `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/AppNavHost.kt`, which `App()` calls
 - **THEN** its `entryDecorators` list includes `rememberSaveableStateHolderNavEntryDecorator()` AND `rememberViewModelStoreNavEntryDecorator()`
 
 #### Scenario: The per-entry ViewModel-store artifact is declared
@@ -211,6 +211,8 @@ The `NavDisplay` SHALL include, in its `entryDecorators` (in this order), `remem
 - **Predictive back**: the same movement as Close, driven by the finger; a cancelled gesture puts the screen back.
 - **The whole stack changes** (`replaceAll`: sign-in, sign-out, an expired session): a fade of 200 ms, because this is no step to the side.
 
+In a tablet window (§ "A tablet window shows pages in one column") a page SHALL NOT slide: a pushed page fades in over the old one in 200 ms, a popped page fades out in 200 ms, and predictive back drives that fade. The side bar and the page below SHALL stay in place.
+
 Where the system asks for less motion (Android "Remove animations", iOS "Reduce Motion"), the change SHALL be immediate. The transitions SHALL be defined once, in `screens/routing`, and no entry SHALL bring its own.
 
 #### Scenario: Push and pop take their written time
@@ -222,4 +224,51 @@ Where the system asks for less motion (Android "Remove animations", iOS "Reduce 
 #### Scenario: A new root fades
 - **WHEN** the stack is replaced by another root
 - **THEN** the new screen is never drawn at a sideways offset AND after 200 ms only it is composed
+
+#### Scenario: A tablet fades
+- **GIVEN** a tablet window
+- **WHEN** a page is pushed and popped again
+- **THEN** neither page is ever drawn at a sideways offset AND each change is done after 200 ms
+
+### Requirement: A tablet window shows pages in one column
+
+A window SHALL count as a **tablet window** when its width and its height are both at least 600 dp. The app SHALL decide this from the size of its own window, in one place, and SHALL follow a change of that size (rotation, split screen, a resized window) without losing the open page or its state.
+
+In a tablet window every page SHALL stand in a column of at most 600 dp in the middle of the space beside the side bar (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet"), or in the middle of the window where there is no side bar. The pages of a signed-in user and of the guest home SHALL have a 1 dp line on both sides of the column, from below the status bar to the bottom edge. The space beside the column SHALL have the surface color. A bottom sheet SHALL be as wide as the column and in line with it. A page SHALL NOT need code of its own for this. Pesan with two columns (`mobile-chat`) is the only page that uses the whole width.
+
+In any other window, a phone in landscape included, pages SHALL use the full width as before.
+
+#### Scenario: A page stands in the middle of a tablet
+
+- **GIVEN** a signed-in user in a window of 1280 x 800 dp
+- **WHEN** Beranda is shown, and then a post is opened
+- **THEN** both pages are 600 dp wide and start at 380 dp: 80 dp of side bar, then the middle of the remaining 1200 dp
+
+#### Scenario: An upright tablet uses the same column
+
+- **GIVEN** a window of 800 x 1280 dp
+- **THEN** Beranda is 600 dp wide and starts at 140 dp
+
+#### Scenario: A sheet stands in line with the page
+
+- **GIVEN** Beranda in a window of 1280 x 800 dp
+- **WHEN** the radius sheet is opened
+- **THEN** the sheet is 600 dp wide and starts at 380 dp, like the page
+
+#### Scenario: Pages without a session have the column too
+
+- **GIVEN** a window of 1280 x 800 dp and no session
+- **WHEN** the sign-in page is shown
+- **THEN** it is 600 dp wide, in the middle of the window, without lines and without a side bar
+
+#### Scenario: A phone keeps its layout
+
+- **GIVEN** a window of 411 x 914 dp, and one of 914 x 411 dp
+- **THEN** pages are as wide as the window AND no side bar is shown
+
+#### Scenario: A resized window keeps the page
+
+- **GIVEN** an open post with a typed reply in a tablet window
+- **WHEN** the window becomes 400 dp wide and then wide again
+- **THEN** the post is still open AND the typed reply is still there
 
