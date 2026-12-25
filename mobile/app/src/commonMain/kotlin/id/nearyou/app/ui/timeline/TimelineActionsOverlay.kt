@@ -1,10 +1,15 @@
 package id.nearyou.app.ui.timeline
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DeleteConfirmDialog
@@ -41,7 +46,8 @@ import org.jetbrains.compose.resources.stringResource
  * - ONE [NearYouSnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
  *   `stringResource`, cleared via its own shown-callback once shown — the post-detail snackbar
  *   pattern; a single host so the three actions never stack duplicate hosts in the feed Box). Hosts
- *   pass [modifier] to align the snackbar (bottom of the feed Box);
+ *   pass [modifier] to align the snackbar (bottom of the feed Box). Where a round button stands there, the snackbar
+ *   stands above it ([LocalFeedButtonSpace]);
  * - the card send action's results (`mobile-post-card-send-message`, params default inert): [chatMessage] into
  *   the same snackbar host, and the [openChat] navigation one-shot handed to [onOpenChat] then cleared via
  *   [onChatOpened] — one effect here instead of one per host.
@@ -133,8 +139,14 @@ fun TimelineActionsOverlay(
             onChatOpened()
         }
     }
-    NearYouSnackbarHost(hostState = snackbarHostState, modifier = modifier)
+    NearYouSnackbarHost(hostState = snackbarHostState, modifier = modifier.padding(bottom = LocalFeedButtonSpace.current))
 }
+
+/**
+ * How much of the feed's bottom end a round button takes, its margin included, above the system navigation area. The
+ * host that draws the button provides it, and the snackbar stands on top of it. 0 without a button.
+ */
+val LocalFeedButtonSpace: ProvidableCompositionLocal<Dp> = compositionLocalOf { 0.dp }
 
 /** Maps the one-shot [TimelineChatMessage] to the SAME copy the profile "Kirim pesan" action uses. */
 internal fun TimelineChatMessage.resource(): StringResource =
