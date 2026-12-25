@@ -48,7 +48,7 @@ import id.nearyou.resources.generated.resources.age_gate_dob_headline
 import id.nearyou.resources.generated.resources.age_gate_dob_type_cd
 import id.nearyou.resources.generated.resources.cta_cancel
 import id.nearyou.resources.generated.resources.cta_continue
-import id.nearyou.resources.generated.resources.ic_edit
+import id.nearyou.resources.generated.resources.ic_pencil
 import id.nearyou.resources.theme.rowMeta
 import id.nearyou.resources.theme.stateTitle
 import kotlinx.datetime.LocalDate
@@ -150,7 +150,7 @@ private fun DobYears(
                 },
             ) {
                 Icon(
-                    painter = painterResource(Res.drawable.ic_edit),
+                    painter = painterResource(Res.drawable.ic_pencil),
                     contentDescription = stringResource(Res.string.age_gate_dob_type_cd),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
