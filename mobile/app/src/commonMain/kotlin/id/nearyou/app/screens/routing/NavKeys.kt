@@ -139,6 +139,8 @@ data class PostDetailRoute(
     val focusReplyId: String? = null,
     // content-author-premium: the header badge until the freshness read answers; defaulted for old payloads.
     val authorIsPremium: Boolean = false,
+    // flat-post-screens: the opening card's like count, null when it does not know it; defaulted for old payloads.
+    val likeCount: Int? = null,
 ) : NavKey
 
 /**

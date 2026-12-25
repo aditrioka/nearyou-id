@@ -98,3 +98,20 @@ class InlineLikeController<P>(
         writePosts(posts.map { if (idOf(it) == postId) setLiked(it, liked) else it })
     }
 }
+
+/**
+ * This public like count after the like state went from [wasLiked] to [liked]. The same state twice changes nothing
+ * (the controller writes the wanted state at the tap and again on the answer), and not known (null) stays not known.
+ * It may go below zero: a shadow-banned reader's own like is not in the number. The action row hides that.
+ */
+internal fun Int?.afterLikeChange(
+    wasLiked: Boolean,
+    liked: Boolean,
+): Int? =
+    if (this == null || wasLiked == liked) {
+        this
+    } else if (liked) {
+        this + 1
+    } else {
+        this - 1
+    }

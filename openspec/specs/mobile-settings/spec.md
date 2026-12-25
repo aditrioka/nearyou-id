@@ -264,6 +264,8 @@ The Privasi > "Privasi & data" sub-screen `ConsentSettingsScreen` (file: `mobile
 
 The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is visible wherever the page is scrolled. While a save is in flight it SHALL be disabled and keep its text. The retryable error SHALL stand between the top bar and the scrolling content, SHALL be announced by a screen reader and SHALL go away while the next save is in flight, so that a second failure is announced too.
 
+After a successful save the screen SHALL show "Pilihan tersimpan" (`settings_consent_saved`, via `:shared:resources`) in a Material snackbar whose text is itself a polite live region, so TalkBack and VoiceOver announce it. It SHALL show it once per successful save: a second successful save SHALL show it again, also when the message of the first one is still visible, and neither a rotation nor a return to the page SHALL show it again. Starting a save SHALL take the message of the previous one away, so the confirmation and the retryable error never stand together. A save that is refused because the save of an earlier visit is still running was not sent, and SHALL show the retryable error. The consent page at sign-up is not part of this: it moves on after saving.
+
 #### Scenario: Consent submit issues the canonical PATCH with the toggle triple
 
 - **GIVEN** `ConsentSettingsScreen` rendered with Analytics ON, Crash OFF, Ads ON and a MockEngine recording requests
@@ -303,6 +305,36 @@ The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is vis
 
 - **WHEN** the user taps the label "Analitik penggunaan"
 - **THEN** the Analytics toggle changes AND the row is one screen-reader stop with its on/off state
+
+#### Scenario: A successful save is confirmed and announced
+
+- **GIVEN** `ConsentSettingsScreen` and a server answering `PATCH /api/v1/user/consent` with `200`
+- **WHEN** the user taps "Simpan"
+- **THEN** "Pilihan tersimpan" is visible AND its text is a polite live region AND no retryable error is shown
+
+#### Scenario: A second successful save is confirmed again
+
+- **GIVEN** "Pilihan tersimpan" is still visible after a successful save
+- **WHEN** the user taps "Simpan" again and that save succeeds too
+- **THEN** the message is not shown while the save is in flight AND it is shown again after it
+
+#### Scenario: The confirmation is not repeated by a rotation or a return to the page
+
+- **GIVEN** "Pilihan tersimpan" was shown after a successful save
+- **WHEN** the screen is composed anew with the same view model
+- **THEN** the message is not shown
+
+#### Scenario: A failed save shows no confirmation
+
+- **GIVEN** "Pilihan tersimpan" is still visible after a successful save
+- **WHEN** the user taps "Simpan" again and that save fails with `503`
+- **THEN** the retryable error is shown AND "Pilihan tersimpan" is not
+
+#### Scenario: A save refused because another one is running shows the error
+
+- **GIVEN** a save started on an earlier visit to the page is still in flight
+- **WHEN** the user opens the page again and taps "Simpan"
+- **THEN** no second `PATCH` is sent AND the retryable error is shown
 
 ### Requirement: Consent settings initialize from the last-submitted snapshot, falling back to the V2 safe defaults
 

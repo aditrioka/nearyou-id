@@ -66,7 +66,7 @@ isolation. Why + full design: [`PHASE-2-dev-test-login.md`](./PHASE-2-dev-test-l
 
 ## Selectors
 
-Flows currently use **text selectors** (e.g. `"Posting"`, `"Buat postingan"`) — update them when UI
+Flows currently use **text selectors** (e.g. `"Posting"`, `"Batal"`) — update them when UI
 copy changes. The app's Compose `testTag`s (`postContentField`, `nearbyTimelineList`, …) are NOT yet
 addressable by Maestro `id:` — testTags only surface to UiAutomator/Maestro when
 `testTagsAsResourceId = true` is enabled at the Android Compose root. Enabling it (debug-gated) is a

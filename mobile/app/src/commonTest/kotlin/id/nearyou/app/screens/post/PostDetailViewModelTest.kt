@@ -87,6 +87,7 @@ class PostDetailViewModelTest {
         replyCount: Int = 2,
         likedByViewer: Boolean = false,
         authorUsername: String = "raka.jkt",
+        likeCount: Int? = null,
     ) = PostDetailRoute(
         postId = "p1",
         content = "halo",
@@ -97,6 +98,7 @@ class PostDetailViewModelTest {
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = "Raka Pratama",
+        likeCount = likeCount,
     )
 
     /** Creates the VM and activates a background collector so the `WhileSubscribed` uiState shares. */
@@ -330,10 +332,40 @@ class PostDetailViewModelTest {
     fun likeCount_isReadOnce_andDegradesToNull() =
         runTest {
             val available = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42))
-            assertEquals(42L, vm(available).ui.likeCount)
+            assertEquals(42, vm(available).ui.likeCount)
             assertEquals(1, available.likeCountCount)
 
             assertNull(vm(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Unavailable)).ui.likeCount)
+        }
+
+    // mobile-post-detail § "Like toggle is optimistic and status-driven, with count and cap upsell".
+    @Test
+    fun likeCount_startsWithTheCardsNumber_andAFailedReadKeepsIt() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val fake = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42)).apply { likeCountGate = gate }
+            val viewModel = vm(fake, route = route(likeCount = 12))
+            assertEquals(12, viewModel.ui.likeCount, "the card's number before the read answers")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(42, viewModel.ui.likeCount, "the read corrects it")
+
+            assertEquals(12, vm(FakePostDetailFlow(), route = route(likeCount = 12)).ui.likeCount, "a failed read keeps it")
+        }
+
+    @Test
+    fun likeCount_aLateAnswerDoesNotUndoTheTap() =
+        runTest {
+            for ((known, shown) in listOf(12 to 13, null to 12)) {
+                val gate = CompletableDeferred<Unit>()
+                val fake = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(12)).apply { likeCountGate = gate }
+                val viewModel = vm(fake, route = route(likeCount = known))
+                viewModel.onToggleLike()
+                advanceUntilIdle()
+                gate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(shown, viewModel.ui.likeCount, "known before the tap: $known")
+            }
         }
 
     @Test
@@ -345,9 +377,12 @@ class PostDetailViewModelTest {
             viewModel.onToggleLike()
 
             assertTrue(viewModel.ui.liked)
-            assertEquals(6L, viewModel.ui.likeCount)
+            assertEquals(6, viewModel.ui.likeCount)
             assertEquals(false, fake.lastToggleCurrentlyLiked, "the toggle carries the pre-tap direction")
-            assertFalse(viewModel.ui.likeInFlight)
+
+            viewModel.onToggleLike()
+            assertFalse(viewModel.ui.liked, "the first tap is done, so a second one counts")
+            assertEquals(5, viewModel.ui.likeCount)
         }
 
     @Test
@@ -363,7 +398,7 @@ class PostDetailViewModelTest {
             viewModel.onToggleLike()
 
             assertFalse(viewModel.ui.liked, "the optimistic flip is reverted")
-            assertEquals(5L, viewModel.ui.likeCount, "the exact pre-tap count is restored")
+            assertEquals(5, viewModel.ui.likeCount, "the exact pre-tap count is restored")
             assertEquals(LikeOutcome.RateLimited(60), viewModel.ui.likeOutcome)
             viewModel.onLikeCapDismissed()
             assertNull(viewModel.ui.likeOutcome)

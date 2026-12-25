@@ -1,13 +1,18 @@
 package id.nearyou.app.screens.profileedit
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,8 +20,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -65,9 +74,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
@@ -140,8 +151,47 @@ class EditProfileScreenTest {
             onNodeWithText(PRIVACY_NOTE).assertExists()
             onNodeWithText("12/50").assertExists()
             onNodeWithText("12/160").assertExists()
-            onNodeWithText("Ceritakan dirimu singkat").assertExists()
+            onNodeWithText("Ceritakan dirimu singkat").assertDoesNotExist() // only while the bio is empty
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun theBioHint_showsOnlyWhileTheBioIsEmpty() {
+        installKoin(prefill = editProfileSelf(bio = null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_BIO_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Ceritakan dirimu singkat").assertExists()
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).performTextReplacement("Suka kopi")
+            onNodeWithText("Ceritakan dirimu singkat").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun at200Percent_theBarAndTheFieldsAreWhole_andTheEndCanBeReached() {
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = {}) } }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            for (text in listOf("Simpan", "Nama tampilan", "12/50", "Bio", "12/160")) {
+                val node = onNodeWithText(text, useUnmergedTree = true)
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val layout = layouts.single()
+                assertEquals(1, layout.lineCount, text)
+                assertFalse(layout.didOverflowHeight, text)
+                assertTrue(layout.size.width >= layout.multiParagraph.maxIntrinsicWidth, text)
+                val bounds = node.getUnclippedBoundsInRoot()
+                assertTrue(bounds.left >= 0.dp && bounds.right <= 320.dp, "$text $bounds")
+            }
+            onNodeWithText(PRIVACY_NOTE).performScrollTo().assertIsDisplayed()
         }
     }
 

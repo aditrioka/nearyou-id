@@ -4,7 +4,7 @@ import id.nearyou.app.data.consent.ConsentSnapshot
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * Test double for [ConsentFlow] — returns a fixed [outcome] and records each submit (count + the
+ * Test double for [ConsentFlow] — returns [outcome] and records each submit (count + the
  * last-submitted triple) so screen + ViewModel tests can drive a specific outcome and assert
  * (non-)invocation without a backend (mirrors `FakeAuthFlow`).
  *
@@ -16,7 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
  * pass [fetchGate] to make it suspend until completed, for late-read races. [fetchInvocationCount] counts reads.
  */
 class FakeConsentFlow(
-    private val outcome: ConsentOutcome = ConsentOutcome.Success,
+    var outcome: ConsentOutcome = ConsentOutcome.Success,
     var gate: CompletableDeferred<Unit>? = null,
     private val fetched: ConsentSnapshot? = null,
     private val fetchGate: CompletableDeferred<Unit>? = null,
