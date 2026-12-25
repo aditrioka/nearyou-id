@@ -457,7 +457,8 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
   - Clause "Fitur Premium dapat berubah atau ditambahkan seiring waktu"
   - Age restriction 18+
   - Content policy
-- [ ] Publish both on `nearyou.id` and link them from the Premium page (#769); Pengaturan already opens `https://nearyou.id/kebijakan-privasi`
+- [ ] Publish both on `nearyou.id` before the first release: the age gate asks new users to accept `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi`, and Pengaturan opens both. Then link them from the Premium page (#769)
+- [ ] Record every publication, the first one included, because sign-up stores no version (`06-Security-Privacy.md` § Consent Flow): an annotated tag on the published commit (`git tag -a halaman-<YYYY-MM-DD> -m "<what changed>"`, then push it), plus a private copy of the pages as published, with the operator's name, contacts and effective date filled in
 - [ ] Appoint self sebagai DPO (Data Protection Officer)
 - [ ] Draft RoPA (Record of Processing Activities)
 - [ ] Siapkan template breach notification untuk PDP Agency (window 3x24 jam)
@@ -488,7 +489,7 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
 | 4. Secrets | 42 | 28 started (7 `[x]`, 21 `[~]`) | `[~]` (wired, i.e. the 25 slots `deploy-staging.yml` binds to the service (`dev/scripts/provision-api-sa-staging.sh slots`) + `staging-db-{url,user,password}` on the migrate job: `staging-{main-app,admin-app}-db-connection-string`, `staging-admin-ip-allowlist`, `staging-cloudflare-origin-secret`, `staging-{supabase-url,supabase-jwt-secret,supabase-service-role-key,redis-url}`, `staging-{ktor-rsa-private-key,jitter-secret,invite-code-secret}`, `staging-firebase-admin-sa`, `staging-openai-api-key`, `staging-otel-grafana-otlp-{endpoint,token}`, `staging-admin-{totp-secret-aes-key,csrf-hmac-key}`, `staging-revenuecat-webhook-secret`, `staging-r2-{account-id,access-key-id,secret-access-key,bucket-name}`, `staging-resend-api-key`, `staging-sentry-backend-dsn`, `staging-revenuecat-secret-api-key`. Provisioned, not mapped: `staging-r2-endpoint-url` (unused, endpoint derived from the account ID), `staging-sentry-{android,ios}-dsn` + `staging-revenuecat-test-api-key` (mobile-side), `staging-csam-archive-aes-key` + `staging-amplitude-api-key` (added 2026-05-09, consumers not shipped)) |
 | 5. Decisions | 9 | 5 | `[~]` (IAP, BPS/OSM, CF Images URL, CSAM trigger — all resolved 2026-04-26; OTel vendor — resolved 2026-05-07 as Grafana Cloud Tempo via PR #66; 4 pricing/quota verifications still open) |
 | 6. Datasets | 4 work items | 1.5 | `[~]` (§6.3 polygons shipped via PR #31 — 552 OSM rows + maritime buffer + GIST index live in staging DB; §6.4 RC + fallback files scaffolded via PR #70 with placeholder sentinels; §6.1 word pairs + §6.2 reserved usernames still open) |
-| 7. Legal | 6 | 0 | `[ ]` |
+| 7. Legal | 8 | 0 | `[ ]` |
 | 8. Verification | 8 | 1 | `[~]` (Secret Manager → Cloud Run injection verified via 5+ successful staging deploys; remaining 7 items pending) |
 
 ---

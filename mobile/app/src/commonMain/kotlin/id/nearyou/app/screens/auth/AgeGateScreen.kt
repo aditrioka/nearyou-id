@@ -28,8 +28,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,6 +44,8 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.SignUpOutcome
+import id.nearyou.app.config.PRIVACY_POLICY_URL
+import id.nearyou.app.config.TERMS_URL
 import id.nearyou.app.screens.routing.PendingSignupIdentity
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.NearYouTopBar
@@ -48,12 +56,15 @@ import id.nearyou.resources.generated.resources.age_gate_dob_label
 import id.nearyou.resources.generated.resources.age_gate_dob_picker_cta
 import id.nearyou.resources.generated.resources.age_gate_explainer
 import id.nearyou.resources.generated.resources.age_gate_invite_code_label
+import id.nearyou.resources.generated.resources.age_gate_terms
 import id.nearyou.resources.generated.resources.age_gate_title
 import id.nearyou.resources.generated.resources.age_gate_under18_blocked
 import id.nearyou.resources.generated.resources.cta_create_account
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.date_day_month_year
 import id.nearyou.resources.generated.resources.ic_expand_more
+import id.nearyou.resources.generated.resources.legal_privacy_policy
+import id.nearyou.resources.generated.resources.legal_terms
 import id.nearyou.resources.generated.resources.month_names
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.generated.resources.signin_error_rate_limited
@@ -73,8 +84,8 @@ import org.koin.compose.koinInject
  * Mobile #4 signup-new-user surface ([AgeGateRoute][id.nearyou.app.screens.routing.AgeGateRoute]),
  * reached when sign-in reports no existing account (404 → `SignInScreen` sets [PendingSignupIdentity]
  * and appends `AgeGateRoute`). Below the bar with the back arrow and the logo: the age title, an explainer, the
- * date-of-birth row ([DobPickerDialog]) and the optional invite code; the outcome message and the "Buat akun" CTA stand
- * at the bottom (mockup frame 14).
+ * date-of-birth row ([DobPickerDialog]) and the optional invite code; the outcome message, the sentence that accepts
+ * the terms and the privacy policy, and the "Buat akun" CTA stand at the bottom (mockup frame 14).
  *
  * **Identity (design Decision 4):** the verified Google `id_token` is read from the in-memory
  * [PendingSignupIdentity] holder via a **non-clearing** [PendingSignupIdentity.peek] (so a network
@@ -179,6 +190,13 @@ fun AgeGateScreen(
                         modifier = Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
+                Text(
+                    text = termsText(),
+                    style = MaterialTheme.typography.rowSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
                 Button(
                     onClick = {
                         // Defense-in-depth: reject taps when the CTA is logically disabled (no
@@ -274,6 +292,23 @@ internal fun dobText(date: LocalDate): String =
         stringArrayResource(Res.array.month_names)[date.month.ordinal],
         date.year,
     )
+
+/** What pressing "Buat akun" agrees to, with the names of the two documents as links to their pages. */
+@Composable
+private fun termsText(): AnnotatedString {
+    val terms = stringResource(Res.string.legal_terms)
+    val privacyPolicy = stringResource(Res.string.legal_privacy_policy)
+    val sentence = stringResource(Res.string.age_gate_terms, terms, privacyPolicy)
+    val linkStyles =
+        TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+    return buildAnnotatedString {
+        append(sentence)
+        listOf(terms to TERMS_URL, privacyPolicy to PRIVACY_POLICY_URL).forEach { (name, url) ->
+            val start = sentence.indexOf(name)
+            addLink(LinkAnnotation.Url(url, linkStyles), start, start + name.length)
+        }
+    }
+}
 
 @Composable
 private fun DobRow(

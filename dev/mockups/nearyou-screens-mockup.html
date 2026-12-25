@@ -1905,6 +1905,7 @@
         <div style="display:flex; align-items:center; min-height:60px; padding:8px 16px; border-bottom:1px solid var(--sc-highest); font-size:16px; line-height:24px; color:var(--on-surface-variant);">Kode undangan (opsional)</div>
         <div style="flex:1;"></div>
         <div style="padding:16px 16px 40px;">
+          <div style="margin-bottom:12px; font-size:13px; line-height:18px; text-align:center; color:var(--on-surface-variant);">Dengan membuat akun, kamu menyetujui <u style="color:var(--primary);">Ketentuan Layanan</u> dan <u style="color:var(--primary);">Kebijakan Privasi</u>.</div>
           <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Buat akun</span>
         </div>
       </div>
@@ -1917,10 +1918,11 @@
         panah kembali = tombol kembali sistem: ke Masuk, dan sesi Google yang belum jadi akun dibuang; keduanya
         menunggu selama akun sedang dibuat · baris tanggal membuka dialog yang mulai dari <b>daftar tahun</b>
         (tanpa tahun terpilih, di bawah 18 ikut terlihat), lalu kalender M3; pensil = ketik tanggal · tanggal
-        ditulis lengkap, ke server tetap <i>YYYY-MM-DD</i> · pesan hasil tepat di atas tombol, isian tidak bergeser;
+        ditulis lengkap, ke server tetap <i>YYYY-MM-DD</i> · kalimat persetujuan selalu tepat di atas tombol, kedua
+        namanya membuka halaman di nearyou.id · pesan hasil di atas kalimat itu, isian tidak bergeser;
         di bawah 18 tahun → <i>age_gate_under18_blocked</i> ("Platform ini hanya tersedia untuk pengguna usia 18
         tahun ke atas.") · isinya bisa digulir, tombol tetap terlihat.</p>
-      <span class="tag ada">Sudah ada di app — AgeGateScreen, tampilan compact-onboarding-agegate-paywall</span>
+      <span class="tag ada">Sudah ada di app — AgeGateScreen, tampilan compact-onboarding-agegate-paywall, persetujuan signup-terms-acceptance</span>
     </div>
   </article>
 
@@ -2085,7 +2087,12 @@
         </div>
         <div class="sitem">
           <span class="ms si">description</span>
-          <div class="smid"><div class="st1">Ketentuan &amp; kebijakan privasi</div></div>
+          <div class="smid"><div class="st1">Ketentuan Layanan</div></div>
+          <span class="ms chev">chevron_right</span>
+        </div>
+        <div class="sitem">
+          <span class="ms si">description</span>
+          <div class="smid"><div class="st1">Kebijakan Privasi</div></div>
           <span class="ms chev">chevron_right</span>
         </div>
         <div class="set-line"></div>
