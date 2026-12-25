@@ -33,6 +33,9 @@ class FakeGlobalTimelineFlow(
      *  flight so a test can act mid-flight, then resolve it. */
     var firstPageGate: CompletableDeferred<Unit>? = null
 
+    /** Runs while a [loadMore] is in flight, before its page is returned. */
+    var onLoadMore: () -> Unit = {}
+
     override suspend fun loadFirstPage(): GlobalTimelineOutcome {
         loadInvocationCount++
         if (suspendForever || loadInvocationCount >= suspendFromCall) awaitCancellation()
@@ -46,6 +49,7 @@ class FakeGlobalTimelineFlow(
 
     override suspend fun loadMore(cursor: String): GlobalTimelineOutcome {
         loadMoreCalls += cursor
+        onLoadMore()
         // Default to an end page (empty + null cursor) so a test that programs no pages still terminates.
         return if (pages.isEmpty()) GlobalTimelineOutcome.Loaded(emptyList(), null, null) else pages.removeFirst()
     }

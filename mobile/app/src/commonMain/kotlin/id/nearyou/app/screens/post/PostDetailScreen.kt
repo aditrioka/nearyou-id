@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportSubmitter
@@ -99,6 +100,7 @@ fun PostDetailScreen(
     val reportSubmitter = koinInject<ReportSubmitter>()
     val blockSubmitter = koinInject<BlockSubmitter>()
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     val profileFlow = koinInject<ProfileFlow>()
     val selfProfileCache = koinInject<SelfProfileCache>()
     val viewModel =
@@ -111,6 +113,7 @@ fun PostDetailScreen(
                 reportSubmitter,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 profileFlow,
                 selfProfileCache,
             )

@@ -68,6 +68,7 @@ import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -232,6 +233,7 @@ class PostDetailScreenTest {
                     single { blockSubmitter }
                     single { selfUserIdProvider }
                     single { deleteBackend.repository }
+                    single { PostChanges() }
                     single { profileFlow }
                     single { selfProfileCache }
                     // The host-push tests navigate onward to PaywallRoute, whose screen injects a
@@ -376,6 +378,7 @@ class PostDetailScreenTest {
             val (first, second) = listOf("Versi ke-1", "Versi ke-2").map { onNodeWithText(it).getUnclippedBoundsInRoot() }
             assertTrue(first.bottom < second.top, "Versi ke-1 stands above Versi ke-2")
             onNodeWithText("isi lama").assertExists()
+            onAllNodesWithText("7 Jun 2026").assertCountEquals(2)
             // Spatial-fuzzing privacy invariant (spec § "History modal renders no location"): the version
             // surface renders content + version + time ONLY — never a coordinate/location field.
             onNodeWithText("106.8", substring = true).assertDoesNotExist()
@@ -1693,8 +1696,8 @@ class PostDetailScreenTest {
                 installLogging = false,
                 nowMillis = { 0L },
             )
-        val detailRepo = PostDetailRepository(LikeApiClient(mockClient), ReplyApiClient(mockClient))
-        val editRepo = PostEditRepository(PostEditApiClient(mockClient), SinglePostApiClient(mockClient))
+        val detailRepo = PostDetailRepository(LikeApiClient(mockClient), ReplyApiClient(mockClient), PostChanges())
+        val editRepo = PostEditRepository(PostEditApiClient(mockClient), SinglePostApiClient(mockClient), PostChanges())
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
             modules(
@@ -1704,6 +1707,7 @@ class PostDetailScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider(SELF_USER_ID) }
                     single<ProfileFlow> { FakeProfileFlow() }
                     single { SelfProfileCache() }

@@ -25,6 +25,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
@@ -138,6 +139,7 @@ class GlobalTimelineScreenTest {
                     // the submitted author UUID and the Batal-submits-nothing rule).
                     single<BlockSubmitter> { blockFake }
                     single<PostDeleteRepository> { deleteBackend.repository }
+                    single { PostChanges() }
                     single<SelfUserIdProvider> { FakeSelfUserId("self") }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
                 },

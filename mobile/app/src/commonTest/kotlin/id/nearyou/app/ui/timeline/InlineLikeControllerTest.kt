@@ -1,10 +1,15 @@
 package id.nearyou.app.ui.timeline
 
 import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.post.LikeOutcome
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,8 +40,8 @@ class InlineLikeControllerTest {
         var reloads = 0
     }
 
-    private fun kotlinx.coroutines.CoroutineScope.controller(
-        likeFlow: FakeLikeFlow,
+    private fun CoroutineScope.controller(
+        likeFlow: LikeFlow,
         host: Host,
     ): InlineLikeController<TestPost> =
         InlineLikeController(
@@ -75,6 +80,32 @@ class InlineLikeControllerTest {
 
             controller.toggle("p1", currentlyLiked = true)
             assertEquals(12, host.posts!!.single().likes)
+        }
+
+    @Test
+    fun aLikeOnItsWay_isFinished_whenTheScreenCloses() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            var finished = false
+            val likeFlow =
+                object : LikeFlow {
+                    override suspend fun toggleLike(
+                        postId: String,
+                        currentlyLiked: Boolean,
+                    ): LikeOutcome {
+                        gate.await()
+                        finished = true
+                        return LikeOutcome.Liked
+                    }
+                }
+            val host = Host().apply { posts = listOf(TestPost("p1", liked = false)) }
+            val screen = CoroutineScope(coroutineContext + Job())
+            screen.controller(likeFlow, host).toggle("p1", currentlyLiked = false)
+            runCurrent()
+            screen.cancel()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(finished)
         }
 
     @Test

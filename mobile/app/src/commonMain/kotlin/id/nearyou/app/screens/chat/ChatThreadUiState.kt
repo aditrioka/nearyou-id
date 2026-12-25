@@ -7,7 +7,7 @@ import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.screens.post.codePointLength
-import id.nearyou.app.ui.components.localDateLabel
+import id.nearyou.app.ui.components.localDate
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -192,7 +192,7 @@ fun foldReadThrough(
     }
 
 /**
- * Marks each row that starts a local calendar day ([localDateLabel] in the device time zone) — the frame-5 day
+ * Marks each row that starts a local calendar day ([localDate] in the device time zone) — the frame-5 day
  * chip. The first row counts only when [hasOlder] is false: while an older page remains it is not known to start
  * its day, and a chip drawn there would have to move when an older page of the same day lands.
  */
@@ -201,7 +201,7 @@ fun markDayStarts(
     hasOlder: Boolean,
 ): List<ChatMessageRow> =
     rows.mapIndexed { i, row ->
-        val startsDay = if (i == 0) !hasOlder else localDateLabel(row.createdAtIso) != localDateLabel(rows[i - 1].createdAtIso)
+        val startsDay = if (i == 0) !hasOlder else localDate(row.createdAtIso) != localDate(rows[i - 1].createdAtIso)
         if (startsDay == row.startsDay) row else row.copy(startsDay = startsDay)
     }
 

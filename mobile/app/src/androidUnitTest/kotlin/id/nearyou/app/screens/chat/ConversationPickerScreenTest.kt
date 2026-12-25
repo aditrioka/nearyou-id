@@ -29,6 +29,7 @@ import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -123,6 +124,7 @@ class ConversationPickerScreenTest {
                     single<PostEditFlow> { FakePostEditFlow() }
                     // The thread a share opens shows the shared post card, which reads the delete seam.
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     single<NotificationPermissionController> { FakeNotificationPermissionController(notificationStatus) }
                     single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = promptClaimed) }
                     single { fakeFcmTokenRegistrar() }

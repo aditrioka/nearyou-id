@@ -6,6 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.notif_account_action_applied
 import id.nearyou.resources.generated.resources.notif_appeal_approved
@@ -41,7 +42,7 @@ import org.jetbrains.compose.resources.stringResource
  * rejected, or the neutral appeal copy when the decision is absent/unknown; the still-unemitted reserved
  * value (`username_release_scheduled`) AND any unknown/future `type` fall back to the generic copy (no crash).
  * `privacy_flip_warning` renders the flip deadline
- * date ([NotificationRow.flipDeadlineDate]) into its copy, degrading to the dateless `_soon` variant
+ * date ([NotificationRow.flipDeadlineIso]) into its copy, degrading to the dateless `_soon` variant
  * when `body_data` carries no parseable deadline. These are wire-protocol keys matched against
  * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`. The four
  * actor-bearing types (`post_liked` / `post_replied` / `followed` / `chat_message`) name the actor via
@@ -104,7 +105,7 @@ private fun typeCopy(row: NotificationRow): String =
         "post_auto_hidden" -> stringResource(Res.string.notif_post_auto_hidden)
         "chat_message" -> stringResource(Res.string.notif_chat_message)
         "privacy_flip_warning" ->
-            row.flipDeadlineDate?.let { stringResource(Res.string.notif_privacy_flip_warning, it) }
+            row.flipDeadlineIso?.let { stringResource(Res.string.notif_privacy_flip_warning, localDateLabel(it)) }
                 ?: stringResource(Res.string.notif_privacy_flip_warning_soon)
         "subscription_billing_issue" -> stringResource(Res.string.notif_subscription_billing_issue)
         "subscription_expired" -> stringResource(Res.string.notif_subscription_expired)

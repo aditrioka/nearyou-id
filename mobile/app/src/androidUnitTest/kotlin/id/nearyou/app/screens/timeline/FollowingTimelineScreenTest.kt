@@ -31,6 +31,7 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.network.HttpClientFactory
@@ -135,6 +136,7 @@ class FollowingTimelineScreenTest {
                 module {
                     single<FollowingTimelineFlow> { fake }
                     single<LikeFlow> { likeFake }
+                    single { PostChanges() }
                     // timeline-card-report-kebab: the report seam + the self id for the kebab gate.
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
@@ -608,6 +610,7 @@ class FollowingTimelineScreenTest {
                 module {
                     single<FollowingTimelineFlow> { repository }
                     single<LikeFlow> { FakeLikeFlow(LikeOutcome.Liked) }
+                    single { PostChanges() }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<SelfUserIdProvider> { FakeSelfUserId("self") }
