@@ -24,7 +24,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 ## 4. Docs and mockup board
 
 - [x] 4.1 `docs/03-UX-Design.md` (tablet), `docs/11-Engineering-Standards.md` (navigation host, side bar).
-- [ ] 4.2 `dev/mockups/nearyou-screens-mockup.html`: a tablet frame for Beranda, a post and Pesan; README inventory.
+- [x] 4.2 `dev/mockups/nearyou-screens-mockup.html`: a tablet frame for Beranda, a post and Pesan; README inventory.
 
 ## 5. Gates
 
