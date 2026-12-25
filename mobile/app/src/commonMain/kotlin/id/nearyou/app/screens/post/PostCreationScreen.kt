@@ -23,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,19 +155,19 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * client is introduced; the backend stays the authority on the `image_upload_enabled` flag (a
  * `FeatureDisabled` upload outcome renders the "not available yet" state).
  *
- * On `Success` the composer invokes [onPostCreated], wired by
- * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
- * `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕)
- * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds. Closing while a post is
- * on its way does not stop it, and [onPostedAfterClose] raises the signal once the post has arrived.
+ * On `Success` the composer first calls [onPosted], wired by
+ * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal, and then
+ * [onPostCreated], wired to `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕) is
+ * wired to the same pop: leaving without a post never reloads the feeds. Closing while a post is on its way does not
+ * stop it, and [onPosted] still raises the signal when it arrives.
  */
 @Composable
 fun PostCreationScreen(
     onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
-    // A post that was still on its way when the composer closed has arrived: onPostCreated can no longer say so.
-    onPostedAfterClose: () -> Unit = {},
+    // Every post that arrives, also after the composer closed.
+    onPosted: () -> Unit = {},
     // Whether the composer is the last entry of the root back stack: system back belongs to the paywall over it first.
     isTopEntry: Boolean = true,
 ) {
@@ -185,10 +186,12 @@ fun PostCreationScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uiState = state.form
 
+    // The host (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the
+    // composer itself stays feed-agnostic and emits no feed signal.
+    SideEffect { viewModel.onPosted = onPosted }
+
     // Navigate from an effect (never mutate the back stack during composition). On Success the
-    // composer pops back to the home surface (via onPostCreated → backStack.close). The host
-    // (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the composer
-    // itself stays feed-agnostic and emits no feed signal.
+    // composer pops back to the home surface (via onPostCreated → backStack.close).
     LaunchedEffect(state.outcome) {
         if (state.outcome is PostCreationOutcome.Success) {
             onPostCreated()
@@ -256,7 +259,6 @@ fun PostCreationScreen(
 
     val title = stringResource(Res.string.post_create_title)
     val focusRequester = rememberWritingFocus(title)
-    val submit = { viewModel.onSubmit(onPostedAfterClose) }
 
     Scaffold(
         modifier = Modifier.semantics { paneTitle = title },
@@ -271,7 +273,7 @@ fun PostCreationScreen(
                 actions = {
                     PillButton(
                         text = ctaText,
-                        onClick = submit,
+                        onClick = viewModel::onSubmit,
                         modifier = Modifier.padding(end = 8.dp).testTag(POST_SUBMIT_TAG),
                         enabled = uiState.submitEnabled,
                         filled = true,
@@ -353,7 +355,7 @@ fun PostCreationScreen(
                                     Text(text = stringResource(Res.string.location_open_settings))
                                 }
                             PostCreationBanner.POSITION_UNAVAILABLE, PostCreationBanner.NETWORK ->
-                                OutlinedButton(onClick = submit, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = viewModel::onSubmit, modifier = Modifier.fillMaxWidth()) {
                                     Text(text = stringResource(Res.string.cta_retry))
                                 }
                             else -> Unit

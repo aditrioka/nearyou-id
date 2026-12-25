@@ -22,7 +22,7 @@ private fun String.stripComments(): String {
  * (HttpClientFactory stays `LogLevel.HEADERS`; the create client + repository never `println`/log the
  * body or coordinate, and the repository's diagnostic sink is coordinate-free by construction);
  * automatic-location-only (no map / pin / manual coordinate-entry / place-search affordance); a
- * feed-agnostic composer whose success only calls `onPostCreated()`, with the Nearby/Global refresh hoisted
+ * feed-agnostic composer whose success only calls its hoisted callbacks, with the Nearby/Global refresh hoisted
  * into `appEntryProvider` as saveable state, not an event bus (#173, `feed-refresh-on-post-and-radius-backstop`).
  * NO manual-location follow-up exists — that scope was dropped by #144, not deferred.
  */
@@ -128,8 +128,9 @@ class PostCreationSourceGuardTest {
         assertTrue(provider.contains("rememberSaveable { mutableIntStateOf(0) }"), "the HomeRoute entry holds a saveable key")
         assertTrue(provider.contains("feedReloadKey = feedReloadKey"), "the key is passed down to the shell")
         assertTrue(
-            Regex("""postCreated\.value = true\s+backStack\.close\(PostCreationRoute\)""").containsMatchIn(provider),
-            "onPostCreated raises the signal, then closes the composer",
+            provider.contains("onPosted = { postCreated.value = true }") &&
+                provider.contains("onPostCreated = { backStack.close(PostCreationRoute) }"),
+            "onPosted raises the signal, onPostCreated closes the composer",
         )
         val feedViewModels =
             listOf("Nearby", "Global").map {

@@ -150,6 +150,87 @@ The change SHALL ship: (1) a Robolectric `PostDetailScreenTest` (`mobile/app/src
 - **WHEN** inspecting `mobile/app/build.gradle.kts`
 - **THEN** the Release-variant `tasks.withType<Test>()` exclude block lists `**/PostDetailScreenTest*` alongside the existing `*ScreenTest` exclusions, and `:mobile:app:testDevReleaseUnitTest` passes
 
+### Requirement: Every fetch outcome maps to exactly one sealed member with no generic fallthrough
+
+Each post-detail operation SHALL map every HTTP status + transport-failure type to exactly one member of its sealed outcome type. The operations are: like toggle, reply post, replies list, and — as of `post-detail-vm-reply-delete-restyle` — own-reply delete. The mapping is keyed on the HTTP **status code** (and the parsed `error.code` only where the backend distinguishes by code), with no generic "load failed" / "submit failed" wildcard branch.
+
+The reply delete maps `204` → `ReplyDeleteOutcome.Deleted` and every other status + transport failure → the single retryable `ReplyDeleteOutcome.NetworkError`. The backend route never emits `403` / `404` / `429` by contract (`post-replies` § "DELETE replies — author-only soft-delete, idempotent 204"; § "DELETE … is NOT rate-limited"), so no member is invented for them.
+
+HTTP `401` SHALL be delegated to the shipped `Auth` `refreshTokens` (terminal 401 → `SessionInvalidator` → `SignInScreen`) and MUST NOT be mapped here. `CancellationException` MUST be rethrown, never mapped to `NetworkError`.
+
+#### Scenario: Each operation enumerates its statuses with no wildcard
+
+- **WHEN** inspecting the repository's result mapping for the like, reply-post, replies-list, and reply-delete operations
+- **THEN** each maps its happy status (`204`/`201`/`200`/`204`) and its failure statuses to exactly one sealed member with NO `else`/wildcard emitting a generic copy (the like / reply-post operations map `429`, `404`, and `5xx`/IO distinctly; the delete maps every non-`204` to its single retryable member, per the backend contract); `401` is delegated to the `Auth` plugin (not mapped)
+
+#### Scenario: CancellationException is rethrown
+
+- **GIVEN** an in-flight operation whose coroutine is cancelled (the HTTP call throws `CancellationException`)
+- **WHEN** the client's catch handling runs
+- **THEN** the `CancellationException` is rethrown (structured concurrency unwinds) and is NOT mapped to `NetworkError`
+
+### Requirement: PostDetailViewModel owns all post-detail work with cancel-safe writes
+
+Every post-detail network operation SHALL be launched by `PostDetailViewModel` (`viewModelScope`). This covers the like toggle, the reply POST, the own-reply DELETE, the resume-time single-post freshness read, the session self-id read (`SelfUserIdProvider`), the replies first page, the replies load-more, report submission, block submission and the own-post DELETE (`mobile-post-deletion`). `PostDetailScreen` and its split-out composable files SHALL NOT launch any of them from a composition scope: no `rememberCoroutineScope()`-launched repository call, and no `LaunchedEffect` whose body calls a repository / flow.
+
+One exception remains: the `mobile-post-editing` "Riwayat edit" overlay (`EditHistorySheet.kt`, its own file and capability) still loads the edit history from its own composition. Moving it into a ViewModel is tracked by [#576](https://github.com/aditrioka/nearyou-id/issues/576).
+
+The screen MAY forward lifecycle triggers to the VM. Its `LifecycleEventEffect(ON_RESUME)` calls `viewModel.refreshPost()` (docs/11 §2.3 "silent re-read in the screen's VM").
+
+The in-flight guards SHALL be VM state (`likeInFlight`, `replyInFlight`, the post-delete guard), claimed synchronously before the launch so a same-frame double tap cannot double-submit.
+
+The VM SHALL expose exactly ONE `uiState: StateFlow<PostDetailUiState>` produced via `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), …)`, collected with `collectAsStateWithLifecycle()`. It SHALL NOT expose any other public `StateFlow`. One-shot events SHALL be nullable / boolean `uiState` fields cleared through `onXxxShown()` callbacks, never a `Channel` / `SharedFlow`. These are: the report / block / delete result messages, the post-block pop-back, the post-delete failure message, the post-deleted pop-back, and the reply-posted draft clear.
+
+The network leg of every **write** (like toggle, reply POST, reply DELETE, report submission, block submission, post DELETE) SHALL run under `NonCancellable`. Once issued, a write SHALL complete even if the post-detail entry is popped and the VM cleared mid-flight. Reads SHALL remain cancellable.
+
+The reply draft text SHALL remain composable-held saveable UI state. On a `201` the VM SHALL raise a one-shot `replyPosted` flag, and the screen clears the draft and acknowledges it.
+
+#### Scenario: A reply POST completes after the entry is popped mid-flight
+
+- **GIVEN** a `PostDetailViewModel` whose `PostDetailFlow.postReply` suspends on a gate
+- **WHEN** a reply is submitted, the ViewModel is cleared (its `ViewModelStore` cleared, cancelling `viewModelScope`), and the gate is then released
+- **THEN** the `postReply` call runs to completion (it is NOT cancelled)
+
+#### Scenario: A like toggle completes after the entry is popped mid-flight
+
+- **GIVEN** a `PostDetailViewModel` whose `toggleLike` suspends on a gate
+- **WHEN** the like is toggled, the ViewModel is cleared, and the gate is released
+- **THEN** the `toggleLike` call runs to completion (it is NOT cancelled)
+
+#### Scenario: An own-reply DELETE completes after the entry is popped mid-flight
+
+- **GIVEN** a `PostDetailViewModel` whose `deleteReply` suspends on a gate AND the viewer's own reply loaded
+- **WHEN** the delete is confirmed, the ViewModel is cleared, and the gate is released
+- **THEN** the `deleteReply` call runs to completion (it is NOT cancelled)
+
+#### Scenario: A post DELETE completes after the entry is popped mid-flight
+
+- **GIVEN** a `PostDetailViewModel` for the viewer's own post whose `PostDeleteRepository.delete` suspends on a gate
+- **WHEN** the post delete is confirmed, the ViewModel is cleared, and the gate is released
+- **THEN** the `delete` call runs to completion (it is NOT cancelled)
+
+#### Scenario: A double submit issues one reply POST
+
+- **GIVEN** a reply submission in flight
+- **WHEN** `onSubmitReply` is invoked a second time before the first resolves
+- **THEN** exactly one `postReply` call is issued
+
+#### Scenario: The screen launches no repository work from composition
+
+- **WHEN** inspecting the post-detail UI source files (`PostDetailScreen.kt`, `PostDetailHeader.kt`, `PostDetailReplies.kt`, `PostDetailComposer.kt`) with comments stripped
+- **THEN** none contains `rememberCoroutineScope`; none references `PostDetailFlow`, `PostEditFlow`, `SelfUserIdProvider`, `ReportSubmitter`, `BlockSubmitter` or `PostDeleteRepository` outside the injections that construct the ViewModel in `PostDetailScreen`; AND none calls a member of those injected dependencies (no `flow.…(`, `editFlow.…(`, `selfUserIdProvider.…(`, `reportSubmitter.…(`, `blockSubmitter.…(`, `postDeleteRepository.…(`)
+
+#### Scenario: The ViewModel exposes one state stream and no event bus
+
+- **WHEN** inspecting `PostDetailViewModel.kt` with comments stripped
+- **THEN** exactly one public `StateFlow` property (`uiState`) is declared AND no `Channel` / `SharedFlow` is used
+
+#### Scenario: A 201 clears the draft through a one-shot
+
+- **GIVEN** the composer holds "halo" AND `postReply` returns `Success`
+- **WHEN** the reply is submitted
+- **THEN** the composer field becomes empty AND `uiState.replyPosted` is cleared after the screen acknowledges it
+
 ## ADDED Requirements
 
 ### Requirement: The freshness read brings a missing city

@@ -5,8 +5,8 @@
 
 ## 2. A post on its way (spec `mobile-post-creation`, design D2)
 
-- [x] 2.1 `PostCreationViewModelTest`: the submit runs to its end after the ViewModel is cleared, and only a success after closing calls `onPostedAfterClose`; `HomeTabHostScreenTest`: the Nearby feed loads once more when the post arrives.
-- [x] 2.2 `NonCancellable` in `PostCreationViewModel`, `onPostedAfterClose` through `PostCreationScreen` to `AppEntryProvider.kt`.
+- [x] 2.1 `PostCreationViewModelTest`: the submit runs to its end after the ViewModel is cleared, and only a success calls `onPosted`, the one of the current composition; an image upload stops; `HomeTabHostScreenTest`: the Nearby feed loads once more when the post arrives, after the composer closed and while it slides away.
+- [x] 2.2 `NonCancellable` in `PostCreationViewModel`, `onPosted` through `PostCreationScreen` to `AppEntryProvider.kt`.
 
 ## 3. Post detail (spec `mobile-post-detail`, design D3 and D4)
 
@@ -22,4 +22,4 @@
 ## 5. Verification
 
 - [ ] 5.1 On Android with a local backend and invented accounts: the focus and the keyboard in the editor, light and dark; the composer closed while a post is on its way, and the feed after it; the editor closed while a save is on its way; a search result whose read failed gets its city; the server log shows no `/likes/count`. TalkBack: the name of the editor and the question about unsaved changes.
-- [ ] 5.2 Independent review of the diff, findings applied.
+- [x] 5.2 Independent review of the diff, findings applied.

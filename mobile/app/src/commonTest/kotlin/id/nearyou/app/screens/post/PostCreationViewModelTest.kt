@@ -330,8 +330,9 @@ class PostCreationViewModelTest {
                 val vm = viewModel(createFlow = createFlow)
                 val store = ViewModelStore().apply { put("composer", vm) }
                 var arrived = 0
+                vm.onPosted = { arrived++ }
                 vm.onContentChange("halo")
-                vm.onSubmit { arrived++ }
+                vm.onSubmit()
                 advanceUntilIdle()
                 store.clear()
                 gate.complete(Unit)
@@ -341,16 +342,38 @@ class PostCreationViewModelTest {
             }
         }
 
+    // mobile-post-creation § "A post that arrives after a rotation reaches the current screen".
     @Test
-    fun `a post that arrives with the composer open is told by the outcome alone`() =
+    fun `a post that arrives after a rotation is told to the new screen`() =
         runTest {
-            val vm = viewModel()
-            var arrived = 0
+            val gate = CompletableDeferred<Unit>()
+            val vm = viewModel(createFlow = FakeCreatePostFlow(gate = gate))
+            val told = mutableListOf<String>()
+            vm.onPosted = { told += "old" }
             vm.onContentChange("halo")
-            vm.onSubmit { arrived++ }
+            vm.onSubmit()
+            advanceUntilIdle()
+            vm.onPosted = { told += "new" }
+            gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(PostCreationOutcome.Success("p1"), vm.ui.outcome)
-            assertEquals(0, arrived)
+            assertEquals(listOf("new"), told)
+        }
+
+    // mobile-post-creation § "An image upload stops with the composer".
+    @Test
+    fun `an image upload stops when the composer closes`() =
+        runTest {
+            val uploader = FakeImageUploadRepository(suspendForever = true)
+            val vm = viewModel(uploader = uploader)
+            val store = ViewModelStore().apply { put("composer", vm) }
+            advanceUntilIdle()
+            vm.onAttachClick()
+            advanceUntilIdle()
+            assertEquals(1 to 0, uploader.uploadInvocationCount to uploader.uploadsCancelled)
+            store.clear()
+            advanceUntilIdle()
+            assertEquals(1, uploader.uploadsCancelled)
         }
 
     // ---- The "Posting" CTA gating while an upload is in flight ----

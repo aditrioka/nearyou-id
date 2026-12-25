@@ -2,7 +2,7 @@
 
 ### Requirement: Successful post returns to Home and refreshes the Nearby and Global feeds
 
-On a `Success` outcome the composer SHALL invoke its hoisted `onPostCreated()` callback. `appEntryProvider` SHALL then (a) raise a one-shot post-created signal and (b) remove the composer entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface.
+On a `Success` outcome the composer's ViewModel SHALL invoke the hoisted `onPosted()` callback, and `appEntryProvider` SHALL then raise a one-shot post-created signal. After that the composer SHALL invoke its hoisted `onPostCreated()` callback, and `appEntryProvider` SHALL remove the composer entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface.
 
 The `HomeRoute` entry SHALL consume that signal into a **feed reload key**. The key is an integer counter held with `rememberSaveable` inside the `HomeRoute` entry, so it is saved and restored together with the HomeRoute-scoped feed ViewModels across a configuration change. The entry SHALL pass the key down `AppShellScreen` → `HomeScreen` to the Nearby and Global feed screens.
 
@@ -12,7 +12,7 @@ The Following feed SHALL NOT be refreshed by a post. The viewer's own posts neve
 
 The composer screen SHALL stay feed-agnostic: it references no timeline type and no reload trigger. The signal SHALL be state hoisted through the entry provider. It SHALL NOT be a `Channel`/`SharedFlow`/singleton event bus, a Nav3 result, or a `NavKey` parameter. Leaving the composer without a successful post (back / close) SHALL NOT change the key.
 
-A post that is on its way when the composer closes SHALL still be sent (§ "Leaving the composer asks before a draft is lost"). When the server then accepts it, the composer's ViewModel SHALL tell so through a second hoisted callback, `onPostedAfterClose()`, and `appEntryProvider` SHALL raise the same signal, without touching the back stack. So the feeds reload once, when the post is there. While the composer is open this callback SHALL stay silent, because `onPostCreated()` does the work. A post that fails after the composer has closed SHALL NOT change the key.
+A post that is on its way when the composer closes SHALL still be sent (§ "Leaving the composer asks before a draft is lost"). The composer's screen stops reading its state as soon as it starts to close, so `onPostCreated()` can no longer be reached. `onPosted()` SHALL therefore come from the ViewModel itself, for every `Success`: with the composer open, sliding away or gone. It is the only place that raises the signal, so one post reloads the feeds once. The ViewModel SHALL use the callback of the current composition, also when a rotation came between the submit and the answer. A post that fails SHALL NOT change the key.
 
 #### Scenario: A successful post re-fetches the Nearby feed on return
 
@@ -31,6 +31,18 @@ A post that is on its way when the composer closes SHALL still be sent (§ "Leav
 - **GIVEN** the real `appEntryProvider` with the Nearby feed loaded once (fetch count 1), and a post submitted in the composer without an answer yet
 - **WHEN** the composer is closed AND the server then accepts the post
 - **THEN** the fetch count stays 1 until the answer AND becomes 2 after it
+
+#### Scenario: A post that arrives while the composer slides away refreshes the feeds
+
+- **GIVEN** the real `appEntryProvider` with the Nearby feed loaded once (fetch count 1), and a post submitted in the composer without an answer yet
+- **WHEN** the close ✕ is tapped AND the server accepts the post while the composer is still sliding away
+- **THEN** the fetch count becomes 2, and not more
+
+#### Scenario: A post that arrives after a rotation reaches the current screen
+
+- **GIVEN** a submitted post without an answer yet, and a rotation that composed the screen again over the same ViewModel
+- **WHEN** the server accepts the post
+- **THEN** the `onPosted` of the new composition is called once AND the one of the old composition is not
 
 #### Scenario: A feed ViewModel records its first key and reloads only on a change
 
@@ -53,7 +65,7 @@ A post that is on its way when the composer closes SHALL still be sent (§ "Leav
 #### Scenario: The reload key is hoisted saveable state, not an event bus
 
 - **WHEN** inspecting `AppEntryProvider.kt`, `PostCreationScreen.kt` and the feed ViewModels
-- **THEN** the `HomeRoute` entry holds the key with `rememberSaveable` AND `onPostCreated` raises the provider's one-shot signal before popping AND `onPostedAfterClose` raises the same signal AND `PostCreationScreen.kt` references no `NearbyTimeline` / `GlobalTimeline` type, no `reload`, and no `ResultEventBus` AND no `Channel` / `SharedFlow` is introduced for the signal
+- **THEN** the `HomeRoute` entry holds the key with `rememberSaveable` AND `onPosted` raises the provider's one-shot signal AND `onPostCreated` pops the composer AND `PostCreationScreen.kt` references no `NearbyTimeline` / `GlobalTimeline` type, no `reload`, and no `ResultEventBus` AND no `Channel` / `SharedFlow` is introduced for the signal
 
 ### Requirement: Leaving the composer asks before a draft is lost
 
@@ -116,4 +128,10 @@ Without such text, the composer SHALL close at once, also when an image is attac
 
 - **GIVEN** a submitted post without an answer from the server yet
 - **WHEN** the composer closes, so its ViewModel is cleared, AND the server then answers
-- **THEN** the submit ran to its end AND `onPostedAfterClose` was called once when the server accepted the post, and not at all when it failed
+- **THEN** the submit ran to its end AND `onPosted` was called once when the server accepted the post, and not at all when it failed
+
+#### Scenario: An image upload stops with the composer
+
+- **GIVEN** an image upload in flight
+- **WHEN** the composer closes, so its ViewModel is cleared
+- **THEN** the upload is cancelled

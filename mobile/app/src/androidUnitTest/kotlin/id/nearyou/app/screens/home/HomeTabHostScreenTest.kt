@@ -828,7 +828,14 @@ class HomeTabHostScreenTest {
 
     // mobile-post-creation § "A post that arrives after the composer closed refreshes the feeds".
     @Test
-    fun aPostThatArrivesAfterTheComposerClosed_reFetchesTheFeedOnce() {
+    fun aPostThatArrivesAfterTheComposerClosed_reFetchesTheFeedOnce() = aLatePostReFetchesTheFeedOnce(whileClosing = false)
+
+    // § "A post that arrives while the composer slides away refreshes the feeds": its screen reads no state any more, and
+    // its ViewModel is not cleared yet.
+    @Test
+    fun aPostThatArrivesWhileTheComposerCloses_reFetchesTheFeedOnce() = aLatePostReFetchesTheFeedOnce(whileClosing = true)
+
+    private fun aLatePostReFetchesTheFeedOnce(whileClosing: Boolean) {
         val gate = CompletableDeferred<Unit>()
         installKoin(createPostFlow = FakeCreatePostFlow(gate = gate))
         runComposeUiTest {
@@ -839,12 +846,23 @@ class HomeTabHostScreenTest {
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(FAB_POST).performClick()
             waitForIdle()
+            if (whileClosing) mainClock.autoAdvance = false
             onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isEmpty() }
+            if (whileClosing) {
+                mainClock.advanceTimeBy(100)
+                onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists("the home screen is already coming in")
+            } else {
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isEmpty() }
+            }
             waitForIdle()
             assertEquals(1, nearbyFake.loadInvocationCount, "nothing has arrived yet")
 
             gate.complete(Unit)
+            waitForIdle()
+            if (whileClosing) {
+                onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists("the answer came before the composer was gone")
+                mainClock.autoAdvance = true
+            }
             waitUntil(timeoutMillis = 5_000) { nearbyFake.loadInvocationCount == 2 }
             waitForIdle()
             assertEquals(2, nearbyFake.loadInvocationCount)

@@ -18,7 +18,9 @@ The composer's block (name the screen for screen readers, then focus the field o
 
 The rule of docs/11 § 2.2 for writes, as in the editor. The submit also reads the position of the phone; it stays inside, because the text is lost just the same when that part is cut off. The position read has its own time limit, and the HTTP client has one too.
 
-An outcome in the UI state reaches nobody once the composer is closed. So the view model calls `onPostedAfterClose` when its scope is no longer active, and the entry provider raises the signal that a normal success raises too. The signal lives in the provider, not in the composer's entry, so it is still there.
+An outcome in the UI state reaches nobody once the composer starts to close: Navigation 3 stops the screen's state reads at once, 220 ms before the ViewModel is cleared. So the view model itself tells about every success, through `onPosted`, and the entry provider raises the signal there and nowhere else. The signal lives in the provider, not in the composer's entry, so it is still there. `onPostCreated` only closes the composer.
+
+`onPosted` is a property that the screen sets again with every composition. An argument of `onSubmit` would keep the callback of a screen that a rotation has replaced. One gap stays: submit, close, rotate, and only then the answer. The post is sent, and the feed shows it with the next reload.
 
 *Alternative:* a singleton that sends posts in the background. The spec forbids an event bus for this signal, and nothing else needs one.
 

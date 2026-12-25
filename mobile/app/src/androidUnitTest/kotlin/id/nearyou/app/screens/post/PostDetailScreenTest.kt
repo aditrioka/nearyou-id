@@ -1324,7 +1324,7 @@ class PostDetailScreenTest {
 
     @Test
     fun likeCountFromTheRoute_showsOnTheFirstPaint() {
-        installKoin(FakePostDetailFlow())
+        installKoin(FakePostDetailFlow(), editFlow = FakePostEditFlow(refreshGate = CompletableDeferred()))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 42), onBack = {}) } } }
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
@@ -1647,6 +1647,10 @@ class PostDetailScreenTest {
 
     @Test
     fun postDetail_issuesSinglePostRefresh_plusSubResourceRequests() {
+        for (known in listOf(null, 13)) thePostAndItsRepliesAreTheOnlyRequests(likeCount = known)
+    }
+
+    private fun thePostAndItsRepliesAreTheOnlyRequests(likeCount: Int?) {
         // The entry loads run concurrently, so their MockEngine handlers write this from IO threads: a plain
         // ArrayList can lose an add (the wait below then times out) or throw ConcurrentModificationException
         // while the asserts iterate it.
@@ -1697,20 +1701,24 @@ class PostDetailScreenTest {
         }
         runComposeUiTest {
             // A search result whose by-id read failed: the refresh brings the city.
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(cityName = ""), onBack = {}) } } }
+            val route = route(cityName = "", likeCount = likeCount)
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route, onBack = {}) } } }
             // Entry loads fire from real coroutines + MockEngine (async w.r.t. compose idle), so poll the
             // captured list directly. The "fetch on open" change adds the single-post refresh GET alongside
             // the like + reply sub-resource loads. Generous ceiling for batch Robolectric CPU contention (#228).
             waitUntil(timeoutMillis = 30_000) { captured.contains("/api/v1/posts/p1") }
             // mobile-post-editing reverses the prior no-single-post-GET guarantee: the refresh IS now issued.
             assertTrue(captured.contains("/api/v1/posts/p1"), "the single-post-read refresh is issued; captured=$captured")
-            assertTrue(
-                captured.all { it == "/api/v1/posts/p1" || it == "/api/v1/posts/p1/replies" },
-                "only the post, which brings the like count, and its replies; captured=$captured",
-            )
             waitUntil(timeoutMillis = 30_000) {
-                onAllNodesWithText("dari Bandung", substring = true).fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithText("dari Bandung", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    captured.contains("/api/v1/posts/p1/replies")
             }
+            waitForIdle()
+            assertEquals(
+                setOf("/api/v1/posts/p1", "/api/v1/posts/p1/replies"),
+                captured.toSet(),
+                "only the post, which brings the like count, and its replies; known count: $likeCount",
+            )
         }
     }
 

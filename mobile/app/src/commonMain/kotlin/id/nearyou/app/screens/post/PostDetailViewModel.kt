@@ -45,7 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * The NavEntry-scoped state holder for the whole post-detail surface (docs/11 § 2.2), resolved via
  * `viewModel { PostDetailViewModel(route, …) }` keyed to the `PostDetailRoute` entry. As of
  * `post-detail-vm-reply-delete-restyle` it owns EVERY post-detail network operation — the replies list +
- * cursor paging (via the shared [LoadMoreController]), the like toggle + like count, the reply POST, the
+ * cursor paging (via the shared [LoadMoreController]), the like toggle, the reply POST, the
  * own-reply DELETE, the resume-time freshness read ([refreshPost]), the session self-id read, and the
  * report / block submissions — and exposes ONE [uiState] (`stateIn(WhileSubscribed)`) over a single private
  * [VmState] (the `ProfileViewModel` shape). Nothing launches from the composable any more.

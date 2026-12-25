@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -78,6 +77,10 @@ class PostCreationViewModel(
     /** The one screen state. It is the VM's state itself (nothing to derive), so it is exposed directly — the
      *  content field reads its value with no extra async hop between a keystroke and the field. */
     val uiState: StateFlow<PostCreationScreenState> = state.asStateFlow()
+
+    /** Called for every post that arrives. [uiState] cannot say it: the screen stops reading it as soon as it starts to
+     *  close. The screen keeps this on the callback of its current composition, also after a rotation. */
+    var onPosted: () -> Unit = {}
 
     private var imageJob: Job? = null
 
@@ -173,10 +176,9 @@ class PostCreationViewModel(
      * on [ImageAttachUiState.Attached]) is threaded into the create request; a failed/missing upload
      * carries no id, so a post can never reference a dangling image.
      *
-     * Must-complete (docs/11 §2.2): closing the composer clears this ViewModel, but not the post on its way. When such
-     * a post arrives, no screen is left to see the outcome, so [onPostedAfterClose] is called instead.
+     * Must-complete (docs/11 §2.2): closing the composer clears this ViewModel, but not the post on its way.
      */
-    fun onSubmit(onPostedAfterClose: () -> Unit = {}) {
+    fun onSubmit() {
         val current = state.value
         if (current.inFlight) return
         val attachedImageId = (current.imageAttach as? ImageAttachUiState.Attached)?.imageId
@@ -186,7 +188,7 @@ class PostCreationViewModel(
                 val outcome =
                     withContext(NonCancellable) {
                         flow.submit(content = current.content, imageId = attachedImageId).also {
-                            if (it is PostCreationOutcome.Success && !viewModelScope.isActive) onPostedAfterClose()
+                            if (it is PostCreationOutcome.Success) onPosted()
                         }
                     }
                 state.update { it.copy(outcome = outcome) }
