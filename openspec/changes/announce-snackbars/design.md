@@ -24,7 +24,7 @@ No snackbar of the app has an action or a close button today. `SnackbarHostState
 
 ### D3: A source test keeps screens on the shared host
 
-`SnackbarHostSourceGuardTest` reads the main source sets of `:mobile:app` and fails when a file other than the host names Material's `SnackbarHost` or `Snackbar`, or imports `material3.*`. This is the pattern of the other source guards. A Detekt rule would cost more for one import.
+`SnackbarHostSourceGuardTest` reads the main source sets of `:mobile:app` and fails when a file other than the host names Material's `SnackbarHost`, `Snackbar` or `BottomSheetScaffold` (it brings that host by default), or imports `material3.*`. This is the pattern of the other source guards. A Detekt rule would cost more for one import.
 
 ## Standards conformance
 
@@ -38,7 +38,7 @@ No snackbar of the app has an action or a close button today. `SnackbarHostState
 - **Human-required tasks:** none that block. Hearing VoiceOver needs an iPhone; the simulator bring-up is off during the staging push (operator, 2026-12-06).
 - **Cohesion:** no field is added or read.
 - **Doc reconciliation:** `mobile-settings` § "Consent settings reuse the existing mobile consent seam and submit via PATCH" asks for a Material snackbar whose text is a polite live region; the shared host is that.
-- **Tests:** every scenario maps to `NearYouSnackbarHostTest` or `SnackbarHostSourceGuardTest`.
+- **Tests:** four scenarios map to `NearYouSnackbarHostTest` or `SnackbarHostSourceGuardTest`. "TalkBack speaks a message once" needs a real TalkBack, so task 3.3 covers it by hand. Nothing here hears VoiceOver; the first scenario tests the condition that Compose for iOS checks.
 
 ## Risks / Trade-offs
 

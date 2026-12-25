@@ -6,7 +6,7 @@ Every snackbar in `:mobile:app` SHALL be shown by the shared `NearYouSnackbarHos
 
 When the shown snackbar has an action label or a close button, the host SHALL draw them, and a tap SHALL perform the action or dismiss the snackbar.
 
-No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snackbar` directly.
+No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snackbar` directly, nor `BottomSheetScaffold`, which brings that host by default.
 
 #### Scenario: The message text is the live region
 
@@ -15,7 +15,7 @@ No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snack
 
 #### Scenario: The look is Material's
 
-- **WHEN** the same message with an action is shown once by the shared host and once by the Material host with its default snackbar
+- **WHEN** the same message with an action and a close button is shown once by the shared host and once by the Material host with its default snackbar
 - **THEN** both draw the same pixels
 
 #### Scenario: An action and a close button still work
@@ -27,10 +27,10 @@ No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snack
 #### Scenario: No screen uses the Material host
 
 - **WHEN** the main source sets of `:mobile:app` are scanned without their comments
-- **THEN** only `NearYouSnackbarHost.kt` names the Material 3 `SnackbarHost` or `Snackbar`
+- **THEN** only `NearYouSnackbarHost.kt` names the Material 3 `SnackbarHost`, `Snackbar` or `BottomSheetScaffold`
 
 #### Scenario: TalkBack speaks a message once
 
 - **GIVEN** TalkBack is on
-- **WHEN** a snackbar is shown
-- **THEN** TalkBack speaks its message once
+- **WHEN** a snackbar is shown, and then another one
+- **THEN** TalkBack speaks each message once

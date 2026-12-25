@@ -12,7 +12,8 @@ private fun String.stripComments(): String {
 
 /**
  * `mobile-design-system` § "Every snackbar is announced by TalkBack and VoiceOver": Material's host is silent on iOS, so
- * only [NearYouSnackbarHost] may use it. A `material3.*` import would hide a use from this scan, so it counts as one.
+ * only [NearYouSnackbarHost] may use it. `BottomSheetScaffold` brings that host by default, and a `material3.*` import would
+ * hide a use from this scan, so both count as one.
  */
 class SnackbarHostSourceGuardTest {
     private val sources: File =
@@ -23,7 +24,7 @@ class SnackbarHostSourceGuardTest {
 
     @Test
     fun onlyTheSharedHost_usesTheMaterialSnackbar() {
-        val material = Regex("""\bmaterial3\.(Snackbar(Host)?\b|\*)""")
+        val material = Regex("""\bmaterial3\.((Snackbar(Host)?|BottomSheetScaffold)\b|\*)""")
         val users =
             sources
                 .listFiles { dir -> dir.isDirectory && !dir.name.endsWith("Test") }

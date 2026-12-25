@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Bitmap.createBitmap
 import android.graphics.Canvas
 import android.view.View
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -36,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private const val MESSAGE = "Pilihan tersimpan"
+private const val ACTION = "Coba lagi"
 
 /** The one snackbar host (`mobile-design-system` § "Every snackbar is announced by TalkBack and VoiceOver"). */
 @Suppress("DEPRECATION")
@@ -45,13 +45,12 @@ private const val MESSAGE = "Pilihan tersimpan"
 @OptIn(ExperimentalTestApi::class)
 class NearYouSnackbarHostTest {
     private fun ComposeUiTest.show(
-        actionLabel: String? = null,
-        withDismissAction: Boolean = false,
+        withButtons: Boolean = false,
         onResult: (SnackbarResult) -> Unit = {},
     ) {
         setContent {
             val state = remember { SnackbarHostState() }
-            LaunchedEffect(Unit) { onResult(state.showSnackbar(MESSAGE, actionLabel, withDismissAction)) }
+            LaunchedEffect(Unit) { onResult(state.showSnackbar(MESSAGE, if (withButtons) ACTION else null, withButtons)) }
             NearYouTheme { NearYouSnackbarHost(state) }
         }
         waitUntil { onAllNodesWithText(MESSAGE).fetchSemanticsNodes().isNotEmpty() }
@@ -67,7 +66,7 @@ class NearYouSnackbarHostTest {
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         }
 
-    // With an action too, since Material draws that part only in its own default snackbar.
+    // With both buttons, since Material draws them only in its own default snackbar.
     @Test
     fun itLooksLikeTheMaterialDefault() =
         runComposeUiTest {
@@ -76,7 +75,7 @@ class NearYouSnackbarHostTest {
             setContent {
                 view = LocalView.current
                 val state = remember { SnackbarHostState() }
-                LaunchedEffect(Unit) { state.showSnackbar(MESSAGE, "Coba lagi", duration = SnackbarDuration.Indefinite) }
+                LaunchedEffect(Unit) { state.showSnackbar(MESSAGE, ACTION, withDismissAction = true) }
                 NearYouTheme { if (material) SnackbarHost(state) else NearYouSnackbarHost(state) }
             }
 
@@ -96,12 +95,13 @@ class NearYouSnackbarHostTest {
             assertTrue(ours.sameAs(picture()), "the shared host and Material's default differ")
         }
 
+    // With an action a snackbar stays until it is answered, so only the tap can end it here and below.
     @Test
     fun theAction_isPerformed() =
         runComposeUiTest {
             var result: SnackbarResult? = null
-            show(actionLabel = "Coba lagi") { result = it }
-            onNodeWithText("Coba lagi").performClick()
+            show(withButtons = true) { result = it }
+            onNodeWithText(ACTION).performClick()
             waitForIdle()
             assertEquals(SnackbarResult.ActionPerformed, result)
         }
@@ -110,7 +110,7 @@ class NearYouSnackbarHostTest {
     fun theCloseButton_dismisses() =
         runComposeUiTest {
             var result: SnackbarResult? = null
-            show(withDismissAction = true) { result = it }
+            show(withButtons = true) { result = it }
             onNodeWithContentDescription("Tutup").performClick()
             waitForIdle()
             assertEquals(SnackbarResult.Dismissed, result)
