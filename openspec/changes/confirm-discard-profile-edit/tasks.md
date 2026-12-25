@@ -6,10 +6,10 @@
 
 ## 2. Gates
 
-- [ ] 2.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` and the three mobile unit test variants
-- [ ] 2.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac
+- [x] 2.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` and the three mobile unit test variants
+- [x] 2.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac
 
 ## 3. Verification
 
 - [ ] 3.1 Emulator with a local backend and invented accounts: every scenario that a hand can reach, light and dark, text size 200%
-- [ ] 3.2 Independent review of the diff, findings applied
+- [x] 3.2 Independent review of the diff, findings applied
