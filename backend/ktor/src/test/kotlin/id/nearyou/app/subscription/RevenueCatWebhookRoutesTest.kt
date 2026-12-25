@@ -528,6 +528,40 @@ class RevenueCatWebhookRoutesTest : StringSpec({
         }
     }
 
+    // The RevenueCat project keeps an active subscription with its account (#770), so a move changes no status.
+    "a TRANSFER between two users → 200 ignored, no status change, no writes, logged by rc_event_id only" {
+        val from = seedUser(status = "premium_active")
+        val to = seedUser(status = "free")
+        val rcId = "rc_transfer_${UUID.randomUUID()}"
+        val logger = LoggerFactory.getLogger("id.nearyou.app.subscription.RevenueCatWebhookRoutes") as LogbackLogger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            withApp {
+                // RevenueCat sends no app_user_id with this type.
+                val resp =
+                    createClient { install(ClientCN) { json() } }.post("/internal/revenuecat-webhook") {
+                        header(HttpHeaders.Authorization, "Bearer $TEST_BEARER")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"event":{"type":"TRANSFER","id":"$rcId","transferred_from":["$from"],"transferred_to":["$to"]}}""")
+                    }
+                resp.status shouldBe HttpStatusCode.OK
+                Json.parseToJsonElement(resp.bodyAsText()).jsonObject["status"]!!.jsonPrimitive.content shouldBe "ignored"
+            }
+            status(from) shouldBe "premium_active"
+            status(to) shouldBe "free"
+            countEvents(rcId) shouldBe 0
+            val lines = appender.list.map { it.formattedMessage }
+            lines.count { it == "event=revenuecat_transfer_ignored rc_event_id=$rcId" } shouldBe 1
+            lines.none { it.contains("$from") || it.contains("$to") } shouldBe true
+        } finally {
+            logger.detachAppender(appender)
+            appender.stop()
+            cleanup(from)
+            cleanup(to)
+        }
+    }
+
     "5.2 CANCELLATION for an unknown user → UnknownUser, no writes (self-assign existence path)" {
         val orphan = UUID.randomUUID()
         // Exercises the newStatus=null (cancellation) self-assign UPDATE on a

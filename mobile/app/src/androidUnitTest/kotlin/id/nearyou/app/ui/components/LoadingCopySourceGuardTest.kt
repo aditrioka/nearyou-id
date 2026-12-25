@@ -23,7 +23,7 @@ class LoadingCopySourceGuardTest {
                 "GuestFeed.kt",
                 "NearbyTimelineScreen.kt",
                 "ProfilePostsSection.kt",
-                "SearchStates.kt",
+                "SearchScreen.kt",
             ),
             users,
             "a surface that loads no posts says Res.string.loading",

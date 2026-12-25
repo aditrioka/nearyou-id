@@ -4,6 +4,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,7 +42,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
-private const val TITLE = "Buat postingan"
 private const val PLACEHOLDER = "Apa yang sedang terjadi di sekitarmu?"
 private const val COUNTER_ZERO = "0/280"
 private const val CTA_POST = "Posting"
@@ -59,8 +60,8 @@ private const val POST_CAP_19M =
 /**
  * iOS counterpart to the Robolectric `PostCreationScreenTest` (#174) — the composer flow run natively on
  * the iOS simulator, mirroring the [id.nearyou.app.screens.timeline.NearbyTimelineFlowIosTest] parity
- * shape: initial render, the CTA-enable gate + counter, loading, an outcome banner, the location settings
- * CTA, network error + retry, success → pop (no id rendered), the Free post cap dialog, and the Premium /
+ * shape: initial render, the question before a draft is lost, the CTA-enable gate + counter, loading, an
+ * outcome banner, the location settings CTA, network error + retry, success → pop (no id rendered), the Free post cap dialog, and the Premium /
  * Free image-attach gate. Reuses the commonTest fakes. The layout-bounds and real-repository PII-echo
  * cases stay in the Android suite (JVM-only MockEngine idiom + bounds already covered there).
  */
@@ -93,11 +94,10 @@ class PostCreationFlowIosTest {
     fun tearDown() = stopFlowTestKoin()
 
     @Test
-    fun initialRender_showsTitlePlaceholderChipNoteZeroCounterDisabledCta() {
+    fun initialRender_showsPlaceholderChipNoteZeroCounterDisabledCta() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
-            onNodeWithText(TITLE).assertExists()
             onNodeWithText(PLACEHOLDER).assertExists()
             onNodeWithText(LOCATION_CHIP).assertExists()
             onNodeWithText(PRIVACY_NOTE).assertExists()
@@ -106,9 +106,9 @@ class PostCreationFlowIosTest {
         }
     }
 
-    // #574 (mockup frame 6): the app-bar ✕ closes without a post; "Posting" sits in the bar; the self avatar leads.
+    // The ✕ asks before a draft is lost; "Buang" closes without a post.
     @Test
-    fun closeTap_invokesOnClose_andNeverTheSuccessPop() {
+    fun closeTap_withADraft_asksFirst_thenInvokesOnClose() {
         var closed = 0
         var created = 0
         installKoin(FakeCreatePostFlow())
@@ -118,6 +118,10 @@ class PostCreationFlowIosTest {
             }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("draf")
             onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            waitForIdle()
+            onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertExists()
+            assertEquals(0, closed)
+            onNodeWithText("Buang").performClick() // post_create_discard_confirm
             waitForIdle()
             assertEquals(1, closed)
             assertEquals(0, created)
@@ -291,8 +295,10 @@ class PostCreationFlowIosTest {
             setContent {
                 KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated++ }) } }
             }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag(POST_ATTACH_IMAGE_TAG) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
             waitForIdle()
             assertEquals(1, picker.pickInvocationCount, "a Premium viewer's attach invokes the picker")
             assertEquals(0, activated, "a Premium viewer is NOT routed to the paywall")
@@ -315,8 +321,10 @@ class PostCreationFlowIosTest {
                     }
                 }
             }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag(POST_ATTACH_IMAGE_TAG) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
             waitForIdle()
             assertEquals(0, picker.pickInvocationCount, "a Free viewer's attach must NOT invoke the picker")
             assertEquals(listOf(PaywallEntry.IMAGE_ATTACH), activated)

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -645,10 +646,12 @@ class NearbyTimelineScreenTest {
             setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
+            onNodeWithContentDescription("Suka, 13 suka").assertExists()
             assertEquals(listOf("p1" to false), likeFake.invocations, "the like direction is the card's current state")
         }
     }
@@ -668,6 +671,7 @@ class NearbyTimelineScreenTest {
             onNodeWithText(capDialogBody).assertExists()
             onNodeWithText("Batas harian tercapai").assertExists()
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             // Tutup clears the one-shot state; the dialog does not re-show on recomposition.
             onNodeWithTag(DAILY_CAP_DIALOG_CLOSE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(DAILY_CAP_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }

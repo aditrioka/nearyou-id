@@ -33,7 +33,7 @@ class FakePostDetailFlow(
     private val deleteOutcome: ReplyDeleteOutcome = ReplyDeleteOutcome.Deleted,
     private val toggleGate: CompletableDeferred<Unit>? = null,
     private val replyGate: CompletableDeferred<Unit>? = null,
-    private val deleteGate: CompletableDeferred<Unit>? = null,
+    var deleteGate: CompletableDeferred<Unit>? = null,
     // When set, every loadMoreReplies call suspends on it AFTER recording its cursor (a test holds a page
     // in flight, moves the list, then releases it).
     private val loadMoreGate: CompletableDeferred<Unit>? = null,
@@ -54,6 +54,9 @@ class FakePostDetailFlow(
 
     var likeCountCount: Int = 0
         private set
+
+    /** When set, [likeCount] suspends on it, so a test can tap like before the count arrives. */
+    var likeCountGate: CompletableDeferred<Unit>? = null
 
     var lastToggleCurrentlyLiked: Boolean? = null
         private set
@@ -112,6 +115,7 @@ class FakePostDetailFlow(
 
     override suspend fun likeCount(postId: String): LikeCountOutcome {
         likeCountCount++
+        likeCountGate?.await()
         return likeCountOutcome
     }
 

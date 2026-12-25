@@ -1,23 +1,39 @@
 package id.nearyou.app.screens.post
 
 import android.os.Looper
+import androidx.activity.ComponentDialog
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
@@ -42,6 +58,7 @@ import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
@@ -50,6 +67,7 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.StubLocationProvider
+import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
@@ -69,6 +87,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import org.jetbrains.compose.resources.stringResource
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
@@ -79,6 +98,8 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,8 +131,14 @@ private const val POST_CAP_19M =
 private const val LOCATION_CHIP = "Lokasi saat ini"
 private const val PRIVACY_NOTE = "Lokasi kamu disamarkan sebelum tampil ke pengguna lain"
 
-// image-attached-posts: the attach affordance label.
-private const val ATTACH_IMAGE = "Tambah gambar"
+private const val ATTACH_IMAGE_CD = "Tambah gambar ke postingan" // post_create_attach_image_cd
+private const val UPLOADING = "Mengunggah gambar…" // post_create_image_uploading
+
+// The question before a draft is lost.
+private const val DISCARD_TITLE = "Buang postingan ini?"
+private const val DISCARD_BODY = "Tulisanmu belum diposting dan akan hilang."
+private const val DISCARD_CONFIRM = "Buang"
+private const val DISCARD_KEEP = "Lanjut menulis"
 
 // A 201 create body that ECHOES the author's actual coordinate — the minimal CreatedPostDto reads
 // only `id`, so neither -6.21 nor 106.85 must ever reach the rendered tree (PII discipline).
@@ -122,7 +149,7 @@ private const val ECHO_COORD_201_BODY =
 /**
  * Render + interaction coverage of `PostCreationScreen` via the Robolectric-backed CMP UI runner
  * (task 7.3), migrated off Voyager. The composer is composed directly with a recording `onPostCreated`
- * callback (the Nav3 pop is `backStack.removeLastOrNull()`, wired by `appEntryProvider`; the screen's
+ * callback (the Nav3 pop is `backStack.close(PostCreationRoute)`, wired by `appEntryProvider`; the screen's
  * contract is "Success → invoke onPostCreated", which the recording callback asserts — the spec § "Success
  * pops back to the home surface" explicitly allows a recording pop callback). The outcome→state
  * projection is covered purely by `PostCreationUiStateTest`; this suite verifies the composable renders
@@ -154,6 +181,7 @@ class PostCreationScreenTest {
         confirmedPurchase: Boolean = false,
         // #574: a failed on-entry self read leaves the composer with no self avatar.
         selfReadFails: Boolean = false,
+        selfReadGate: CompletableDeferred<Unit>? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         fakeController = FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
@@ -168,6 +196,7 @@ class PostCreationScreenTest {
                     single { uploader }
                     single<ProfileFlow> {
                         FakeProfileFlow(profileOutcome = if (selfReadFails) ProfileOutcome.NetworkError else ProfileOutcome.Loaded(profile))
+                            .apply { loadGate = selfReadGate }
                     }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
                     single { SelfProfileCache() }
@@ -184,46 +213,143 @@ class PostCreationScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
+    /** The image action is always there; it works once the on-entry status read has answered. */
+    private fun ComposeUiTest.awaitAttachEnabled() =
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasTestTag(POST_ATTACH_IMAGE_TAG) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
     @Test
-    fun initialRender_showsTitlePlaceholderZeroCounterDisabledCta() {
+    fun initialRender_showsPlaceholderZeroCounterDisabledCta_namesTheScreen_andFocusesTheField() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
-            onNodeWithText(TITLE).assertExists()
+            onNodeWithText(TITLE).assertDoesNotExist() // no visible title, but a name for screen readers
+            onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, TITLE)).assertExists()
             onNodeWithText(PLACEHOLDER).assertExists()
             onNodeWithText(COUNTER_ZERO).assertExists()
             onNodeWithText(CTA_POST).assertIsNotEnabled()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag(POST_CONTENT_FIELD_TAG) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 
-    // mobile-mockup-visual-conformance § "Location chip and privacy note are rendered with static
-    // copy only" + § "Counter renders in the bottom composer bar"; image-attached-posts § "A Premium
-    // image-attach affordance is rendered" (REPLACES the prior no-attachment-toolbar negative guard).
+    // mobile-post-creation § "Location label and privacy note are rendered with static copy only" + § "The tools stand in
+    // one bar at the bottom".
     @Test
-    fun chipAndPrivacyNote_renderStaticCopy_counterInBottomBar_imageAttachAffordancePresent() {
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theToolsStandInOneBarAtTheBottom() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
-            // The attach affordance appears once the on-entry Premium gate resolves — wait for it.
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            // Chip + note render the static catalog copy (no coordinate/city — the only location
-            // strings on screen are these two fixed values).
-            onNodeWithText(LOCATION_CHIP).assertExists()
-            onNodeWithText(PRIVACY_NOTE).assertExists()
-            // Counter sits in the bottom composer bar — below the privacy note, the LAST content
-            // element (strictly stronger than the spec's below-the-field clause: the pre-change
-            // layout, counter directly under the field, fails this; AppShellScreenTest bounds idiom).
-            val noteBottom = onNodeWithText(PRIVACY_NOTE).getUnclippedBoundsInRoot().bottom
-            val counterTop = onNodeWithText(COUNTER_ZERO).getUnclippedBoundsInRoot().top
-            assertTrue(
-                counterTop >= noteBottom,
-                "the counter must sit in the bottom composer bar, below the privacy note " +
-                    "(counterTop=$counterTop, noteBottom=$noteBottom)",
-            )
-            // image-attached-posts: the composer now SURFACES the image-attach affordance (the activated
-            // mockup frame 6 image button) — its label + the test-tagged trigger are present.
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).assertExists()
-            onNodeWithText(ATTACH_IMAGE).assertExists()
+            awaitAttachEnabled()
+            // The only location strings on screen are these two fixed values: no coordinate, no city.
+            val field = onNodeWithTag(POST_CONTENT_FIELD_TAG).getUnclippedBoundsInRoot()
+            val note = onNodeWithText(PRIVACY_NOTE).getUnclippedBoundsInRoot()
+            assertTrue(note.top >= field.bottom, "the note $note is below the field $field")
+            val image =
+                onNodeWithContentDescription(
+                    ATTACH_IMAGE_CD,
+                ).assertTouchHeightIsEqualTo(48.dp).assertTouchWidthIsEqualTo(48.dp).getUnclippedBoundsInRoot()
+            val location = onNodeWithText(LOCATION_CHIP).getUnclippedBoundsInRoot()
+            val counter = onNodeWithText(COUNTER_ZERO).getUnclippedBoundsInRoot()
+            for (tool in listOf(image, location, counter)) assertTrue(tool.top >= note.bottom, "$tool is below the note $note")
+            assertTrue(image.right <= location.left && location.right <= counter.left, "image $image, place $location, counter $counter")
+            assertEquals((location.top + location.bottom).value, (counter.top + counter.bottom).value, 2f, "on one line")
+            assertEquals((image.top + image.bottom).value, (counter.top + counter.bottom).value, 2f, "on one line")
+        }
+    }
+
+    // mobile-image-attachment § "The attach action waits for the status and allows one image".
+    @Test
+    fun theAttachAction_waitsForTheStatus_allowsOneImage_andKeepsItsPlace() {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(FakeCreatePostFlow(), selfReadGate = gate)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            val attach = onNodeWithTag(POST_ATTACH_IMAGE_TAG)
+            val place = attach.assertIsNotEnabled().getUnclippedBoundsInRoot()
+            gate.complete(Unit)
+            awaitAttachEnabled()
+            assertEquals(place, attach.getUnclippedBoundsInRoot())
+            attach.performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_IMAGE_REMOVE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(place, attach.assertIsNotEnabled().getUnclippedBoundsInRoot())
+            // The preview stands below the text, in the scrolling part.
+            val field = onNodeWithTag(POST_CONTENT_FIELD_TAG).getUnclippedBoundsInRoot()
+            assertTrue(onNodeWithTag(POST_IMAGE_PREVIEW_TAG).getUnclippedBoundsInRoot().top >= field.bottom)
+            onNodeWithTag(POST_IMAGE_REMOVE_TAG).performScrollTo().performClick()
+            awaitAttachEnabled()
+            assertEquals(place, attach.getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test
+    fun theAttachAction_isDisabledWhileAnImageUploads() {
+        installKoin(FakeCreatePostFlow(), uploader = FakeImageUploadRepository(suspendForever = true))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            awaitAttachEnabled()
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(UPLOADING).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).assertIsNotEnabled()
+        }
+    }
+
+    // mobile-post-creation § "A new error is scrolled into view".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aNewErrorIsScrolledIntoView() {
+        installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.NetworkError))
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                            PostCreationScreen(onClose = {}, onPostCreated = {})
+                        }
+                    }
+                }
+            }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("a\n".repeat(140))
+            waitForIdle()
+            onNodeWithText(CTA_POST).performClick()
+            waitForIdle()
+            onNodeWithText(ERR_NETWORK).assertIsDisplayed()
+            onNodeWithText(RETRY).assertIsDisplayed()
+        }
+    }
+
+    // mobile-post-creation § "The bar stays complete at 200% text".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theBarStaysCompleteAt200PercentText() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                            PostCreationScreen(onClose = {}, onPostCreated = {})
+                        }
+                    }
+                }
+            }
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            val texts = listOf(PRIVACY_NOTE, LOCATION_CHIP, COUNTER_ZERO).map { onNodeWithText(it) }
+            for (tool in texts + onNodeWithTag(POST_ATTACH_IMAGE_TAG)) {
+                val bounds = tool.getUnclippedBoundsInRoot()
+                assertTrue(
+                    bounds.left >= screen.left && bounds.right <= screen.right && bounds.bottom <= screen.bottom && bounds.top > screen.top,
+                    "$bounds is inside the screen $screen",
+                )
+            }
+            val submit = onNodeWithTag(POST_SUBMIT_TAG).getUnclippedBoundsInRoot()
+            assertTrue(submit.top >= 0.dp && submit.bottom <= BarHeight, "$submit is inside the bar")
         }
     }
 
@@ -264,22 +390,129 @@ class PostCreationScreenTest {
         }
     }
 
-    // #574 (mockup frame 6): the full-screen-dialog app bar — the shared ✕ closes, "Posting" lives in the bar.
+    // mobile-post-creation § "Leaving the composer asks before a draft is lost".
     @Test
-    fun closeTap_invokesOnClose_andNeverTheSuccessPop() {
+    fun closeWithADraft_asksFirst_andBothAnswersWork() {
         var closed = 0
         var created = 0
-        installKoin(FakeCreatePostFlow())
+        val flow = FakeCreatePostFlow()
+        installKoin(flow)
         runComposeUiTest {
             setContent {
                 KoinContext { NearYouTheme { PostCreationScreen(onClose = { closed++ }, onPostCreated = { created++ }) } }
             }
-            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("draf")
-            onNodeWithContentDescription(CLOSE_CD).assertExists()
-            onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithContentDescription(CLOSE_CD).performClick()
+            onNodeWithText(DISCARD_TITLE).assertExists()
+            onNodeWithText(DISCARD_BODY).assertExists()
+            assertEquals(0, closed, "the composer is still open")
+
+            onNodeWithText(DISCARD_KEEP).performClick()
             waitForIdle()
-            assertEquals(1, closed, "the ✕ invokes onClose once")
+            onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertTextEquals("halo")
+
+            onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            onNodeWithText(DISCARD_CONFIRM).performClick()
+            waitForIdle()
+            assertEquals(1, closed, "Buang closes the composer once")
             assertEquals(0, created, "closing is not a successful post (no feed-reload signal)")
+            assertEquals(0, flow.submitInvocationCount, "no post is sent")
+        }
+    }
+
+    @Test
+    fun systemBackWithADraft_asksFirst_andBackOnTheDialogKeepsTheText() {
+        installKoin(FakeCreatePostFlow())
+        val systemBack = FakeSystemBack()
+        val below = PaywallRoute(PaywallEntry.POST_CAP)
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { TestNavHost(below, PostCreationRoute, onBackStack = { backStack = it }) }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            waitForIdle()
+            runOnUiThread { systemBack.back() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CREATE_DISCARD_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf(below, PostCreationRoute), backStack.toList())
+
+            runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CREATE_DISCARD_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertTextEquals("halo")
+            assertEquals(2, backStack.size)
+        }
+    }
+
+    @Test
+    fun withoutText_theCloseAndSystemBackLeaveAtOnce() {
+        for (text in listOf("", "   ")) {
+            for (byBack in listOf(false, true)) {
+                installKoin(FakeCreatePostFlow())
+                val systemBack = FakeSystemBack()
+                val below = PaywallRoute(PaywallEntry.POST_CAP)
+                lateinit var backStack: NavBackStack<NavKey>
+                runComposeUiTest {
+                    setContent {
+                        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                            KoinContext { TestNavHost(below, PostCreationRoute, onBackStack = { backStack = it }) }
+                        }
+                    }
+                    waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+                    if (text.isNotEmpty()) onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput(text)
+                    waitForIdle()
+                    if (byBack) runOnUiThread { systemBack.back() } else onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+                    waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+                    onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aPostInFlight_leavesAtOnce_withoutAQuestion() {
+        for (byBack in listOf(false, true)) {
+            installKoin(FakeCreatePostFlow(suspendForever = true))
+            val systemBack = FakeSystemBack()
+            val below = PaywallRoute(PaywallEntry.POST_CAP)
+            lateinit var backStack: NavBackStack<NavKey>
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                        KoinContext { TestNavHost(below, PostCreationRoute, onBackStack = { backStack = it }) }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+                onNodeWithText(CTA_POST).performClick()
+                onNodeWithText(LOADING).assertExists()
+                if (byBack) runOnUiThread { systemBack.back() } else onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+                waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+                onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            }
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun systemBack_isNotTheComposersWhileAnotherScreenIsOverIt() {
+        installKoin(FakeCreatePostFlow())
+        val systemBack = FakeSystemBack()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, isTopEntry = false) } }
+                }
+            }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            waitForIdle()
+            runOnUiThread { systemBack.back() }
+            waitForIdle()
+            assertEquals(1, systemBack.leftTheApp, "the composer let it pass")
+            onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
         }
     }
 
@@ -318,8 +551,8 @@ class PostCreationScreenTest {
         installKoin(FakeCreatePostFlow(), selfReadFails = true)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
-            // The failed read resolves the gate to Free, which renders the attach affordance — then assert.
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // The failed read resolves the gate to Free, which enables the image action — then assert.
+            awaitAttachEnabled()
             onAllNodesWithTag(POST_CREATE_AVATAR_TAG).assertCountEquals(0)
             onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists()
         }
@@ -413,8 +646,9 @@ class PostCreationScreenTest {
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
             // Success → the composer invokes its pop callback (appEntryProvider wires it to
-            // backStack.removeLastOrNull()).
+            // backStack.close(PostCreationRoute)).
             assertEquals(1, popped, "Success invokes the pop callback exactly once")
+            onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist() // a posted draft is not lost
             // PII: the success post id is never rendered.
             onNodeWithText("SECRET-POST-ID-9999", substring = true).assertDoesNotExist()
         }
@@ -491,11 +725,8 @@ class PostCreationScreenTest {
                     NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activatedPremium++ }) }
                 }
             }
-            // The affordance appears only once the on-entry Premium gate resolves — waiting for it makes the
-            // subsequent tap deterministically dispatch the Premium branch (the ProfileScreenTest idiom for
-            // VM async state).
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
+            awaitAttachEnabled()
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
             waitForIdle()
             assertEquals(
                 1,
@@ -517,8 +748,8 @@ class PostCreationScreenTest {
                     NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated += it }) }
                 }
             }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
+            awaitAttachEnabled()
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
             waitForIdle()
             assertEquals(0, picker.pickInvocationCount, "a Free viewer's attach must NOT invoke the picker")
             assertEquals(listOf(PaywallEntry.IMAGE_ATTACH), activated, "a Free viewer is routed to the paywall as IMAGE_ATTACH")
@@ -538,8 +769,8 @@ class PostCreationScreenTest {
                     NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated += it }) }
                 }
             }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
+            awaitAttachEnabled()
+            onNodeWithTag(POST_ATTACH_IMAGE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PREMIUM_ACTIVATING_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PREMIUM_ACTIVATING_DIALOG_CLOSE_TAG).performClick()
             waitForIdle()

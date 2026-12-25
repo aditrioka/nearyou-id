@@ -10,17 +10,20 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -42,6 +45,7 @@ import id.nearyou.app.profile.FollowToggleOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.FollowToggle
 import id.nearyou.app.ui.components.UserRow
 import kotlinx.coroutines.CompletableDeferred
@@ -59,6 +63,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val OWNER = "Sari Uji"
 private const val ROW_UUID = "11111111-1111-1111-1111-111111111111"
 
 /**
@@ -76,7 +81,7 @@ private const val ROW_UUID = "11111111-1111-1111-1111-111111111111"
 class FollowListScreenTest {
     private fun installKoin(
         fake: FakeFollowListFlow,
-        profile: FakeProfileFlow = FakeProfileFlow(),
+        profile: FakeProfileFlow = ownersProfile(),
     ): FakeFollowListFlow {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
@@ -89,6 +94,13 @@ class FollowListScreenTest {
         }
         return fake
     }
+
+    /** Every profile read answers with the lists' owner, whose name is in no row. */
+    private fun ownersProfile(followOutcome: FollowToggleOutcome = FollowToggleOutcome.Followed) =
+        FakeProfileFlow(
+            profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("p1").copy(displayName = OWNER)),
+            followOutcome = followOutcome,
+        )
 
     private fun ComposeUiTest.showList(onOpenProfile: (String) -> Unit = {}) {
         setContent {
@@ -187,6 +199,52 @@ class FollowListScreenTest {
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Belum mengikuti siapa pun").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Belum mengikuti siapa pun").assertExists()
+        }
+
+    @Test
+    fun theBar_hasTheNameOfTheListsOwner() =
+        runComposeUiTest {
+            installKoin(FakeFollowListFlow().apply { responder = { _, _ -> page(rakaRow()) } })
+            showList()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(OWNER).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(onNodeWithText(OWNER).getUnclippedBoundsInRoot().bottom <= BarHeight)
+            onNodeWithContentDescription("Kembali").assertIsDisplayed()
+        }
+
+    @Test
+    fun aFailedReadOfTheOwner_leavesTheListAlone() =
+        runComposeUiTest {
+            installKoin(
+                FakeFollowListFlow().apply { responder = { _, _ -> page(rakaRow()) } },
+                FakeProfileFlow(profileOutcome = ProfileOutcome.NetworkError),
+            )
+            showList()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Raka Pratama").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(FOLLOW_LIST_BACK_TAG).assertIsDisplayed()
+            onNode(isHeading()).assertDoesNotExist()
+            onNodeWithTag(FOLLOW_LIST_STATE_TAG).assertDoesNotExist()
+        }
+
+    // mobile-design-system § "List states share one centered look": also at 200% on a low screen.
+    @Test
+    @Config(qualifiers = "w360dp-h360dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aFailedList_canBeRetriedOnALowScreenWithLargeText() =
+        runComposeUiTest {
+            val lists = installKoin(FakeFollowListFlow().apply { responder = { _, _ -> FollowListOutcome.NetworkError } })
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    KoinContext {
+                        NearYouTheme {
+                            FollowListScreen(userId = "p1", initialTab = FollowListTab.Followers, onBack = {}, onOpenProfile = {})
+                        }
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Coba lagi").fetchSemanticsNodes().isNotEmpty() }
+            lists.responder = { _, _ -> page(rakaRow()) }
+            onNodeWithText("Coba lagi").performScrollTo().assertIsDisplayed().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Raka Pratama").fetchSemanticsNodes().isNotEmpty() }
         }
 
     @Test
@@ -337,7 +395,7 @@ class FollowListScreenTest {
     @Test
     fun toggleLabels_followTheViewerFollowState_perRow() =
         runComposeUiTest {
-            val profile = FakeProfileFlow()
+            val profile = ownersProfile()
             installKoin(
                 FakeFollowListFlow().apply {
                     responder = { _, _ ->
@@ -355,15 +413,15 @@ class FollowListScreenTest {
             toggles.assertCountEquals(2)
             toggles[0].assertTextEquals("Ikuti") // Raka — not followed
             toggles[1].assertTextEquals("Mengikuti") // Sari — followed
-            // ON_RESUME fired on first composition, but no row was opened → no re-read.
-            assertEquals(0, profile.loadCalls)
+            // ON_RESUME fired on first composition, but no row was opened → only the owner's name was read.
+            assertEquals(listOf("p1"), profile.loadedUserIds)
         }
 
     @Test
     fun toggleTap_flipsTheLabel_disablesWhileInFlight_andDoesNotNavigate() =
         runComposeUiTest {
             var opened: String? = null
-            val profile = FakeProfileFlow(followOutcome = FollowToggleOutcome.Followed).apply { actionGate = CompletableDeferred() }
+            val profile = ownersProfile().apply { actionGate = CompletableDeferred() }
             installKoin(
                 FakeFollowListFlow().apply {
                     responder = { _, _ -> page(rakaRow()) }
@@ -389,7 +447,7 @@ class FollowListScreenTest {
     fun rowTap_thenResume_reReadsThatRowAndPatchesIt() {
         val profile =
             FakeProfileFlow(
-                profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = ROW_UUID, followedByViewer = true)),
+                ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(ROW_UUID, followedByViewer = true).copy(displayName = OWNER)),
             )
         installKoin(FakeFollowListFlow().apply { responder = { _, _ -> page(rakaRow()) } }, profile)
         val owner =
@@ -416,7 +474,7 @@ class FollowListScreenTest {
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Raka Pratama").fetchSemanticsNodes().isNotEmpty() }
-            assertEquals(0, profile.loadCalls)
+            assertEquals(listOf("p1"), profile.loadedUserIds)
 
             // The row opens Raka's profile (the user follows there), then the user comes back.
             onNodeWithText("Raka Pratama").performClick()
@@ -424,8 +482,7 @@ class FollowListScreenTest {
             owner.registry.currentState = Lifecycle.State.CREATED
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Mengikuti").fetchSemanticsNodes().size == 2 }
-            assertEquals(1, profile.loadCalls)
-            assertEquals(ROW_UUID, profile.loadedUserId)
+            assertEquals(listOf("p1", ROW_UUID), profile.loadedUserIds)
             onNodeWithTag(FOLLOW_LIST_TOGGLE_TAG).assertTextEquals("Mengikuti")
         }
     }
@@ -461,7 +518,7 @@ class FollowListScreenTest {
                         page(FollowListUser("u-a", "raka.jkt", "Raka Pratama", isPremium = false, followedByViewer = false, isSelf = false))
                     }
                 },
-                FakeProfileFlow(followOutcome = FollowToggleOutcome.RateLimited(retryAfterSeconds = 60)),
+                ownersProfile(followOutcome = FollowToggleOutcome.RateLimited(retryAfterSeconds = 60)),
             )
             showList()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Ikuti").fetchSemanticsNodes().isNotEmpty() }
@@ -497,6 +554,6 @@ class FollowListScreenTest {
         }
 
     @Test
-    fun followToggle_isAsTallAsBeforeUpToTheNormalTextSize() =
-        listOf(0.85f, 1f).forEach { scale -> toggleAndLabelHeights(scale) { toggle, _ -> assertEquals(34.dp, toggle) } }
+    fun followToggle_is36HighUpToTheNormalTextSize() =
+        listOf(0.85f, 1f).forEach { scale -> toggleAndLabelHeights(scale) { toggle, _ -> assertEquals(36.dp, toggle) } }
 }

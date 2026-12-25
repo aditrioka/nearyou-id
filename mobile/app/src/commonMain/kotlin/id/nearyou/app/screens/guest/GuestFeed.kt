@@ -3,12 +3,14 @@ package id.nearyou.app.screens.guest
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.ListCenteredMessageState
@@ -76,10 +78,17 @@ internal fun GuestFeed(
                     listTag = GUEST_FEED_LIST_TAG,
                     cardTag = GUEST_POST_CARD_TAG,
                     footer = {
+                        // Centered (mockup frame 21), but always 8 dp clear of the composer button above the list, which
+                        // is 56 dp wide with a 16 dp margin. A narrow screen moves the button to the left before it wraps.
+                        val shift = with(LocalDensity.current) { 64.dp.roundToPx() }
                         ListStateButton(
                             text = stringResource(Res.string.guest_feed_login_for_more),
                             onClick = onLogin,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, top = 16.dp, end = 80.dp, bottom = 16.dp)
+                                    .wrapContentWidth({ width, space, _ -> minOf((space + shift - width) / 2, space - width) }),
                         )
                     },
                 )

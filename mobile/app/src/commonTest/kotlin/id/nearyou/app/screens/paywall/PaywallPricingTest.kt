@@ -20,10 +20,25 @@ class PaywallPricingTest {
     @Test
     fun weeklyCarriesPerDayBaselineAndNoAnchor() {
         val w = derivePaywallPricing(listOf(weekly, monthly, yearly)).single { it.period == PaywallPeriod.WEEKLY }
-        assertEquals(9_900_000_000L / 7, w.perDayMicros)
+        // Rp1.414,29 a day, shown as Rp1.414.
+        assertEquals(1_414_000_000L, w.perDayMicros)
         assertNull(w.anchorMicros)
         assertNull(w.savingsPercent)
     }
+
+    @Test
+    fun perDayRoundsToTheNearestWholeUnit() {
+        // Rp12.000 / 7 = 1.714,29 and Rp9.904 / 7 = 1.414,86.
+        assertEquals(1_714_000_000L, perDayOf(12_000_000_000L))
+        assertEquals(1_415_000_000L, perDayOf(9_904_000_000L))
+    }
+
+    @Test
+    fun aSmallPerDayAmountKeepsItsCents() {
+        assertEquals(4_990_000L / 7, perDayOf(4_990_000L))
+    }
+
+    private fun perDayOf(weekMicros: Long) = derivePaywallPricing(listOf(pkg(PaywallPeriod.WEEKLY, weekMicros, "x"))).single().perDayMicros
 
     @Test
     fun monthlyAnchorIsFourWeeksWithRoundedSavings() {

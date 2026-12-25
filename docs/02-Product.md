@@ -40,7 +40,7 @@ Losing the Google/Apple account means losing the NearYouID account — by design
 
 **Premium badge** (`content-author-premium-badge`): the star next to a Premium user's name shows on their profile, in the follow lists, username suggestions and chat, and on their posts and replies: every feed and profile card, search results and post detail. It follows the active subscription. During a payment retry the user keeps Premium features but the badge is off everywhere.
 
-**Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar, name, Premium badge, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Pengikut / Mengikuti counts (the post count covers the same visible set the list shows). Below the header:
+**Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar with the actions beside it (own profile: "Edit Profil" and Settings; another user: "Kirim pesan" and "Ikuti"), the name with the Premium star, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Mengikuti / Pengikut counts in one line (the post count covers the same visible set the list shows). Below the header:
 
 - **Postingan** (every profile) — the user's posts, newest first, paginated. Another user's list is gated by the private profile: an effectively-private user's posts are listed only to followers; a non-follower sees the header and "Profil ini privat". Own cards carry "Hapus postingan"; another user's cards carry "Laporkan".
 - **Disukai** (own profile only) — the posts the user liked, most recently liked first, with the same block exclusion and private follower gate as the Postingan list. It is never shown on another user's profile.
@@ -99,7 +99,7 @@ All admin actions:
 
 > **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit. **Invariant (migrated from follow-up #332):** whoever adds a profile read-cache MUST bust it from the privacy-flip worker in the same flip.
 
-When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat `EXPIRATION` or grace elapse):
+When a user with `private_profile_opt_in = TRUE` downgrades to Free (grace elapse, or a RevenueCat `EXPIRATION` that no other Premium period outlasts):
 
 1. Webhook handler sets `users.privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` (idempotent via `COALESCE`; a deadline that passed while the account still read as premium counts as not set)
 2. Inserts a `notifications` row, `type = 'privacy_flip_warning'`, scheduled deadline in `body_data`

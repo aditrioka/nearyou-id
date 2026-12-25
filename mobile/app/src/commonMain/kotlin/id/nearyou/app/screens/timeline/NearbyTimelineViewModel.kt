@@ -30,6 +30,7 @@ import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
+import id.nearyou.app.ui.timeline.afterLikeChange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -127,7 +128,9 @@ class NearbyTimelineViewModel(
             likeFlow = likeFlow,
             scope = viewModelScope,
             idOf = { it.id },
-            setLiked = { post, liked -> post.copy(likedByViewer = liked) },
+            setLiked = { post, liked ->
+                post.copy(likedByViewer = liked, likeCount = post.likeCount.afterLikeChange(post.likedByViewer, liked))
+            },
             readPosts = { (_outcome.value as? NearbyTimelineOutcome.Loaded)?.posts },
             writePosts = { posts ->
                 val current = _outcome.value

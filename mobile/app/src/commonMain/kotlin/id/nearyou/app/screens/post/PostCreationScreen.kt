@@ -10,44 +10,47 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.compose.AsyncImage
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.profile.SelfProfileCache
@@ -57,11 +60,14 @@ import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.post.CreatePostFlow
 import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.screens.onboarding.announcePage
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.LetterAvatar
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.app.ui.components.PremiumActivatingDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
@@ -72,11 +78,13 @@ import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.ic_privacy_shield
 import id.nearyou.resources.generated.resources.location_open_settings
 import id.nearyou.resources.generated.resources.position_unavailable
-import id.nearyou.resources.generated.resources.post_create_attach_image
 import id.nearyou.resources.generated.resources.post_create_attach_image_cd
 import id.nearyou.resources.generated.resources.post_create_cap_upsell
-import id.nearyou.resources.generated.resources.post_create_char_counter
 import id.nearyou.resources.generated.resources.post_create_content_placeholder
+import id.nearyou.resources.generated.resources.post_create_discard_body
+import id.nearyou.resources.generated.resources.post_create_discard_confirm
+import id.nearyou.resources.generated.resources.post_create_discard_keep
+import id.nearyou.resources.generated.resources.post_create_discard_title
 import id.nearyou.resources.generated.resources.post_create_error_empty
 import id.nearyou.resources.generated.resources.post_create_error_location
 import id.nearyou.resources.generated.resources.post_create_error_moderated
@@ -99,9 +107,10 @@ import id.nearyou.resources.generated.resources.post_create_title
 import id.nearyou.resources.generated.resources.post_image_alt
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.theme.locationPin
-import id.nearyou.resources.theme.locationPinContainer
-import id.nearyou.resources.theme.onLocationPinContainer
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.rowSmall
 import id.nearyou.resources.theme.success
+import id.nearyou.resources.theme.topBarTitle
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -121,6 +130,9 @@ const val POST_CREATE_AVATAR_TAG: String = "postCreateAvatar"
 /** Test tag on the image-attach affordance (`image-attached-posts`, mockup frame 6 image button). */
 const val POST_ATTACH_IMAGE_TAG: String = "postAttachImage"
 
+/** Test tag on the question before a draft is lost. */
+const val POST_CREATE_DISCARD_DIALOG_TAG: String = "postCreateDiscardDialog"
+
 /** Test tag on the in-composer image preview thumbnail (present only on a successful upload). */
 const val POST_IMAGE_PREVIEW_TAG: String = "postImagePreview"
 
@@ -130,15 +142,17 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
 /**
  * The first content-creation surface — the post composer
  * ([PostCreationRoute][id.nearyou.app.screens.routing.PostCreationRoute]), appended to the back stack
- * by the home-surface FAB. Mockup frame 6 is a full-screen dialog (#574): an M3 `TopAppBar` with the shared
- * [CloseNavigationIcon] ✕ ([onClose]), the title, and the filled "Posting" CTA; below it the viewer's own
- * [LetterAvatar] beside a borderless multiline content field, the coral location chip (static label — no
- * city/coordinate) + the UU-PDP privacy note (mobile-mockup-visual-conformance), a **Premium image-attach
- * affordance** (image-attached-posts, the activated mockup frame 6 image button) with its two-step
- * upload → preview/remove sub-UI, and an outcome-driven error banner; the live Unicode-code-point `N/280`
- * counter sits right-aligned in the bottom composer bar. Everything renders under `NearYouTheme` (applied by
- * the host) with every string via `stringResource` (zero literals). The composer is a root-stack overlay, so
- * it owns its `Scaffold`; the bottom bar keeps itself above the navigation bar and the IME.
+ * by the home-surface FAB. Mockup frame 6 is a full-screen dialog (#574): the shared 48 dp bar with the ✕ ([onClose])
+ * and the filled "Posting" CTA; below it the viewer's own [LetterAvatar] beside a borderless field that takes the focus
+ * on entry, then the attached image (`mobile-image-attachment`: uploading, preview with remove, or a mapped error) and
+ * the outcome-driven error, all in the scrolling part; and directly above the keyboard the UU-PDP privacy note over one
+ * row with the image action, the static location label (no city, no coordinate) and the live Unicode-code-point `N/280`
+ * counter. Every string via `stringResource` (zero literals). The composer is a root-stack overlay, so it owns its
+ * `Scaffold`.
+ *
+ * Leaving with a draft (✕, system back, the back gesture) asks first ([DiscardDraftDialog]): the text is not saved
+ * anywhere. A blank text, also with an image attached, closes at once. So does a post on its way to the server: the
+ * question says that the text was not posted, and by then nobody can promise that.
  *
  * Layering (design D2): observes a route-scoped [PostCreationViewModel] (production deps: [CreatePostFlow],
  * [ImagePicker], [ImageUploader], [ProfileFlow], [SelfUserIdProvider], [SelfProfileCache]) through its one
@@ -159,15 +173,16 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  *
  * On `Success` the composer invokes [onPostCreated], wired by
  * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
- * `backStack.removeLastOrNull()` (the Nav3 equivalent of pop) to return to the home surface. [onClose] (the ✕)
+ * `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕)
  * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostCreationScreen(
     onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // Whether the composer is the last entry of the root back stack: system back belongs to the paywall over it first.
+    isTopEntry: Boolean = true,
 ) {
     val flow = koinInject<CreatePostFlow>()
     val imagePicker = koinInject<ImagePicker>()
@@ -185,7 +200,7 @@ fun PostCreationScreen(
     val uiState = state.form
 
     // Navigate from an effect (never mutate the back stack during composition). On Success the
-    // composer pops back to the home surface (via onPostCreated → backStack.removeLastOrNull()). The host
+    // composer pops back to the home surface (via onPostCreated → backStack.close). The host
     // (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the composer
     // itself stays feed-agnostic and emits no feed signal.
     LaunchedEffect(state.outcome) {
@@ -243,205 +258,231 @@ fun PostCreationScreen(
             }
         }
 
+    val asksFirst = state.content.isNotBlank() && !uiState.loading
+    // Not saveable: after a rotation the draft is still there and the question can be asked again.
+    var askDiscard by remember { mutableStateOf(false) }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = isTopEntry && asksFirst,
+        onBackCompleted = { askDiscard = true },
+    )
+    if (askDiscard) {
+        DiscardDraftDialog(
+            onDiscard = {
+                askDiscard = false
+                onClose()
+            },
+            onKeep = { askDiscard = false },
+        )
+    }
+
+    val focusRequester = remember { FocusRequester() }
+    val title = stringResource(Res.string.post_create_title)
+    // Once per composer: coming back from the paywall or a rotation does not open the keyboard again.
+    var focused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // The bar shows no title, so the screen says its name: Android by paneTitle, iOS by this call.
+        announcePage(title)
+        if (focused) return@LaunchedEffect
+        focused = true
+        // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
+        withFrameNanos {}
+        focusRequester.requestFocus()
+    }
+
     Scaffold(
+        modifier = Modifier.semantics { paneTitle = title },
         topBar = {
-            // Frame 6 .appbar: ✕ · title (spec-pinned post_create_title) · the filled "Posting" CTA, which keeps
-            // the projection's enable gate (blank / over-limit / in-flight / image uploading) and loading copy.
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(Res.string.post_create_title),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            NearYouTopBar(
+                navigationIcon = {
+                    CloseNavigationIcon(
+                        onClick = { if (asksFirst) askDiscard = true else onClose() },
+                        modifier = Modifier.testTag(POST_CREATE_CLOSE_TAG),
                     )
                 },
-                navigationIcon = {
-                    CloseNavigationIcon(onClick = onClose, modifier = Modifier.testTag(POST_CREATE_CLOSE_TAG))
-                },
                 actions = {
-                    Button(
+                    PillButton(
+                        text = ctaText,
                         onClick = viewModel::onSubmit,
-                        enabled = uiState.submitEnabled,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier.padding(end = 8.dp).testTag(POST_SUBMIT_TAG),
-                    ) {
-                        Text(text = ctaText)
-                    }
+                        enabled = uiState.submitEnabled,
+                        filled = true,
+                    )
                 },
-            )
+            ) {}
         },
         bottomBar = {
-            // Frame 6 .composer-bar: the outline-variant top rule + the right-aligned live counter, kept above
-            // the navigation bar and the IME.
-            Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    text = stringResource(Res.string.post_create_char_counter, uiState.charCount),
-                    style = MaterialTheme.typography.labelMedium,
-                    color =
-                        if (uiState.overLimit) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+            KeyboardBar {
+                PrivacyNote()
+                Row(
+                    modifier = Modifier.padding(start = 2.dp, end = 12.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The gate (Premium → picker, Free → paywall) lives in the VM. The button keeps its place while the
+                    // tier is not known yet and while the post has its one image.
+                    IconButton(
+                        onClick = viewModel::onAttachClick,
+                        enabled =
+                            state.isPremium != null &&
+                                (state.imageAttach == ImageAttachUiState.None || state.imageAttach is ImageAttachUiState.Failed),
+                        colors = writingIconColors(),
+                        modifier = Modifier.testTag(POST_ATTACH_IMAGE_TAG),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_post_image),
+                            contentDescription = stringResource(Res.string.post_create_attach_image_cd),
+                        )
+                    }
+                    LocationLabel(modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                    CharCounter(count = uiState.charCount, overLimit = uiState.overLimit)
+                }
             }
         },
     ) { padding ->
-        // The content scrolls when the banner + retry control + IME leave too little room.
-        Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        // Frame 6 .composer-body. It scrolls when a long text, an image or an error needs more room than the keyboard leaves.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .consumeWindowInsets(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
-            // Frame 6 .composer-body: the viewer's own 40 dp avatar (decorative — no semantics beyond its tag)
-            // beside the borderless multiline field. While the on-entry self read is pending (isPremium == null)
-            // its slot is held, so the field does not jump under the cursor when the avatar lands.
-            Row(verticalAlignment = Alignment.Top) {
-                val self = state.selfIdentity
-                if (self != null) {
-                    LetterAvatar(
-                        displayName = self.displayName,
-                        username = self.username,
-                        modifier = Modifier.clearAndSetSemantics { testTag = POST_CREATE_AVATAR_TAG },
-                    )
-                } else if (state.isPremium == null) {
-                    Spacer(Modifier.size(40.dp))
-                }
-                TextField(
+            // Decorative: no semantics beyond its tag. While the on-entry self read is pending (isPremium == null) its
+            // slot is held, so the field does not jump under the cursor when the avatar lands.
+            val self = state.selfIdentity
+            if (self != null) {
+                LetterAvatar(
+                    displayName = self.displayName,
+                    username = self.username,
+                    modifier = Modifier.clearAndSetSemantics { testTag = POST_CREATE_AVATAR_TAG },
+                )
+            } else if (state.isPremium == null) {
+                Spacer(Modifier.size(40.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                PlainTextField(
                     value = state.content,
                     onValueChange = viewModel::onContentChange,
-                    placeholder = { Text(text = stringResource(Res.string.post_create_content_placeholder)) },
+                    placeholder = stringResource(Res.string.post_create_content_placeholder),
                     enabled = !uiState.loading,
                     minLines = 4,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                    modifier = Modifier.weight(1f).testTag(POST_CONTENT_FIELD_TAG),
+                    contentPadding = PaddingValues(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).testTag(POST_CONTENT_FIELD_TAG),
                 )
-            }
-            // Frame 6 .chip.loc — the coral location chip (32dp / radius 8 / 12dp pad / 6dp gap per
-            // the measurement annex). STATIC label only: no reverse-geocoding is shipped and the PII
-            // discipline (D7) forbids rendering the coordinate, so no city/coordinate appears here.
-            Surface(
-                color = MaterialTheme.colorScheme.locationPinContainer,
-                contentColor = MaterialTheme.colorScheme.onLocationPinContainer,
-                shape = RoundedCornerShape(8.dp),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.height(32.dp).padding(horizontal = 12.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_post_location),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.locationPin,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(Res.string.post_create_location_chip),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-            // Frame 6 .privacy-note — the UU-PDP fuzzing-transparency note (15dp success-tinted
-            // verified_user shield + 12sp onSurfaceVariant text, 8dp gap per the annex).
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_privacy_shield),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.success,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = stringResource(Res.string.post_create_privacy_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // image-attached-posts (mockup frame 6 image button, now activated): the Premium image-attach
-            // affordance + its two-step sub-UI. The affordance renders once the on-entry Premium status is
-            // resolved (isPremium != null — a sub-second window; the rest of the composer is usable
-            // immediately). The Free/Premium decision lives in the VM's onAttachClick — Premium opens the
-            // picker, Free routes to the paywall and never opens the picker. Below the affordance, the picked
-            // image's lifecycle: in-progress → thumbnail preview + remove → or a mapped error message.
-            ImageAttachSection(
-                state = state.imageAttach,
-                isPremiumResolved = state.isPremium != null,
-                onAttach = viewModel::onAttachClick,
-                onRemove = viewModel::onRemoveImage,
-            )
-            if (bannerText != null) {
-                Text(
-                    text = bannerText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                // The LocationUnavailable banner offers the OS-settings deep link (the terminal-denial
-                // path forward); PositionUnavailable/NetworkError/Error offer a retry that re-submits. The other banners
-                // (content_empty / too_long / out_of_bounds / moderated) are resolved by re-editing +
-                // re-tapping the CTA, so they carry no extra control.
-                when (uiState.banner) {
-                    PostCreationBanner.LOCATION_UNAVAILABLE ->
-                        OutlinedButton(
-                            onClick = { permissionController.openAppSettings() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(text = stringResource(Res.string.location_open_settings))
+                AttachedImage(state = state.imageAttach, onRemove = viewModel::onRemoveImage)
+                if (bannerText != null) {
+                    WritingError(message = bannerText) {
+                        // The LocationUnavailable banner offers the OS-settings deep link (the terminal-denial path
+                        // forward); PositionUnavailable/NetworkError/Error offer a retry that re-submits. The other banners
+                        // (content_empty / too_long / out_of_bounds / moderated) are resolved by re-editing + re-tapping
+                        // the CTA, so they carry no extra control.
+                        when (uiState.banner) {
+                            PostCreationBanner.LOCATION_UNAVAILABLE ->
+                                OutlinedButton(onClick = permissionController::openAppSettings, modifier = Modifier.fillMaxWidth()) {
+                                    Text(text = stringResource(Res.string.location_open_settings))
+                                }
+                            PostCreationBanner.POSITION_UNAVAILABLE, PostCreationBanner.NETWORK ->
+                                OutlinedButton(onClick = viewModel::onSubmit, modifier = Modifier.fillMaxWidth()) {
+                                    Text(text = stringResource(Res.string.cta_retry))
+                                }
+                            else -> Unit
                         }
-                    PostCreationBanner.POSITION_UNAVAILABLE, PostCreationBanner.NETWORK ->
-                        OutlinedButton(
-                            onClick = viewModel::onSubmit,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(text = stringResource(Res.string.cta_retry))
-                        }
-                    else -> Unit
+                    }
                 }
             }
         }
     }
 }
 
+/** Frame 6 `.privacy-note`: the UU-PDP note that the location is moved before anyone else sees it. */
+@Composable
+private fun PrivacyNote() {
+    Row(
+        modifier = Modifier.padding(start = 14.dp, top = 9.dp, end = 14.dp, bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_privacy_shield),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.success,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = stringResource(Res.string.post_create_privacy_note),
+            style = MaterialTheme.typography.rowSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** A STATIC label: no reverse geocoding is shipped and the PII discipline (D7) forbids showing the coordinate. */
+@Composable
+private fun LocationLabel(modifier: Modifier = Modifier) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_post_location),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.locationPin,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = stringResource(Res.string.post_create_location_chip),
+            style = MaterialTheme.typography.rowMeta,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Asks before the text is lost. Back and a tap outside keep it. */
+@Composable
+private fun DiscardDraftDialog(
+    onDiscard: () -> Unit,
+    onKeep: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        modifier = Modifier.testTag(POST_CREATE_DISCARD_DIALOG_TAG),
+        title = { Text(text = stringResource(Res.string.post_create_discard_title), style = MaterialTheme.typography.topBarTitle) },
+        text = { Text(text = stringResource(Res.string.post_create_discard_body)) },
+        confirmButton = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val error = MaterialTheme.colorScheme.error
+                Button(
+                    onClick = onDiscard,
+                    colors = ButtonDefaults.buttonColors(containerColor = error, contentColor = MaterialTheme.colorScheme.onError),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(text = stringResource(Res.string.post_create_discard_confirm), fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text(text = stringResource(Res.string.post_create_discard_keep), fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+    )
+}
+
 /**
- * The image-attach affordance + its two-step sub-UI (mobile-image-attachment). The attach button is always
- * shown; the [state] drives what renders beneath it:
- *  - [ImageAttachUiState.None] — just the attach affordance.
+ * What stands below the text for the image (mobile-image-attachment), by [state]:
+ *  - [ImageAttachUiState.None] — nothing.
  *  - [ImageAttachUiState.Uploading] — a spinner + the uploading label; the CTA is disabled upstream.
  *  - [ImageAttachUiState.Attached] — a Coil thumbnail preview + a remove affordance.
  *  - [ImageAttachUiState.Failed] — the mapped error message (the attachment is cleared, so a post can never
- *    reference a failed image) + the attach affordance to retry.
- * Every string is `stringResource` (no literals).
+ *    reference a failed image).
  */
 @Composable
-private fun ImageAttachSection(
+private fun AttachedImage(
     state: ImageAttachUiState,
-    isPremiumResolved: Boolean,
-    onAttach: () -> Unit,
     onRemove: () -> Unit,
 ) {
     when (state) {
         is ImageAttachUiState.Attached ->
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 AsyncImage(
                     model = state.deliveryUrl,
                     contentDescription = stringResource(Res.string.post_image_alt),
@@ -466,46 +507,19 @@ private fun ImageAttachSection(
             }
         ImageAttachUiState.Uploading ->
             Row(
+                modifier = Modifier.padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp))
                 Text(
                     text = stringResource(Res.string.post_create_image_uploading),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.rowMeta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        is ImageAttachUiState.Failed -> {
-            Text(
-                text = uploadErrorMessage(state.error),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (isPremiumResolved) ImageAttachButton(onAttach = onAttach)
-        }
-        // The attach affordance appears once the on-entry Premium status resolves (isPremiumResolved) — the
-        // tap can then deterministically open the picker (Premium) or route to the paywall (Free).
-        ImageAttachUiState.None -> if (isPremiumResolved) ImageAttachButton(onAttach = onAttach)
-    }
-}
-
-/** The tappable "Tambah gambar" affordance (icon + label). The gate (Premium → picker, Free → paywall)
- *  lives in the VM, so this is a plain trigger. */
-@Composable
-private fun ImageAttachButton(onAttach: () -> Unit) {
-    OutlinedButton(onClick = onAttach, modifier = Modifier.testTag(POST_ATTACH_IMAGE_TAG)) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_post_image),
-            contentDescription = stringResource(Res.string.post_create_attach_image_cd),
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = stringResource(Res.string.post_create_attach_image),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 8.dp),
-        )
+        is ImageAttachUiState.Failed -> WritingError(message = uploadErrorMessage(state.error))
+        ImageAttachUiState.None -> Unit
     }
 }
 

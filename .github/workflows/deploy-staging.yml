@@ -218,7 +218,7 @@ jobs:
       # run dev/scripts/provision-api-sa-staging.sh grant (it reads the slots from this step).
       # Keep the flag: without it gcloud keeps whatever SA the service already has.
       # REVENUECAT_SECRET_API_KEY (live below) is the server-side RevenueCat secret REST key for
-      # promotional grants. Never point it at staging-revenuecat-test-api-key: that slot holds the
+      # promotional grants and for the check behind an EXPIRATION webhook. Never point it at staging-revenuecat-test-api-key: that slot holds the
       # publishable mobile SDK key, not a server secret.
       - name: Deploy to Cloud Run
         run: |

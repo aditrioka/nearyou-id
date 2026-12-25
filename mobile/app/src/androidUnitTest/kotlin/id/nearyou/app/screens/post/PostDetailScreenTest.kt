@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.post
 
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,15 +27,19 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -105,6 +110,11 @@ import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_OUTLINED_TAG
+import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_SEND_ACTION_TAG
 import id.nearyou.app.ui.components.voiceOverParts
 import id.nearyou.distance.DistanceRenderer
 import io.ktor.client.engine.mock.MockEngine
@@ -121,6 +131,7 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -248,6 +259,7 @@ class PostDetailScreenTest {
         imageUrl: String? = null,
         focusReplyId: String? = null,
         authorIsPremium: Boolean = false,
+        likeCount: Int? = null,
     ): PostDetailRoute =
         PostDetailRoute(
             postId = "p1",
@@ -263,6 +275,7 @@ class PostDetailScreenTest {
             imageUrl = imageUrl,
             focusReplyId = focusReplyId,
             authorIsPremium = authorIsPremium,
+            likeCount = likeCount,
         )
 
     // ---- mobile-post-editing integration (the refresh-on-resume → affordance / Diedit label / history) ----
@@ -336,26 +349,42 @@ class PostDetailScreenTest {
     }
 
     @Test
-    fun dieditLabel_shown_whenEdited_andOpensHistoryOverlay() {
+    fun dieditLabel_shown_whenEdited_andOpensTheHistory_whichBackCloses() {
         installKoin(
             FakePostDetailFlow(),
             FakePostEditFlow(
                 refreshOutcome = PostRefreshOutcome.Loaded(content = CONTENT, editedAt = "2026-06-07T09:00:00Z", isAuthor = false),
-                historyOutcome = EditHistoryOutcome.Loaded(listOf(EditVersionDto("Versi ke-1", "isi lama", "2026-06-07T09:00:00Z"))),
+                historyOutcome =
+                    EditHistoryOutcome.Loaded(
+                        listOf(
+                            EditVersionDto("Versi ke-1", "isi lama", "2026-06-07T09:00:00Z"),
+                            EditVersionDto("Versi ke-2", "isi tengah", "2026-06-07T09:05:00Z"),
+                        ),
+                    ),
             ),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}, onEditPost = { _, _ -> }) } } }
+            var backs = 0
+            setContent {
+                KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = { backs++ }, onEditPost = { _, _ -> }) } }
+            }
             waitUntil(timeoutMillis = 2_000) { onAllNodesWithTag(POST_DETAIL_EDITED_LABEL_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_DETAIL_EDITED_LABEL_TAG).performClick()
-            // The "Riwayat edit" overlay opens and lists the version (label + content; no location field).
+            // The "Riwayat edit" sheet opens and lists the versions in order (label + content; no location field).
             onNodeWithTag(EDIT_HISTORY_SHEET_TAG).assertExists()
-            onNodeWithText("Versi ke-1").assertExists()
+            waitUntil(timeoutMillis = 2_000) { onAllNodesWithText("Versi ke-2").fetchSemanticsNodes().isNotEmpty() }
+            val (first, second) = listOf("Versi ke-1", "Versi ke-2").map { onNodeWithText(it).getUnclippedBoundsInRoot() }
+            assertTrue(first.bottom < second.top, "Versi ke-1 stands above Versi ke-2")
             onNodeWithText("isi lama").assertExists()
             // Spatial-fuzzing privacy invariant (spec § "History modal renders no location"): the version
             // surface renders content + version + time ONLY — never a coordinate/location field.
             onNodeWithText("106.8", substring = true).assertDoesNotExist()
             onNodeWithText("-6.2", substring = true).assertDoesNotExist()
+            // System back closes the sheet only.
+            runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_HISTORY_SHEET_TAG).fetchSemanticsNodes().isEmpty() }
+            onNodeWithText(CONTENT).assertExists()
+            assertEquals(0, backs, "the post detail stays open")
         }
     }
 
@@ -373,8 +402,8 @@ class PostDetailScreenTest {
             waitUntil(timeoutMillis = 2_000) { onAllNodesWithTag(POST_DETAIL_EDITED_LABEL_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_DETAIL_EDITED_LABEL_TAG).performClick()
             onNodeWithTag(EDIT_HISTORY_SHEET_TAG).assertExists()
-            waitUntil(timeoutMillis = 2_000) { onAllNodesWithTag(EDIT_HISTORY_EMPTY_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(EDIT_HISTORY_EMPTY_TAG).assertExists()
+            // post_edit_history_empty
+            waitUntil(timeoutMillis = 2_000) { onAllNodesWithText("Belum ada riwayat edit.").fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
@@ -393,8 +422,8 @@ class PostDetailScreenTest {
             onNodeWithTag(POST_DETAIL_EDITED_LABEL_TAG).performClick()
             onNodeWithTag(EDIT_HISTORY_SHEET_TAG).assertExists()
             // The history load fails → the modal shows the error state + a retry affordance (not blank/crash).
-            waitUntil(timeoutMillis = 2_000) { onAllNodesWithTag(EDIT_HISTORY_RETRY_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(EDIT_HISTORY_RETRY_TAG).assertExists()
+            waitUntil(timeoutMillis = 2_000) { onAllNodesWithText(RETRY).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(ERR_NETWORK).assertExists()
         }
     }
 
@@ -530,6 +559,42 @@ class PostDetailScreenTest {
                     }
                 }
             }
+            onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    // mobile-post-detail § "The freshness read brings the like state, the counts and the image": the defaults a
+    // shared-post card in a chat opens with, then the server's values.
+    @Test
+    fun aPostOpenedFromAChatCard_showsItsRealStateAfterTheRead() {
+        val answer = CompletableDeferred<Unit>()
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(
+                        content = CONTENT,
+                        editedAt = null,
+                        isAuthor = false,
+                        likedByViewer = true,
+                        likeCount = 13,
+                        replyCount = 3,
+                        imageUrl = "https://img.example/acct/p1/public",
+                    ),
+                refreshGate = answer,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(replyCount = 0), onBack = {}) } } }
+            onNodeWithText("0 balasan").assertExists()
+            onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertDoesNotExist()
+
+            answer.complete(Unit)
+            waitForIdle()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG)
+                .assertContentDescriptionEquals("Suka, 13 suka")
+                .assert(hasStateDescription("Disukai")) // post_card_like_state_liked
+            onNodeWithText("3 balasan").assertExists()
             onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertExists()
         }
     }
@@ -673,7 +738,7 @@ class PostDetailScreenTest {
                     .filter { it.right <= name.left && it.top < name.bottom && it.bottom > name.top }
             assertEquals(emptyList(), beside, "no click action left of the name line")
 
-            // The avatar ends one 16dp gap before the name line.
+            // The avatar ends one 10dp gap before the name line.
             onRoot().performTouchInput { click(Offset(name.left - 30.dp.toPx(), name.center.y)) }
             assertEquals(AUTHOR_UUID, openedProfile)
         }
@@ -1124,6 +1189,29 @@ class PostDetailScreenTest {
         }
     }
 
+    // mobile-post-detail § "Replies are flat rows without gaps".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replies_areFlatRowsWithoutGaps() {
+        val replies = listOf(fakeReply(id = "r1", content = "satu"), fakeReply(id = "r2", content = "dua"))
+        installKoin(FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(replies, nextCursor = null)))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("dua").fetchSemanticsNodes().isNotEmpty() }
+            val (first, second) = (0..1).map { onAllNodesWithTag(POST_DETAIL_REPLY_PROFILE_TAG)[it].getUnclippedBoundsInRoot() }
+            val text = onNodeWithText("satu").getUnclippedBoundsInRoot()
+            // The name line starts at the row's top. Below the text come 12 dp and the 1 dp line, then the next row.
+            assertEquals(13f, (second.top - text.bottom).value, 1f)
+            assertTrue(second.top - first.top <= 72.dp, "a one-line row is ${second.top - first.top} high")
+            // 12 dp, the 40 dp avatar and 10 dp before the text; the kebab in the row's top right corner.
+            assertEquals(listOf(62f, 62f), listOf(first.left.value, text.left.value))
+            val kebab = onAllNodesWithTag(POST_DETAIL_REPORT_REPLY_TAG)[0].getUnclippedBoundsInRoot()
+            assertEquals(411f, kebab.right.value, 5f)
+            assertTrue(kebab.top <= first.top + 5.dp, "kebab $kebab is level with the name $first")
+        }
+    }
+
     @Test
     fun repliesEmpty_showsEmptyCopy() {
         installKoin(FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(emptyList(), nextCursor = null)))
@@ -1163,7 +1251,7 @@ class PostDetailScreenTest {
             assertEquals(1, fake.loadRepliesCount)
             // The retry control is a scrollable LazyColumn item below the fold on the small test surface
             // — scroll it into view before clicking.
-            onNodeWithTag(POST_DETAIL_REPLIES_RETRY_TAG).performScrollTo().performClick()
+            onNodeWithText(RETRY).performScrollTo().performClick()
             // Wait on the recovered Content (a Compose-tree condition) — the retry re-ran the load.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("RETRIED_REPLY").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("RETRIED_REPLY").assertExists() // recovered to Content
@@ -1237,22 +1325,56 @@ class PostDetailScreenTest {
         installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42)))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
-            // Frame 7: the BARE count next to the heart, announced as "42 suka".
-            onNodeWithTag(POST_DETAIL_LIKE_COUNT_TAG, useUnmergedTree = true).assertTextEquals("42")
-            onNodeWithContentDescription("42 suka", useUnmergedTree = true).assertExists()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
+        }
+    }
+
+    // mobile-post-detail § "The card's like count is there on the first paint" + "A late count does not undo the tap".
+    @Test
+    fun likeCountFromTheCard_showsBeforeTheRead_andALateReadDoesNotUndoTheTap() {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(12)).apply { likeCountGate = gate })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 12), onBack = {}) } } }
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 12 suka").performClick()
+            waitForIdle()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 13 suka")
+            gate.complete(Unit)
+            waitForIdle()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 13 suka")
         }
     }
 
     @Test
-    fun likeCountUnavailable_hidesCount_andToggleStillWorks() {
-        val fake = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Unavailable, toggleOutcome = LikeOutcome.Liked)
-        installKoin(fake)
+    fun likeCountUnavailable_keepsWhatIsKnown_andToggleStillWorks() {
+        for ((known, said) in listOf(12 to "Suka, 12 suka", null to "Suka")) {
+            val fake = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Unavailable, toggleOutcome = LikeOutcome.Liked)
+            installKoin(fake)
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = known), onBack = {}) } } }
+                onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals(said).performClick()
+                waitForIdle()
+                assertEquals(1, fake.toggleLikeCount, "the toggle stays functional when the count is unavailable")
+            }
+        }
+    }
+
+    // mobile-post-detail § "The actions stand in the card's order". The reply part only shows its number.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun actionRow_hasTheCardsOrderAndEqualDistances() {
+        installKoin(FakePostDetailFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
-            onNodeWithTag(POST_DETAIL_LIKE_COUNT_TAG, useUnmergedTree = true).assertDoesNotExist() // count degraded → no count node
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
-            waitForIdle()
-            assertEquals(1, fake.toggleLikeCount, "the toggle stays functional when the count is unavailable")
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 12), onBack = {}) } } }
+            val reply = onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assert(hasClickAction().not()).getUnclippedBoundsInRoot().left
+            val like = onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).getUnclippedBoundsInRoot().left
+            val share = onNodeWithTag(POST_CARD_SEND_ACTION_TAG).getUnclippedBoundsInRoot().left
+            assertTrue(reply < like && like < share, "reply, like, share: $reply $like $share")
+            assertEquals((like - reply).value, (share - like).value, 1f, "equal distances")
+            assertEquals(12f, (reply + 14.dp).value, 0.6f, "the reply icon starts at the text's edge")
+            for (tag in listOf(POST_CARD_LIKE_ACTION_TAG, POST_CARD_SEND_ACTION_TAG)) {
+                onNodeWithTag(tag).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            }
         }
     }
 
@@ -1263,10 +1385,10 @@ class PostDetailScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
             // The like-state dot is nested inside the clickable (merged) toggle → assert via the unmerged tree.
-            onNodeWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertExists()
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
-            onNodeWithTag(POST_DETAIL_LIKE_LIKED_TAG, useUnmergedTree = true).assertExists() // reflects the liked state
+            onNodeWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).assertExists() // reflects the liked state
             assertEquals(1, fake.toggleLikeCount)
             assertEquals(false, fake.lastToggleCurrentlyLiked, "toggled from the not-liked nav-arg state")
         }
@@ -1286,9 +1408,9 @@ class PostDetailScreenTest {
                     }
                 }
             }
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
-            onNodeWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertExists() // reverted
+            onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists() // reverted
             onNodeWithTag(DAILY_CAP_DIALOG_TAG).assertExists()
             onAllNodesWithText(LIKE_CAP_1H).assertCountEquals(1)
             onNodeWithTag(DAILY_CAP_DIALOG_PREMIUM_TAG).performClick()
@@ -1314,7 +1436,7 @@ class PostDetailScreenTest {
                     }
                 }
             }
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
             onNodeWithTag(DAILY_CAP_DIALOG_CLOSE_TAG).performClick()
             waitForIdle()
@@ -1331,8 +1453,8 @@ class PostDetailScreenTest {
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(route(likedByViewer = false), onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(DAILY_CAP_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(DAILY_CAP_DIALOG_PREMIUM_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is PaywallRoute }
@@ -1343,20 +1465,16 @@ class PostDetailScreenTest {
     @Test
     fun likeFailure_restoresTheExactPriorCount() {
         // Invariant guard: a known count (42 suka), the optimistic flip bumps to 43, then a failure must
-        // fully undo it back to 42 (never left stuck at 43). NOTE: with the synchronous fake the count is
-        // already resolved at tap time, so this does NOT distinguish the direct prior-value restore from an
-        // inverse delta — both land on 42. The off-by-one those two diverge on only arises if the initial
-        // count fetch resolves BETWEEN the optimistic flip and the failure (a tap during count-load), which
-        // this fake can't sequence; that case is prevented by construction (priorCount captured before the
-        // flip — see PostDetailViewModel.onToggleLike).
+        // fully undo it back to 42 (never left stuck at 43). A count that arrives between the flip and the
+        // failure is covered in PostDetailViewModelTest.
         installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42), toggleOutcome = LikeOutcome.NetworkError))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
-            onNodeWithTag(POST_DETAIL_LIKE_COUNT_TAG, useUnmergedTree = true).assertTextEquals("42")
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
             // Restored exactly — not 41, not 43.
-            onNodeWithTag(POST_DETAIL_LIKE_COUNT_TAG, useUnmergedTree = true).assertTextEquals("42")
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
         }
     }
 
@@ -1365,9 +1483,9 @@ class PostDetailScreenTest {
         installKoin(FakePostDetailFlow(toggleOutcome = LikeOutcome.PostGone))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
-            onNodeWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertExists() // reverted
+            onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists() // reverted
             onNodeWithText(POST_GONE).assertExists() // terminal copy, distinct from the network-retry banner
             onNodeWithText(ERR_NETWORK).assertDoesNotExist()
         }
@@ -1389,6 +1507,53 @@ class PostDetailScreenTest {
         }
     }
 
+    // mobile-post-detail § "The send icon stands inside the pill".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replyComposer_onePillHoldsTheTextAndTheSendIcon_andGrowsWithTheText() {
+        installKoin(FakePostDetailFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            val heights =
+                listOf("", "a\nb\nc\nd\ne").map { text ->
+                    if (text.isNotEmpty()) onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).performTextInput(text)
+                    waitForIdle()
+                    val pill = onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).getUnclippedBoundsInRoot()
+                    val send = onNodeWithTag(POST_DETAIL_REPLY_SEND_TAG).getUnclippedBoundsInRoot()
+                    assertTrue(send.left >= pill.left && send.right <= pill.right, "$send lies within $pill")
+                    assertTrue(send.top >= pill.top && send.bottom <= pill.bottom, "$send lies within $pill")
+                    (pill.bottom - pill.top).value
+                }
+            assertEquals(48f, heights[0], 0.5f)
+            assertTrue(heights[1] > 100f, "five lines: $heights")
+        }
+    }
+
+    // mobile-post-detail § "Nothing can be typed while a reply is being sent".
+    @Test
+    fun replyInFlight_theFieldCannotBeFocused_andWorksAgainAfterwards() {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(FakePostDetailFlow(replyOutcome = ReplyPostOutcome.Success(fakeReply(content = "NEW_REPLY")), replyGate = gate))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            val field = onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG)
+            field.performTextInput("halo")
+            field.assertIsFocused()
+            onNodeWithContentDescription(CTA_REPLY).performClick()
+            waitForIdle()
+            field.assertIsNotFocused()
+            field.performClick()
+            waitForIdle()
+            field.assertIsNotFocused()
+            gate.complete(Unit)
+            waitForIdle()
+            onNodeWithText("NEW_REPLY").assertExists()
+            field.performClick()
+            waitForIdle()
+            field.assertIsFocused()
+        }
+    }
+
     @Test
     fun reply201_appendsLocally_bumpsCount_withoutRefetch() {
         val fake =
@@ -1400,13 +1565,13 @@ class PostDetailScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(replyCount = 2), onBack = {}) } } }
             onNodeWithText(REPLIES_EMPTY).assertExists()
-            onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("2")
+            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertContentDescriptionEquals("2 balasan")
             onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).performTextInput("halo")
             onNodeWithContentDescription(CTA_REPLY).performClick()
             waitForIdle()
             onNodeWithText("NEW_REPLY").assertExists() // appended locally
             onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1) // its badge too
-            onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("3") // count bumped
+            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertContentDescriptionEquals("3 balasan") // count bumped
             // The draft is cleared (the VM's replyPosted one-shot).
             onNodeWithTag(
                 POST_DETAIL_REPLY_FIELD_TAG,
@@ -1676,11 +1841,11 @@ class PostDetailScreenTest {
             }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText("4 balasan").assertExists() // post_detail_replies_header
-            onNodeWithTag(POST_DETAIL_LIKE_COUNT_TAG, useUnmergedTree = true).assertTextEquals("13")
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 13 suka")
             // hide-distance: post-detail stays distance-free even with a Nearby-origin payload (distanceM = 1234.5).
             onNodeWithText(DistanceRenderer.render(1234.5)).assertDoesNotExist()
             // The action row's share icon is the kebab's "Bagikan ke chat" action.
-            onNodeWithTag(POST_DETAIL_SHARE_ACTION_TAG).performClick()
+            onNodeWithTag(POST_CARD_SEND_ACTION_TAG).performClick()
             waitForIdle()
             assertEquals(listOf("p1"), shared)
         }
@@ -1708,10 +1873,10 @@ class PostDetailScreenTest {
             // The spec's GIVEN: the freshness read resolved the post author (the header identity is tappable).
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_HEADER_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
             // #570: the post's like control is the only one — reply rows carry no heart.
-            onAllNodesWithContentDescription("Suka").assertCountEquals(1)
-            onAllNodesWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).assertCountEquals(1)
-            onAllNodesWithTag(POST_DETAIL_LIKE_LIKED_TAG, useUnmergedTree = true).assertCountEquals(0)
-            onAllNodesWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertCountEquals(1)
+            onAllNodesWithContentDescription("Suka", substring = true).assertCountEquals(1)
+            onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG).assertCountEquals(1)
+            onAllNodesWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).assertCountEquals(0)
+            onAllNodesWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertCountEquals(1)
         }
     }
 
@@ -1812,7 +1977,7 @@ class PostDetailScreenTest {
             val replyRow = onNodeWithTag(POST_DETAIL_REPLY_PROFILE_TAG).fetchSemanticsNode().boundsInRoot
             assertEquals(16f, header.width / density.density, absoluteTolerance = 0.5f)
             assertTrue(header.right <= toggle.left, "header badge $header ends before the toggle $toggle")
-            assertEquals(14f, reply.width / density.density, absoluteTolerance = 0.5f)
+            assertEquals(16f, reply.width / density.density, absoluteTolerance = 0.5f)
             onAllNodesWithText(longName, useUnmergedTree = true).fetchSemanticsNodes().let { names ->
                 assertEquals(listOf(1, 1), names.map { it.textLayout().lineCount }, "both names stay on one line")
             }
@@ -2043,7 +2208,7 @@ class PostDetailScreenTest {
             onNodeWithText("Hapus").performClick() // the destructive confirm (exact match)
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_REPLY").fetchSemanticsNodes().isEmpty() }
             onNodeWithText("OTHER_REPLY").assertExists()
-            onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("1")
+            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertContentDescriptionEquals("1 balasan")
             assertEquals(listOf("p1" to "rOwn"), fake.deleteReplyCalls)
         }
     }
@@ -2079,7 +2244,7 @@ class PostDetailScreenTest {
             onNodeWithText("Hapus").performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(DELETE_FAILED).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("OWN_REPLY").assertExists() // restored
-            onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("2") // count restored
+            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertContentDescriptionEquals("2 balasan") // count restored
             assertEquals(1, fake.deleteReplyCalls.size)
         }
     }

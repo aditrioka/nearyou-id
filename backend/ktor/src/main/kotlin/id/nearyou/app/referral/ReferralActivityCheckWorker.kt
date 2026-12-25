@@ -2,6 +2,7 @@ package id.nearyou.app.referral
 
 import id.nearyou.app.infra.revenuecatapi.GrantRequest
 import id.nearyou.app.infra.revenuecatapi.GrantResult
+import id.nearyou.app.infra.revenuecatapi.PREMIUM_ENTITLEMENT_ID
 import id.nearyou.app.infra.revenuecatapi.ReferralEntitlementGranter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -193,7 +194,7 @@ class ReferralActivityCheckWorker(
                 granter.grant(
                     GrantRequest(
                         appUserId = payload.recipientId.toString(),
-                        entitlementId = ENTITLEMENT_ID,
+                        entitlementId = PREMIUM_ENTITLEMENT_ID,
                         endTimeMs = payload.end.toEpochMilli(),
                         dedupKey = payload.dedupKey,
                     ),
@@ -283,7 +284,6 @@ class ReferralActivityCheckWorker(
         const val ANTI_COLLISION_WINDOW_DAYS = 90L
         const val INVITER_MILESTONE = 5
         const val GRANT_DAYS = 7L
-        const val ENTITLEMENT_ID = "premium"
         const val ROLE_INVITEE = "invitee"
         const val ROLE_INVITER = "inviter"
         const val RECONCILE_LIMIT = 500
