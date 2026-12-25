@@ -60,6 +60,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /*
  * What the composer, the editor and the reply field share (flat-post-screens, mockup frames 6 and 7).
+ * [leaveAskingFirst] serves any screen that holds unsaved changes.
  */
 
 /**

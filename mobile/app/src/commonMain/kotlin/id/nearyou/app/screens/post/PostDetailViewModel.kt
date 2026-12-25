@@ -205,6 +205,20 @@ class PostDetailViewModel(
 
     init {
         loadReplies()
+        // A text this screen does not show yet: a save that ended after the editor was closed. "Diedit" comes with a new
+        // read, of this screen or of another open one for the same post. A read of its own holds what is already shown.
+        viewModelScope.launch {
+            var applied = postChanges.changes.value.size
+            postChanges.changes.collect { log ->
+                val edit = log.drop(applied).lastOrNull { it.postId == postId && it.content != null }
+                applied = log.size
+                if (edit?.content != null) {
+                    val unseen = edit.content != state.value.content
+                    state.update { it.copy(content = edit.content, editedAtIso = edit.editedAt ?: it.editedAtIso) }
+                    if (unseen && edit.editedAt == null) refreshPost()
+                }
+            }
+        }
         // The session user id for the reply authorship gates. Null (resolving / malformed token) keeps every
         // gate CLOSED: no delete item anywhere, and the block item never shows on an own reply.
         viewModelScope.launch {
@@ -229,9 +243,9 @@ class PostDetailViewModel(
 
     // ---- freshness read (mobile-post-editing) ----
 
-    /** The resume-time single-post freshness read (the screen forwards every `ON_RESUME`, incl. the return
-     *  from the editor): freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
-     *  gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts, the
+    /** The single-post freshness read, on every `ON_RESUME` (the screen forwards it, incl. the return from the
+     *  editor) and after a save that ended later: freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor`
+     *  (the Edit gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts, the
      *  image and the city that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
     fun refreshPost() {
         val before = state.value
@@ -242,6 +256,9 @@ class PostDetailViewModel(
                     val repliesFresh =
                         before.replyWritesSent == before.replyWritesAnswered &&
                             state.value.replyWritesSent == before.replyWritesSent
+                    val writtenMeanwhile = postChanges.changes.value.drop(changesBefore).filter { it.postId == postId }
+                    // An edit saved while this read ran: the answer may still hold the old text.
+                    val contentFresh = writtenMeanwhile.none { it.content != null }
                     state.update {
                         // A toggle in flight, or one tapped after this read started, outranks the read's value.
                         val followFresh = !it.followInFlight && it.followVersion == before.followVersion
@@ -250,9 +267,9 @@ class PostDetailViewModel(
                         val takesLikeState = route.likeCount == null && !it.likeTouched
                         val liked = if (takesLikeState) refresh.likedByViewer ?: it.liked else it.liked
                         it.copy(
-                            content = refresh.content,
+                            content = if (contentFresh) refresh.content else it.content,
                             cityName = refresh.cityName?.ifEmpty { null } ?: it.cityName,
-                            editedAtIso = refresh.editedAt,
+                            editedAtIso = if (contentFresh) refresh.editedAt else it.editedAtIso,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
                             authorIsPremium = refresh.authorIsPremium ?: it.authorIsPremium,
@@ -264,7 +281,6 @@ class PostDetailViewModel(
                             imageUrl = refresh.imageUrl ?: it.imageUrl,
                         )
                     }
-                    val writtenMeanwhile = postChanges.changes.value.drop(changesBefore).filter { it.postId == postId }
                     recordFreshPost(refresh, writtenMeanwhile, repliesFresh)
                 }
                 PostRefreshOutcome.Unavailable -> Unit

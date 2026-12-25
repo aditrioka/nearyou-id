@@ -42,6 +42,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavBackStack
@@ -986,6 +987,61 @@ class HomeTabHostScreenTest {
             }
         }
     }
+
+    /** Shows the longest card message on [tab]'s feed at [fontScale] and hands its bounds to [check]. */
+    private fun onAFeedMessage(
+        tab: String,
+        listTag: String,
+        fontScale: Float,
+        check: ComposeUiTest.(DpRect) -> Unit,
+    ) {
+        val copy = "Tidak dapat mengirim pesan ke user ini"
+        installKoin(chatFlow = FakeChatFlow(createOutcome = CreateConversationOutcome.Blocked))
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    KoinContext { TestNavHost(HomeRoute) }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // Sekitar is open already; a tap on it would open the radius sheet.
+            if (tab != TAB_NEARBY) onNodeWithText(tab).performClick()
+            val send = hasTestTag(POST_CARD_SEND_ACTION_TAG) and hasAnyAncestor(hasTestTag(listTag))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(send).fetchSemanticsNodes().isNotEmpty() }
+            onNode(send).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(copy).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            check(onNodeWithText(copy).getUnclippedBoundsInRoot())
+        }
+    }
+
+    // mobile-home-tab-host § "A feed's snackbar stands above the composer button".
+    @Test
+    fun aFeedMessage_standsAboveTheComposerButton_onEachFeed_atEachFontSize() {
+        val feeds =
+            listOf(
+                TAB_NEARBY to NEARBY_TIMELINE_LIST_TAG,
+                TAB_FOLLOWING to FOLLOWING_TIMELINE_LIST_TAG,
+                TAB_GLOBAL to GLOBAL_TIMELINE_LIST_TAG,
+            )
+        for ((tab, listTag) in feeds) {
+            for (fontScale in listOf(1f, 1.3f, 2f)) {
+                onAFeedMessage(tab, listTag, fontScale) { message ->
+                    val button = onNodeWithContentDescription(FAB_POST).getUnclippedBoundsInRoot()
+                    // The text ends at least 12 dp above the bottom edge of its own box, which must be above the button too.
+                    assertTrue(button.top - message.bottom >= 12.dp, "$tab at $fontScale: ${message.bottom} is not above ${button.top}")
+                    assertTrue(button.top - message.bottom < 48.dp, "$tab at $fontScale: the message floats too high")
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+    fun aFeedMessage_onATablet_staysAtTheBottom() =
+        onAFeedMessage(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG, fontScale = 1f) { message ->
+            assertTrue(message.bottom > 1280.dp - 48.dp, "nothing stands below it: ${message.bottom}")
+        }
 
     // mobile-global-timeline card delta — a Global card tap pushes PostDetailRoute with distanceM = null
     // (Global has no spatial filter), proving the host maps each tab's projection correctly.
