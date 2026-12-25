@@ -500,6 +500,7 @@ fun appEntryProvider(
             EditProfileScreen(
                 onBack = { backStack.close(EditProfileRoute) },
                 onSaved = { backStack.close(EditProfileRoute) },
+                isTopEntry = backStack.lastOrNull() == EditProfileRoute,
             )
         }
         entry<UsernameCustomizationRoute> {
