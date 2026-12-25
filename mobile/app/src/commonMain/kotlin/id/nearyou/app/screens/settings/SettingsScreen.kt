@@ -244,6 +244,7 @@ fun SettingsScreen(
     val accountDeletionVm = viewModel { SettingsAccountDeletionViewModel(accountDeletionFlow) }
     val deletionBanner by accountDeletionVm.banner.collectAsStateWithLifecycle()
     val deletionTerminal401 by accountDeletionVm.terminal401.collectAsStateWithLifecycle()
+    val deletionJustScheduled by accountDeletionVm.justScheduled.collectAsStateWithLifecycle()
     val deletionRequestError by accountDeletionVm.requestError.collectAsStateWithLifecycle()
     val deletionCancelError by accountDeletionVm.cancelError.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -282,6 +283,19 @@ fun SettingsScreen(
     // A 401 on any account-deletion call is terminal → route to sign-in (same destination as logout).
     LaunchedEffect(deletionTerminal401) {
         if (deletionTerminal401) onLoggedOut()
+    }
+    // "Hapus akun" is the last row and the banner the first thing on the screen: without this, nothing in view
+    // would answer the confirmation.
+    val scrollState = rememberScrollState()
+    LaunchedEffect(deletionJustScheduled) {
+        if (deletionJustScheduled) {
+            // finally: a finger on the list cancels the scroll, and a signal left behind would move the list later on.
+            try {
+                scrollState.animateScrollTo(0)
+            } finally {
+                accountDeletionVm.consumeJustScheduled()
+            }
+        }
     }
     // Request / cancel failures surface a non-trapping snackbar (the cancel keeps its banner).
     LaunchedEffect(deletionRequestError) {
@@ -349,7 +363,7 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .background(MaterialTheme.colorScheme.background)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scrollState),
         ) {
             // account-deletion-tombstone — non-blocking restore banner when a deletion is scheduled.
             deletionBanner?.let { banner ->

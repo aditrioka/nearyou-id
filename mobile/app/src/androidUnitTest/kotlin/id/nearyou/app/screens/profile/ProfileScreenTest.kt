@@ -119,6 +119,7 @@ import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -557,10 +558,13 @@ class ProfileScreenTest {
                 }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
-            // Both counts are clickable nodes now (the lists are reachable — the inverted mobile-profile
-            // requirement), each carrying a content description.
-            onNodeWithTag(PROFILE_FOLLOWERS_TAG).assert(hasClickAction())
-            onNodeWithTag(PROFILE_FOLLOWING_TAG).assert(hasClickAction())
+            // A screen reader says the count, then what a tap does. A content description would replace the count.
+            val taps = listOf(PROFILE_FOLLOWERS_TAG to "Lihat daftar pengikut", PROFILE_FOLLOWING_TAG to "Lihat daftar yang diikuti")
+            for ((tag, tap) in taps) {
+                val config = onNodeWithTag(tag).assert(hasClickAction()).fetchSemanticsNode().config
+                assertEquals(tap, config[SemanticsActions.OnClick].label)
+                assertFalse(SemanticsProperties.ContentDescription in config, tag)
+            }
             // The follower count → the Followers tab for this profile's id; the following count → Following.
             onNodeWithTag(PROFILE_FOLLOWERS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { navTarget != null }
