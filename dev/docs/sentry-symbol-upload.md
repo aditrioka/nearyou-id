@@ -72,7 +72,7 @@ deploy that carries the mapping; step 5 waits for prod cutover.
    printf '%s' 'https://<key>@oXXX.ingest.sentry.io/<proj>' | gcloud secrets create staging-sentry-backend-dsn \
      --project=nearyou-staging --replication-policy=automatic --data-file=-
    gcloud secrets add-iam-policy-binding staging-sentry-backend-dsn --project=nearyou-staging \
-     --member="serviceAccount:27815942904-compute@developer.gserviceaccount.com" \
+     --member="serviceAccount:nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com" \
      --role="roles/secretmanager.secretAccessor"
    ```
 3. In `.github/workflows/deploy-staging.yml`, move `SENTRY_BACKEND_DSN=staging-sentry-backend-dsn:latest`
