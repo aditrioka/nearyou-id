@@ -35,6 +35,7 @@ import id.nearyou.distance.LatLng
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -312,6 +313,8 @@ class PostChangesCrossSurfaceTest {
             val gate = CompletableDeferred<Unit>()
             editFlow.refreshGate = gate
             detail.refreshPost()
+            // The read that the edit itself starts does not answer here.
+            editFlow.refreshGate = CompletableDeferred()
             postChanges.record(PostChange("p1", likedByViewer = false))
             postChanges.record(PostChange("p1", content = "baru"))
             gate.complete(Unit)
@@ -388,5 +391,93 @@ class PostChangesCrossSurfaceTest {
             refresh.complete(Unit)
             advanceUntilIdle()
             assertEquals(9, (nearby.outcome.value as NearbyTimelineOutcome.Loaded).posts.first().replyCount)
+        }
+
+    private fun read(
+        content: String,
+        editedAt: String?,
+    ) = PostRefreshOutcome.Loaded(content, editedAt = editedAt, isAuthor = true)
+
+    private fun PostDetailViewModel.text() = uiState.value.content to uiState.value.editedAtIso
+
+    // mobile-post-editing § "Post-detail follows a save that ends after the editor was closed"
+    @Test
+    fun aSaveThatEndsAfterTheRead_reachesPostDetail_andOnlyThatPost() =
+        runTest {
+            val editFlow = FakePostEditFlow(refreshOutcome = read("lama", null))
+            val detail = detail(editFlow = editFlow)
+            backgroundScope.launch { detail.uiState.collect {} }
+            detail.refreshPost()
+            advanceUntilIdle()
+            assertEquals("lama" to null, detail.text())
+            assertEquals(1, editFlow.refreshCount, "its own read starts no other one")
+
+            postChanges.record(PostChange("p2", content = "postingan lain"))
+            postChanges.record(PostChange("p1", likedByViewer = true))
+            advanceUntilIdle()
+            assertEquals(1, editFlow.refreshCount)
+
+            editFlow.refreshOutcome = read("baru", "2026-06-07T00:00:00Z")
+            postChanges.record(PostChange("p1", content = "baru"))
+            advanceUntilIdle()
+
+            assertEquals("baru" to "2026-06-07T00:00:00Z", detail.text())
+            assertEquals(2, editFlow.refreshCount)
+        }
+
+    @Test
+    fun aSaveThatEndsAfterTheRead_showsAlsoWhenTheNextReadFails() =
+        runTest {
+            val editFlow = FakePostEditFlow(refreshOutcome = read("lama", null))
+            val detail = detail(editFlow = editFlow)
+            backgroundScope.launch { detail.uiState.collect {} }
+            detail.refreshPost()
+            advanceUntilIdle()
+
+            editFlow.refreshOutcome = PostRefreshOutcome.Unavailable
+            postChanges.record(PostChange("p1", content = "baru"))
+            advanceUntilIdle()
+
+            assertEquals("baru" to null, detail.text())
+        }
+
+    @Test
+    fun aReadThatOverlapsTheSave_doesNotBringTheOldTextBack() =
+        runTest {
+            val overlapping = CompletableDeferred<Unit>()
+            val next = CompletableDeferred<Unit>()
+            val editFlow = FakePostEditFlow(refreshOutcome = read("lama", null), refreshGate = overlapping)
+            val detail = detail(editFlow = editFlow)
+            backgroundScope.launch { detail.uiState.collect {} }
+            detail.refreshPost()
+            editFlow.refreshGate = next
+            postChanges.record(PostChange("p1", content = "baru"))
+            overlapping.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("baru" to null, detail.text())
+
+            editFlow.refreshOutcome = read("baru", "2026-06-07T00:00:00Z")
+            next.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("baru" to "2026-06-07T00:00:00Z", detail.text())
+        }
+
+    @Test
+    fun twoOpenPagesOfOnePost_bothShowTheLabel_whicheverReadsFirst() =
+        runTest {
+            for (firstAnswer in 0..1) {
+                val gates = List(2) { CompletableDeferred<Unit>() }
+                val pages =
+                    gates.map { gate ->
+                        detail(editFlow = FakePostEditFlow(refreshOutcome = read("baru", "2026-06-07T00:00:00Z"), refreshGate = gate))
+                    }
+                pages.forEach { page -> backgroundScope.launch { page.uiState.collect {} } }
+                postChanges.record(PostChange("p1", content = "baru"))
+                gates[firstAnswer].complete(Unit)
+                advanceUntilIdle()
+                gates[1 - firstAnswer].complete(Unit)
+                advanceUntilIdle()
+                assertEquals(List(2) { "baru" to "2026-06-07T00:00:00Z" }, pages.map { it.text() }, "page $firstAnswer answered first")
+            }
         }
 }
