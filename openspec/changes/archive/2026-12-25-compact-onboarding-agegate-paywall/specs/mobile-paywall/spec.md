@@ -72,7 +72,7 @@ The hero subheadline SHALL be tailored to the route's `PaywallEntry` while alway
 
 ### Requirement: Pricing, anchors, and savings are derived from RevenueCat Offerings, not hardcoded
 
-The pricing cards SHALL render their values from the RevenueCat Offering packages fetched via `PurchaseController.fetchOfferings()` — Weekly, Monthly, and Yearly (the Daily tier is dropped for cross-platform parity per `docs/01-Business.md`). The displayed price for each card SHALL be the store-localized price string from that package; the screen MUST NOT hardcode the rupiah price values (the `docs/01-Business.md` § Multi-Period Pricing figures are explicitly "target, verify Pre-Phase 1", not the runtime source of truth). The frame-17 price treatment SHALL be COMPUTED from the package prices via a pure, unit-testable commonMain helper: the Monthly card is default-selected; the strike-through anchor is the Monthly price compared to 4× the Weekly price and the Yearly price compared to 12× the Monthly price; the savings percentage and the Weekly per-day baseline (Weekly price ÷ 7) are derived from those values; the "Paling hemat" tag is on Yearly. The per-day baseline SHALL be rounded to a whole currency unit when it is 100 units or more ("Rp1.414/hari", not "Rp1.414,29/hari") and keep its decimals below that. Only the static labels (period names, "Hemat", "per hari", "Paling hemat") are `stringResource` values. The mockup governs the card LAYOUT; the package data governs the VALUES (docs/11 §2.8 precedence).
+The pricing cards SHALL render their values from the RevenueCat Offering packages fetched via `PurchaseController.fetchOfferings()` — Weekly, Monthly, and Yearly (the Daily tier is dropped for cross-platform parity per `docs/01-Business.md`). The displayed price for each card SHALL be the store-localized price string from that package; the screen MUST NOT hardcode the rupiah price values (the `docs/01-Business.md` § Multi-Period Pricing figures are explicitly "target, verify Pre-Phase 1", not the runtime source of truth). The frame-17 price treatment SHALL be COMPUTED from the package prices via a pure, unit-testable commonMain helper: the Monthly card is default-selected; the strike-through anchor is the Monthly price compared to 4× the Weekly price and the Yearly price compared to 12× the Monthly price; the savings percentage and the Weekly per-day baseline (Weekly price ÷ 7) are derived from those values; the "Paling hemat" tag is on Yearly. The per-day baseline SHALL be rounded to a whole currency unit when it is 100 units or more ("Rp1.414/hari", not "Rp1.414,29/hari") and keep its decimals below that. A computed amount SHALL have the decimals of the store's currency, not those of the currency of the phone's language. Only the static labels (period names, "Hemat", "per hari", "Paling hemat") are `stringResource` values. The mockup governs the card LAYOUT; the package data governs the VALUES (docs/11 §2.8 precedence).
 
 #### Scenario: Cards render store-localized prices with no hardcoded rupiah values
 
@@ -89,6 +89,12 @@ The pricing cards SHALL render their values from the RevenueCat Offering package
 
 - **WHEN** the helper is invoked with a Weekly price of Rp9.900, and with one of $4.99
 - **THEN** the per-day value is 1,414 whole rupiah in the first case AND keeps its cents in the second
+
+#### Scenario: A dollar price on a phone in Indonesian keeps its cents
+
+- **GIVEN** a phone whose language uses a currency without decimals, and a store that sells in US dollars
+- **WHEN** a strike-through price of $3.96 is shown
+- **THEN** it reads 3.96 with its cents, not 4
 
 ### Requirement: The :infra:revenuecat module fences the RevenueCat SDK behind a commonMain PurchaseController interface
 
