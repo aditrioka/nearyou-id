@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.settings
 
+import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthApiClient
 import id.nearyou.app.auth.AuthRepository
 import id.nearyou.app.auth.FakeGoogleSignInGateway
@@ -7,6 +8,8 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SUB_USER_123_JWT
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
+import id.nearyou.app.auth.TokenRefresher
+import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.auth.TokenStoreSelfUserIdProvider
 import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.billing.PremiumEntitlementSession
@@ -16,8 +19,10 @@ import id.nearyou.app.push.FakeFcmTokenProvider
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpResponseData
 import io.ktor.client.request.post
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -184,6 +189,74 @@ class SettingsLogoutViewModelTest {
             assertEquals(2, refreshPosts, "one refresh round: the POST plus its one retry")
             assertEquals(1, store.clearCount, "cleared by the logout alone, not by an invalidation before it")
         }
+
+    // A banned account signs out like any other. Its 403 starts no refresh, so nothing ends the session before the
+    // wipe, and the sign-in screen gets neither "session expired" nor the ban.
+    @Test
+    fun confirmLogout_ofABannedAccountStartsNoRefresh() =
+        runTest {
+            val (paths, stashed) = logOutWhileBanned { respondSessionRefused(HttpStatusCode.Forbidden, "account_banned") }
+
+            assertEquals(listOf("/api/v1/auth/logout"), paths)
+            assertFalse(stashed)
+        }
+
+    // With an expired access token the refresh comes first, and its refusal brings an appeal token.
+    @Test
+    fun confirmLogout_ofABannedAccountKeepsNoAppealToken() =
+        runTest {
+            val (paths, stashed) = logOutWhileBanned { respondSessionRefused() }
+
+            assertEquals(listOf("/api/v1/auth/logout", "/api/v1/auth/refresh"), paths)
+            assertTrue(stashed)
+        }
+
+    /** The requests that a logout made, and whether the session was ended with an appeal token held. */
+    private suspend fun logOutWhileBanned(answerToLogout: MockRequestHandleScope.() -> HttpResponseData): Pair<List<String>, Boolean> {
+        val paths = mutableListOf<String>()
+        var stashed = false
+        val appeal = AppealSession()
+        val tokens = InMemoryTokenStore(TokenPair("at", "rt-9", FUTURE_EPOCH))
+        val store =
+            object : TokenStore by tokens {
+                override suspend fun clear() {
+                    stashed = stashed || appeal.peek() != null
+                    tokens.clear()
+                }
+            }
+        val invalidator = SessionInvalidator(store)
+        val http =
+            HttpClientFactory.create(
+                apiBaseUrl = "http://test.local",
+                tokenStore = store,
+                sessionInvalidator = invalidator,
+                engine =
+                    MockEngine { request ->
+                        paths += request.url.encodedPath
+                        if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                            respond(
+                                """{"error":{"code":"account_banned"},"appeal_token":"appeal-1"}""",
+                                HttpStatusCode.Forbidden,
+                                headersOf(HttpHeaders.ContentType, "application/json"),
+                            )
+                        } else {
+                            answerToLogout()
+                        }
+                    },
+                installLogging = false,
+                nowMillis = { 0L },
+                tokenRefresher = TokenRefresher(store, invalidator, appeal) { 0L },
+            )
+        val auth = AuthRepository(FakeGoogleSignInGateway(), AuthApiClient(http), store, invalidator, appealSession = appeal)
+        val vm = SettingsViewModel(tokenStore = store, authFlow = auth)
+
+        vm.confirmLogout()
+        vm.loggedOut.first { it }
+
+        assertNull(store.read())
+        assertNull(appeal.peek())
+        return paths to stashed
+    }
 
     // premium-entitlement-lifecycle: voluntary logout unbinds the RevenueCat identity, even when the server
     // revoke fails (the wipe is unconditional).

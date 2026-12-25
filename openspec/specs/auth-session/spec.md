@@ -101,7 +101,7 @@ Any operation that increments `users.token_version` SHALL invalidate every previ
 
 `POST /api/v1/auth/refresh` SHALL re-load the token owner's current account state and SHALL NOT issue a new access token when that account is in a session-terminating state — mirroring the per-request `AuthPlugin` account-state gate so a refresh cannot mint a fresh access token for an account that every authenticated route would already 403. Specifically, after the presented refresh token is validated, when the owning user is:
 - soft-deleted (`deleted_at IS NOT NULL`) → the response SHALL be HTTP 401 with code `token_revoked` and no new access token;
-- banned (`is_banned = TRUE`, covering both a permanent ban with `suspended_until IS NULL` and an active time-bound suspension) → the response SHALL be HTTP 403 with code `account_banned` and no new access token.
+- banned (`is_banned = TRUE`, covering both a permanent ban with `suspended_until IS NULL` and an active time-bound suspension) → the response SHALL be HTTP 403 with code `account_banned` and no new access token. The body SHALL be the one the banned sign-in returns (`auth-signin` § "Banned user blocked at sign-in"): the error envelope, a limited-scope `appeal_token`, and `suspended_until` for a suspension. The mobile app shows the reason and the appeal entry from it (`mobile-auth-signin`).
 
 This closes the gap whereby a permanently-banned user — whose ban (mirroring the shipped suspend / report-queue ban) bumps no `token_version` and deletes no refresh token — could otherwise rotate a fresh ~15-minute access token repeatedly until the 30-day refresh-token TTL elapsed. The implementation SHALL ensure a denied refresh leaves the caller no usable new access token (and SHOULD avoid handing back a usable rotated refresh token to a denied caller). A not-found owner continues to return HTTP 401 `token_revoked` as today.
 
@@ -109,13 +109,13 @@ This closes the gap whereby a permanently-banned user — whose ban (mirroring t
 
 - **GIVEN** a user with a valid unused refresh token whose account has since been permanently banned (`is_banned = TRUE`, `suspended_until IS NULL`)
 - **WHEN** the user calls `POST /api/v1/auth/refresh` with that refresh token
-- **THEN** the response SHALL be HTTP 403 with code `account_banned` AND no new access token SHALL be issued
+- **THEN** the response SHALL be HTTP 403 with code `account_banned` AND no new access token SHALL be issued AND the body SHALL carry an `appeal_token` with `scope = "appeal"` and no `suspended_until` value
 
 #### Scenario: A suspended owner cannot refresh
 
 - **GIVEN** a user with a valid unused refresh token whose account is under an active 7-day suspension (`is_banned = TRUE`, `suspended_until` in the future)
 - **WHEN** the user calls `POST /api/v1/auth/refresh` with that refresh token
-- **THEN** the response SHALL be HTTP 403 with code `account_banned` AND no new access token SHALL be issued
+- **THEN** the response SHALL be HTTP 403 with code `account_banned` AND no new access token SHALL be issued AND the body SHALL carry an `appeal_token` with `scope = "appeal"` and the suspension's expiry in `suspended_until`
 
 #### Scenario: A soft-deleted owner cannot refresh
 

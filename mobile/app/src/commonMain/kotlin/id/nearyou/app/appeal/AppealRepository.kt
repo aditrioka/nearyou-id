@@ -7,7 +7,7 @@ import id.nearyou.app.auth.TokenStore
  * D4; the `UsernameRepository` precedent). The nested `error.code` is read ONLY to split the two
  * same-status `409`s (appeal_already_pending vs no_actionable_moderation). No generic "load failed"
  * fallthrough; a `401` is surfaced as [AppealSubmitOutcome.SessionExpired] for the ViewModel to re-route
- * to sign-in (the appeal token is NOT auto-refreshed — it is a one-shot sign-in-issued credential).
+ * to sign-in (the appeal token is NOT auto-refreshed — it is a one-shot credential).
  *
  * A null-token [status] read goes through the signed-in session — unless [tokenStore] holds no session, in
  * which case it is [AppealStatusOutcome.SessionExpired] with NO request (a 401 on the shared client would

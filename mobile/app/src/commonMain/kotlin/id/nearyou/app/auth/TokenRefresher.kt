@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.appeal.AppealSession
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.auth.AuthCircuitBreaker
@@ -42,7 +43,7 @@ import kotlin.time.Clock
  * reactive `RefreshTokensParams.client` and the proactively-injected shared client are the same
  * singleton, and passing it avoids a Koin construction cycle (`HttpClient` ↔ `TokenRefresher`).
  *
- * Only our own server ends the session (#677): when it refuses the refresh token ([isSessionRefusal]), or when the
+ * Only our own server ends the session (#677): when it refuses the refresh token ([sessionRefusal]), or when the
  * store holds none, the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
  * `SignInScreen`. Any other failure (lost in transit, a `5xx`, a proxy's `403`, an unreadable `200`, …) is retried
  * ONCE immediately, because the server may already have rotated the token (#673). A second failure is NOT
@@ -57,6 +58,7 @@ import kotlin.time.Clock
 class TokenRefresher(
     private val tokenStore: TokenStore,
     private val sessionInvalidator: SessionInvalidator,
+    private val appealSession: AppealSession = AppealSession(),
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val mutex = Mutex()
@@ -66,13 +68,21 @@ class TokenRefresher(
      * Refresh the access token, single-flighted across all callers. Returns the new [TokenPair] on
      * success, or `null` when the session is over: our server refused the refresh token, or a logout or new sign-in
      * replaced it meanwhile. Re-throws any other failure (so a connectivity error stays a connectivity error).
+     *
+     * [onlyIfStored]: start a refresh only while the store still holds this access token, for a caller that reacts to
+     * an answer about that token. Checked under [mutex], so a late one never ends a session a second time.
      */
-    suspend fun refresh(client: HttpClient): TokenPair? {
+    suspend fun refresh(
+        client: HttpClient,
+        onlyIfStored: String? = null,
+    ): TokenPair? {
         val (isLeader, deferred) =
             mutex.withLock {
                 val existing = inFlight
                 if (existing != null) {
                     false to existing
+                } else if (onlyIfStored != null && tokenStore.read()?.accessToken != onlyIfStored) {
+                    return null
                 } else {
                     val fresh = CompletableDeferred<TokenPair?>()
                     inFlight = fresh
@@ -162,7 +172,7 @@ class TokenRefresher(
             sessionInvalidator.invalidate()
             return null
         }
-        val body =
+        val answer =
             try {
                 postRefresh(client, refreshToken)
             } catch (_: IOException) {
@@ -178,8 +188,14 @@ class TokenRefresher(
         // A logout or a new sign-in replaced the pair while the POST ran (neither takes [mutex]). The answer is about a
         // session that is gone: writing its tokens would sign the user back in, and a refusal would end the new session.
         if (storedRefreshToken() != refreshToken) return null
+        val body = answer.tokens
         if (body == null) {
-            // Our server refused the token (terminal) → clear the store + signal the re-route.
+            // Our server refused the token (terminal) → clear the store + signal the re-route. For a ban, the appeal
+            // token is stashed first, so the sign-in screen opens on the ban and its appeal entry. Without one (an
+            // older server) a suspension cannot be told from a permanent ban: the plain session-expired notice stays.
+            answer.refusal?.takeIf { it.error?.code == ACCOUNT_BANNED }?.let { ban ->
+                ban.appealToken?.let { appealSession.set(it, parseSuspendedUntil(ban.suspendedUntil)) }
+            }
             sessionInvalidator.invalidate()
             return null
         }
@@ -199,11 +215,14 @@ class TokenRefresher(
      */
     private suspend fun storedRefreshToken(): String? = (tokenStore.read() ?: tokenStore.read())?.refreshToken
 
-    /** One round-trip: the new tokens, or `null` when our server refused the token. Every other answer throws. */
+    /** The new [tokens], or our server's [refusal] of the token. */
+    private class RefreshAnswer(val tokens: SignInResponse?, val refusal: BackendErrorBody? = null)
+
+    /** One round-trip. An answer that is neither the new tokens nor our server's refusal throws. */
     private suspend fun postRefresh(
         client: HttpClient,
         refreshToken: String,
-    ): SignInResponse? {
+    ): RefreshAnswer {
         val response =
             client.post("/api/v1/auth/refresh") {
                 // Equivalent to `RefreshTokensParams.markAsRefreshTokenRequest()`: tag the request with
@@ -221,26 +240,32 @@ class TokenRefresher(
             // CGNAT failure the change prevents. Not an IOException, so [performRefresh] does not retry it.
             throw RefreshRateLimitedException(response.headers[HttpHeaders.RetryAfter]?.toLongOrNull())
         }
-        if (response.isSessionRefusal()) return null
+        response.sessionRefusal()?.let { return RefreshAnswer(tokens = null, refusal = it) }
         // Everything else says nothing about the refresh token: a 5xx (a Cloud Run 503 while an instance starts), a
         // proxy's 4xx or 3xx, a 200 that holds no tokens. The status only, and no cause: a decoding error quotes the
         // body, which can hold tokens.
-        return (if (response.status.isSuccess()) response.bodyOrNull<SignInResponse>() else null)
+        return (if (response.status.isSuccess()) response.bodyOrNull<SignInResponse>() else null)?.let { RefreshAnswer(it) }
             ?: throw IOException("Token refresh failed: HTTP ${response.status.value}")
     }
 }
 
+/** `error.code` of the `403` for a banned account, suspended ones included: at sign-in, on a refresh and on authenticated routes. */
+internal const val ACCOUNT_BANNED = "account_banned"
+
 /**
- * Whether this answer is our own server refusing the session (#677): a `401` or `403` with our error body. The status
+ * The error body, when this answer is our own server refusing the session (#677): a `401` or `403` with it. The status
  * alone is not enough, because Cloudflare and Google's front end answer `401`/`403` too. The code is not checked
  * against a list: a code added to the server later must still sign out an older app, or it would keep a dead token.
  *
  * [ErrorEnvelope.code] is a String under a strict Json, so Google's numeric `{"error":{"code":403}}` does not decode.
  * Do not read it through `jsonPrimitive.content`, which turns a number into text.
  */
-internal suspend fun HttpResponse.isSessionRefusal(): Boolean =
-    (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) &&
-        !bodyOrNull<BackendErrorBody>()?.error?.code.isNullOrEmpty()
+internal suspend fun HttpResponse.sessionRefusal(): BackendErrorBody? =
+    if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) {
+        bodyOrNull<BackendErrorBody>()?.takeUnless { it.error?.code.isNullOrEmpty() }
+    } else {
+        null
+    }
 
 /** The decoded body, or `null` when it is not a [T]. */
 internal suspend inline fun <reified T> HttpResponse.bodyOrNull(): T? =

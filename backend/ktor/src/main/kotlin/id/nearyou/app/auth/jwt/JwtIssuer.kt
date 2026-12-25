@@ -8,7 +8,7 @@ import java.util.UUID
 
 const val ACCESS_TOKEN_TTL_SECONDS = 900L
 
-// content-moderation-appeal: the limited appeal token (auth-signin) is short-lived —
+// content-moderation-appeal: the limited appeal token (auth-signin, auth-session) is short-lived —
 // it only needs to survive long enough for the actioned user to file one appeal.
 const val APPEAL_TOKEN_TTL_SECONDS = 3600L
 
@@ -43,12 +43,11 @@ class JwtIssuer(
     }
 
     /**
-     * Issues the limited-scope appeal token returned in the banned/suspended sign-in
-     * 403 (auth-signin). It carries the current `token_version` (so it is revoked by a
+     * Issues the limited-scope appeal token returned in the banned/suspended 403 of a
+     * sign-in (auth-signin) or a refresh (auth-session). It carries the current `token_version` (so it is revoked by a
      * later bump just like a normal token) and `scope = "appeal"`, which the user realm
-     * rejects — the token is usable ONLY on the ban-exempt appeal realm. No
-     * `refresh_tokens` row is created; this is the user's sole credential to contest
-     * the action.
+     * rejects — the token is usable ONLY on the ban-exempt appeal realm. No refresh
+     * token goes with it; this is the user's sole credential to contest the action.
      */
     fun issueAppealToken(
         userId: UUID,

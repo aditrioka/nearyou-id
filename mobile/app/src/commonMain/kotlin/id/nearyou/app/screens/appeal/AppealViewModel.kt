@@ -22,7 +22,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * Nav3 entry, exposing ONE [StateFlow]<[AppealUiState]> via `stateIn(WhileSubscribed)` (the
  * `UsernameCustomizationViewModel` precedent).
  *
- * It reads the limited appeal token from [AppealSession] (captured at the banned/suspended sign-in `403`).
+ * It reads the limited appeal token from [AppealSession] (captured at the banned/suspended `403` of a sign-in or a refresh).
  * On entry it loads the caller's own appeal status (so a returning user sees Pending/Decided rather than a
  * blank form) — with the appeal token when held, else through the signed-in session (the screen opened from
  * an `appeal_decided` notification; the repository short-circuits to `SessionExpired` when there is no

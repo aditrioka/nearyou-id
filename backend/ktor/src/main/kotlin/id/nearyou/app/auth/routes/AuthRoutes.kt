@@ -16,9 +16,11 @@ import id.nearyou.app.auth.session.TokenReuseException
 import id.nearyou.app.common.clientIp
 import id.nearyou.app.common.rateLimitIpHash
 import id.nearyou.app.infra.repo.UserRepository
+import id.nearyou.app.infra.repo.UserRow
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
@@ -72,7 +74,7 @@ data class ApiError(val error: Envelope) {
     data class Envelope(val code: String, val message: String)
 }
 
-// content-moderation-appeal: the banned/suspended sign-in 403 carries the limited-scope
+// content-moderation-appeal: the banned/suspended 403 of a sign-in or a refresh carries the limited-scope
 // appeal token alongside the error envelope, so the actioned user has a credential for
 // the ban-exempt appeal realm (auth-signin § "Banned user blocked at sign-in").
 //
@@ -90,6 +92,20 @@ data class BannedSignInResponse(
     val error: ApiError.Envelope,
     @SerialName("appeal_token") val appealToken: String,
     @SerialName("suspended_until") val suspendedUntil: String?,
+)
+
+/** The one answer a banned or suspended [user] gets, at sign-in and on a refused refresh. */
+private suspend fun ApplicationCall.respondBanned(
+    user: UserRow,
+    jwtIssuer: JwtIssuer,
+) = respond(
+    HttpStatusCode.Forbidden,
+    BannedSignInResponse(
+        ApiError.Envelope("account_banned", "Account is banned."),
+        jwtIssuer.issueAppealToken(user.id, user.tokenVersion),
+        // ISO-8601 (e.g. "2026-07-03T00:00:00Z"); null for a permanent ban.
+        user.suspendedUntil?.toString(),
+    ),
 )
 
 private fun errorBody(
@@ -185,19 +201,7 @@ fun Application.authRoutes(
                 // (scope=appeal, current token_version, ≤1h) so the actioned user can reach
                 // the ban-exempt appeal realm to contest the action. A suspended user is
                 // is_banned=TRUE, so this path covers suspension + permanent ban alike.
-                val appealToken = jwtIssuer.issueAppealToken(user.id, user.tokenVersion)
-                // appeal-sign-in-ban-distinction: echo the matched user's suspended_until (already
-                // selected on UserRow — no extra query) so the client routes suspension vs permanent.
-                // java.time.Instant.toString() is the ISO-8601 form (e.g. "2026-07-03T00:00:00Z");
-                // null for a permanent ban.
-                call.respond(
-                    HttpStatusCode.Forbidden,
-                    BannedSignInResponse(
-                        ApiError.Envelope("account_banned", "Account is banned."),
-                        appealToken,
-                        user.suspendedUntil?.toString(),
-                    ),
-                )
+                call.respondBanned(user, jwtIssuer)
                 return@post
             }
             val access = jwtIssuer.issueAccessToken(user.id, user.tokenVersion)
@@ -277,13 +281,15 @@ fun Application.authRoutes(
             // refresh-token TTL. is_banned covers BOTH a permanent ban and an
             // active time-bound suspension. No new access token is issued on a
             // denied refresh (the rotated refresh token's raw value is discarded,
-            // never returned — so the denied caller gains no usable token).
+            // never returned — so the denied caller gains no usable token). The answer is the
+            // sign-in one: the limited appeal token opens the appeal realm only, and the app shows
+            // the ban and its appeal entry instead of a plain "session expired".
             if (user.deletedAt != null) {
                 call.respond(HttpStatusCode.Unauthorized, errorBody("token_revoked", "User no longer exists."))
                 return@post
             }
             if (user.isBanned) {
-                call.respond(HttpStatusCode.Forbidden, errorBody("account_banned", "Account is banned."))
+                call.respondBanned(user, jwtIssuer)
                 return@post
             }
             val access = jwtIssuer.issueAccessToken(user.id, user.tokenVersion)

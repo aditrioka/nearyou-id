@@ -72,7 +72,9 @@ class SignInViewModel(
         val navigation: SignInNavTarget? = null,
     )
 
-    private val state = MutableStateFlow(VmState(sessionExpired = pendingReturnDestination.wasInvoluntary()))
+    // A held appeal token = on the banned path: a live session that the server ended with a ban lands here.
+    private val state =
+        MutableStateFlow(VmState(outcome = appealSession.ban, sessionExpired = pendingReturnDestination.wasInvoluntary()))
 
     val uiState: StateFlow<SignInScreenUiState> =
         state
@@ -93,7 +95,8 @@ class SignInViewModel(
             ctaLabel = projected.ctaLabel,
             ctaEnabled = projected.ctaEnabled,
             errorBanner = projected.errorBanner,
-            sessionExpired = sessionExpired,
+            // The ban is the reason the session ended, so it replaces the notice.
+            sessionExpired = sessionExpired && outcome !is SignInOutcome.Banned,
             // mobile-permanent-ban-appeal (#503): the "Ajukan banding" entry shows for EVERY banned sub-state —
             // suspension and permanent ban alike. The sub-state only picks the banner copy (signInUiState).
             // Hidden while a re-check is in flight (#648), like the banner, so the appeal cannot be opened
