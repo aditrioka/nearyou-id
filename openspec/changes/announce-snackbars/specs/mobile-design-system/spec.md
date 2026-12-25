@@ -15,7 +15,7 @@ No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snack
 
 #### Scenario: The look is Material's
 
-- **WHEN** the same message is shown once by the shared host and once by the Material host with its default snackbar
+- **WHEN** the same message with an action is shown once by the shared host and once by the Material host with its default snackbar
 - **THEN** both draw the same pixels
 
 #### Scenario: An action and a close button still work

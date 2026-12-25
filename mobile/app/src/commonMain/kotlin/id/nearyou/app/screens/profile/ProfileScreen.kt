@@ -13,7 +13,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +38,7 @@ import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.app.ui.components.TopBarTitle
@@ -232,7 +232,7 @@ fun ProfileScreen(
                         if (profile != null && nameInBar) TopBarTitle(profile.displayName)
                     }
                 },
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
             ) { padding ->
                 Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                     body(Modifier.fillMaxSize())

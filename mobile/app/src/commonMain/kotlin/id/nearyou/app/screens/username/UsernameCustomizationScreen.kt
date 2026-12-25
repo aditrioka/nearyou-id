@@ -13,7 +13,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +34,7 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.settings.SettingsTopBar
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.PremiumGateAction
 import id.nearyou.app.username.UsernameFlow
 import id.nearyou.resources.generated.resources.Res
@@ -113,7 +113,7 @@ fun UsernameCustomizationScreen(
 
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(Res.string.username_title), onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (val status = uiState.status) {

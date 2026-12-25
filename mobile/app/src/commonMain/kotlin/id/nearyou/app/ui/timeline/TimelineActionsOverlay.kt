@@ -1,6 +1,5 @@
 package id.nearyou.app.ui.timeline
 
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +8,7 @@ import androidx.compose.ui.Modifier
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DeleteConfirmDialog
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_send_blocked
@@ -133,7 +133,7 @@ fun TimelineActionsOverlay(
             onChatOpened()
         }
     }
-    SnackbarHost(hostState = snackbarHostState, modifier = modifier)
+    NearYouSnackbarHost(hostState = snackbarHostState, modifier = modifier)
 }
 
 /** Maps the one-shot [TimelineChatMessage] to the SAME copy the profile "Kirim pesan" action uses. */

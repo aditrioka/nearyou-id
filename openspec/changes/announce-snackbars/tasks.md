@@ -1,12 +1,12 @@
 ## 1. Shared host (spec `mobile-design-system`, design D1 to D3)
 
 - [ ] 1.1 `NearYouSnackbarHostTest`: the text node is a polite live region; same pixels as Material's default; action and close button work. Added to the Release exclude. Then `NearYouSnackbarHost.kt`.
-- [ ] 1.2 `SnackbarHostSourceGuardTest`, red on the current screens. Then move the 12 files that call `SnackbarHost`.
-- [ ] 1.3 Break it on purpose once: without the live region on the text, the first test fails.
+- [x] 1.2 `SnackbarHostSourceGuardTest`, red on the current screens. Then move the 12 files that call `SnackbarHost`.
+- [x] 1.3 Break it on purpose once: without the live region on the text, the first test fails.
 
 ## 2. Docs
 
-- [ ] 2.1 `docs/11-Engineering-Standards.md`: register the host.
+- [x] 2.1 `docs/11-Engineering-Standards.md`: register the host.
 
 ## 3. Gates and verification
 

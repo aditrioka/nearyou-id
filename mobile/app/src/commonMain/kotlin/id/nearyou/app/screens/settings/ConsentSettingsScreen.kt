@@ -8,8 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +27,7 @@ import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.screens.consent.ConsentChoices
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.consent_error_retryable
@@ -97,15 +96,7 @@ fun ConsentSettingsScreen(
                 )
             }
         },
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                // The live region stands on the text itself: VoiceOver does not announce the one that Material puts on the
-                // box around it.
-                Snackbar(modifier = Modifier.padding(12.dp)) {
-                    Text(data.visuals.message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
-            }
-        },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Outside the scrolling part, so it is visible wherever the page is scrolled. Gone while saving, so a second
