@@ -218,7 +218,7 @@ val mobileModule =
         // mobile-session-expiry-and-proactive-refresh (D2) — the single-flight refresh round-trip,
         // shared by the bearer plugin's refreshTokens callback AND the proactive on-resume trigger.
         // Exactly ONE instance so an overlapping proactive + reactive refresh performs one POST.
-        single { TokenRefresher(get(), get()) }
+        single { TokenRefresher(get(), get(), get()) }
         single {
             HttpClientFactory.create(
                 apiBaseUrl = apiBaseUrl,
@@ -668,8 +668,8 @@ val mobileModule =
         // content-moderation-appeal (mobile-appeal) — the ban/suspension appeal graph. The appeal call is
         // ban-exempt and the caller has NO normal token, so AppealApiClient is wired to a RAW client
         // (createUnauthenticated — no Auth plugin) so the limited appeal token it attaches explicitly is not
-        // overridden by the bearer plugin. AppealSession holds the token captured at the sign-in 403 (a
-        // single, never persisted, never on a NavKey — the PendingSignupIdentity precedent). AppealFlow is
+        // overridden by the bearer plugin. AppealSession holds the token captured at the sign-in 403 or at a
+        // refused refresh (a single, never persisted, never on a NavKey — the PendingSignupIdentity precedent). AppealFlow is
         // the testable seam (FakeAppealFlow drives the screen + ViewModel tests).
         single { AppealSession() }
         // sessionClient = the shared bearer-authed client: the signed-in status read from an appeal_decided

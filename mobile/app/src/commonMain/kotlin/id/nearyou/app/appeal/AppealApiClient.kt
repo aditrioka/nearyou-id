@@ -80,8 +80,8 @@ sealed interface AppealStatusApiResult {
 /**
  * Thin wrapper over a RAW [HttpClient] (NO `Auth` plugin) for the two ban-exempt appeal endpoints
  * (`content-moderation-appeal`). Unlike every other mobile API client, the caller is `is_banned` and has
- * NO normal access token in `TokenStore` — so the limited **appeal token** (captured from the sign-in
- * `403` body) is attached EXPLICITLY per call via the `Authorization` header. The production client is the
+ * NO normal access token in `TokenStore` — so the limited **appeal token** (captured from the `403` body
+ * of a sign-in or a refresh) is attached EXPLICITLY per call via the `Authorization` header. The production client is the
  * dedicated raw client (no Bearer plugin → no `loadTokens`/`refreshTokens` interference); tests pass a
  * MockEngine client.
  *

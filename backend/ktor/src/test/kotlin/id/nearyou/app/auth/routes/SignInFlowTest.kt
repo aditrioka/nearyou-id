@@ -335,6 +335,9 @@ class SignInFlowTest : StringSpec({
         val name: String,
         val status: HttpStatusCode,
         val code: String,
+        // Set for a banned owner: the refusal then also carries the sign-in 403's limited appeal token.
+        val appeal: Boolean = false,
+        val suspendedUntil: Instant? = null,
         val arrange: (InMemoryUsers, InMemoryRefreshTokens) -> Unit,
     )
 
@@ -357,9 +360,13 @@ class SignInFlowTest : StringSpec({
             users.change { it.copy(deletedAt = now) }
         },
         Refusal("owner gone", HttpStatusCode.Unauthorized, "token_revoked") { users, _ -> users.rows.clear() },
-        Refusal("banned owner", HttpStatusCode.Forbidden, "account_banned") { users, _ -> users.change { it.copy(isBanned = true) } },
-        Refusal("suspended owner", HttpStatusCode.Forbidden, "account_banned") { users, _ ->
-            users.change { it.copy(isBanned = true, suspendedUntil = now.plusSeconds(7 * 24 * 3600)) }
+        Refusal("banned owner", HttpStatusCode.Forbidden, "account_banned", appeal = true) { users, _ ->
+            users.change { it.copy(isBanned = true) }
+        },
+        now.plusSeconds(7 * 24 * 3600).let { until ->
+            Refusal("suspended owner", HttpStatusCode.Forbidden, "account_banned", appeal = true, suspendedUntil = until) { users, _ ->
+                users.change { it.copy(isBanned = true, suspendedUntil = until) }
+            }
         },
     ).forEach { refusal ->
         "refused refresh, ${refusal.name} → ${refusal.status.value} ${refusal.code} in the JSON error body" {
@@ -383,7 +390,10 @@ class SignInFlowTest : StringSpec({
                 response.status shouldBe refusal.status
                 response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
                 val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-                body.keys shouldBe setOf("error") // no token leaves with a refusal
+                // No token leaves with a refusal, except the appeal token, which opens the appeal realm only.
+                (body.keys - "suspended_until") shouldBe if (refusal.appeal) setOf("error", "appeal_token") else setOf("error")
+                body["suspended_until"]?.jsonPrimitive?.content shouldBe refusal.suspendedUntil?.toString()
+                body["appeal_token"]?.let { JWT.decode(it.jsonPrimitive.content).getClaim("scope").asString() shouldBe "appeal" }
                 val code = body["error"]!!.jsonObject["code"]!!.jsonPrimitive
                 code.isString shouldBe true
                 code.content shouldBe refusal.code

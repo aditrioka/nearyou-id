@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.network.EndsSession
 import id.nearyou.app.network.clearCachedBearerTokens
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -75,8 +76,8 @@ data class SignInResponse(
 @Serializable
 data class BackendErrorBody(
     val error: ErrorEnvelope? = null,
-    // content-moderation-appeal: the banned/suspended sign-in `403` carries the limited appeal token
-    // alongside the error envelope (`auth-signin`). Null on every other error body.
+    // content-moderation-appeal: the banned/suspended `403` of a sign-in or a refresh carries the limited appeal
+    // token alongside the error envelope (`auth-signin`, `auth-session`). Null on every other error body.
     @SerialName("appeal_token") val appealToken: String? = null,
     // appeal-sign-in-ban-distinction: the `account_banned` `403` carries `suspended_until` (ISO-8601
     // expiry ⇒ suspension; `null` ⇒ permanent ban). Defaulted so an OLDER backend that omits the
@@ -150,6 +151,7 @@ class AuthApiClient(
                 client.post("/api/v1/auth/logout") {
                     contentType(ContentType.Application.Json)
                     setBody(LogoutRequest(refreshToken = refreshToken, fcmToken = fcmToken))
+                    attributes.put(EndsSession, Unit)
                 }
             response.status.isSuccess()
         } catch (cause: CancellationException) {
