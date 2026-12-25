@@ -360,6 +360,7 @@ private fun SearchHit.toFallbackTarget(): PostDetailTarget =
         createdAtIso = createdAt,
         likedByViewer = false,
         replyCount = 0,
+        likeCount = null,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
         authorIsPremium = authorIsPremium,

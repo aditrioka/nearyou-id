@@ -58,6 +58,7 @@ class NotificationsViewModelNavTest {
                 createdAtIso = "2026-05-31T10:00:00Z",
                 likedByViewer = true,
                 replyCount = 5,
+                likeCount = 12,
                 imageUrl = "https://img.example.test/p1.jpg",
                 authorIsPremium = true,
             ),

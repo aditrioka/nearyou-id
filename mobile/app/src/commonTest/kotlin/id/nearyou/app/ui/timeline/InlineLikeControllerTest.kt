@@ -27,6 +27,7 @@ class InlineLikeControllerTest {
     private data class TestPost(
         val id: String,
         val liked: Boolean,
+        val likes: Int? = 12,
     )
 
     private class Host {
@@ -42,11 +43,66 @@ class InlineLikeControllerTest {
             likeFlow = likeFlow,
             scope = this,
             idOf = { it.id },
-            setLiked = { post, liked -> post.copy(liked = liked) },
+            setLiked = { post, liked -> post.copy(liked = liked, likes = post.likes.afterLikeChange(post.liked, liked)) },
             readPosts = { host.posts },
             writePosts = { host.posts = it },
             onPostGone = { host.reloads++ },
         )
+
+    // post-likes § "The app shows the like count of every post it lists".
+    @Test
+    fun theCountChangesOnlyWithTheLikeState() {
+        assertEquals(13, 12.afterLikeChange(wasLiked = false, liked = true))
+        assertEquals(11, 12.afterLikeChange(wasLiked = true, liked = false))
+        assertEquals(12, 12.afterLikeChange(wasLiked = true, liked = true), "the same state twice changes nothing")
+        assertNull(null.afterLikeChange(wasLiked = false, liked = true), "not known stays not known")
+        // A shadow-banned reader's own like is not in the number: taking it back and failing must end at 0 again.
+        assertEquals(0, 0.afterLikeChange(wasLiked = true, liked = false).afterLikeChange(wasLiked = false, liked = true))
+    }
+
+    @Test
+    fun theCountFollowsTheTap_andIsNotCountedTwiceOnConfirm() =
+        runTest {
+            val likeFlow = FakeLikeFlow(LikeOutcome.Liked).apply { gate = CompletableDeferred() }
+            val host = Host().apply { posts = listOf(TestPost("p1", liked = false)) }
+            val controller = controller(likeFlow, host)
+
+            controller.toggle("p1", currentlyLiked = false)
+            assertEquals(13, host.posts!!.single().likes, "13 before the server answers")
+            likeFlow.gate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(13, host.posts!!.single().likes, "still 13 after it")
+
+            controller.toggle("p1", currentlyLiked = true)
+            assertEquals(12, host.posts!!.single().likes)
+        }
+
+    @Test
+    fun aFailedLikeBringsTheCountBack() =
+        runTest {
+            for (failure in listOf(LikeOutcome.RateLimited(60), LikeOutcome.PostGone, LikeOutcome.NetworkError)) {
+                val host = Host().apply { posts = listOf(TestPost("p1", liked = false)) }
+                controller(FakeLikeFlow(failure), host).toggle("p1", currentlyLiked = false)
+                assertEquals(13, host.posts!!.single().likes)
+                advanceUntilIdle()
+                assertEquals(TestPost("p1", liked = false, likes = 12), host.posts!!.single(), "$failure")
+            }
+        }
+
+    @Test
+    fun aRefreshDuringTheLikeDoesNotCountTwice() =
+        runTest {
+            // The refreshed page may already contain the like (13, liked) or not yet (12, not liked): 13 either way.
+            for (fresh in listOf(TestPost("p1", liked = true, likes = 13), TestPost("p1", liked = false, likes = 12))) {
+                val likeFlow = FakeLikeFlow(LikeOutcome.Liked).apply { gate = CompletableDeferred() }
+                val host = Host().apply { posts = listOf(TestPost("p1", liked = false)) }
+                controller(likeFlow, host).toggle("p1", currentlyLiked = false)
+                host.posts = listOf(fresh)
+                likeFlow.gate!!.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(TestPost("p1", liked = true, likes = 13), host.posts!!.single())
+            }
+        }
 
     @Test
     fun likeDirection_flipsOptimistically_andKeepsOnSuccess() =

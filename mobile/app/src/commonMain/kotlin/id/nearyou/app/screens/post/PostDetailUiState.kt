@@ -76,7 +76,7 @@ sealed interface RepliesUiState {
  * The ONE screen-level state `PostDetailViewModel.uiState` projects (docs/11 § 2.2;
  * post-detail-vm-reply-delete-restyle) — a data class because its parts vary independently. Carries:
  * the displayed post [content] + the freshness-read [editedAtIso] / [isAuthor] / [authorUserId]; the like
- * state ([liked], [likeCount] — null = unavailable, [likeInFlight], [likeOutcome] driving the banner / cap
+ * state ([liked], [likeCount] — null = not known, [likeOutcome] driving the banner / cap
  * dialog); [replyCount] + the [replies] list sub-state + the load-more footer flags; the composer's
  * [replyInFlight] / [replyOutcome]; the report / block / delete dialog targets; and the one-shots, each
  * cleared via its `onXxxShown()` / dismiss callback ([replyPosted] clears the draft, [reportMessage],
@@ -95,8 +95,7 @@ data class PostDetailUiState(
     // content-author-premium: the header badge. The route's value first, then the freshness read's.
     val authorIsPremium: Boolean = false,
     val liked: Boolean = false,
-    val likeCount: Long? = null,
-    val likeInFlight: Boolean = false,
+    val likeCount: Int? = null,
     val likeOutcome: LikeOutcome? = null,
     val replyCount: Int = 0,
     val replies: RepliesUiState = RepliesUiState.Loading,

@@ -26,7 +26,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *    [postCreationUiState] projection the counter, the CTA gate and the banner read;
  *  - [imageAttach], the image-attach two-step sub-state;
  *  - [isPremium], the on-entry self-Premium gate: `null` while the self read is in flight (the attach affordance
- *    is inert until resolved, avoiding a wrong-gate race); a read failure degrades to `false` (Free) and the
+ *    is disabled until resolved, avoiding a wrong-gate race); a read failure degrades to `false` (Free) and the
  *    reactive upload 403 backstops;
  *  - [routeToPaywall], a one-shot raised when a Free viewer taps attach, cleared by [PostCreationViewModel.onPaywallRouted];
  *  - [selfIdentity], the viewer's own identity for the frame-6 composer avatar (`null` → no avatar).
@@ -114,8 +114,8 @@ class PostCreationViewModel(
     /**
      * The attach affordance tap. A Premium viewer → open the OS picker, then upload the chosen image
      * (two-step flow). A Free viewer → raise the paywall one-shot WITHOUT invoking the picker (the spec's
-     * "Free viewer is upsold, not given the picker"). The screen renders the affordance only once Premium has
-     * resolved. Re-entrancy is blocked while a pick/upload job is already in flight.
+     * "Free viewer is upsold, not given the picker"). The screen keeps the affordance disabled until Premium
+     * has resolved. Re-entrancy is blocked while a pick/upload job is already in flight.
      */
     fun onAttachClick() {
         if (state.value.isPremium != true) {

@@ -1,8 +1,8 @@
 package id.nearyou.app.screens.post
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +20,10 @@ import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_OUTLINED_TAG
+import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
 import org.koin.compose.KoinContext
 import org.koin.dsl.module
 import kotlin.test.AfterTest
@@ -131,10 +135,10 @@ class PostDetailFlowIosTest {
         installKoin(fake)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
-            onNodeWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertExists()
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
-            onNodeWithTag(POST_DETAIL_LIKE_LIKED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).assertExists()
             assertEquals(1, fake.toggleLikeCount)
         }
     }
@@ -144,9 +148,9 @@ class PostDetailFlowIosTest {
         installKoin(FakePostDetailFlow(toggleOutcome = LikeOutcome.RateLimited(retryAfterSeconds = 3600)))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
-            onNodeWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).performClick()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
-            onNodeWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
             onNodeWithText(LIKE_CAP_1H).assertExists()
         }
     }
@@ -165,7 +169,7 @@ class PostDetailFlowIosTest {
             onNodeWithContentDescription(CTA_REPLY).performClick()
             waitForIdle()
             onNodeWithText("IOS_NEW_REPLY").assertExists()
-            onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("3")
+            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertContentDescriptionEquals("3 balasan")
             assertEquals(1, fake.loadRepliesCount, "the 201 append must NOT trigger a replies re-fetch")
         }
     }

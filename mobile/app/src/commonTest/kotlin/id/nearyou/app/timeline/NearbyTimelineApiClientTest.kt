@@ -115,6 +115,20 @@ class NearbyTimelineApiClientTest {
             assertNull(assertIsSuccess(plainApi.fetchNearby(-6.2, 106.8, 20000, "s")).posts.single().editedAt)
         }
 
+    // post-likes § "The app shows the like count of every post it lists": a missing key means "not known", never 0.
+    @Test
+    fun `like_count decodes and is null when absent`() =
+        runTest {
+            suspend fun count(extra: String): Int? {
+                val body = MIXED_CASE_BODY.replace(""""reply_count":3}""", """"reply_count":3$extra}""")
+                val api = NearbyTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return assertIsSuccess(api.fetchNearby(-6.2, 106.8, 20000, "s")).posts.single().likeCount
+            }
+            assertEquals(12, count(""","like_count":12"""))
+            assertEquals(0, count(""","like_count":0"""))
+            assertNull(count(""))
+        }
+
     // content-author-premium-badge: true and false decode; an older backend without the key means no badge.
     @Test
     fun `authorIsPremium decodes and is false when absent`() =

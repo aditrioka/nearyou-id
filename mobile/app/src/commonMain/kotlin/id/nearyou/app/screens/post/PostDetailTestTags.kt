@@ -1,25 +1,8 @@
 package id.nearyou.app.screens.post
 
 // The post-detail surface's stable test tags (Robolectric + iOS flow tests + the on-device harness). Split out
-// of PostDetailScreen.kt by post-detail-vm-reply-delete-restyle (docs/11 § 4 UI soft cap).
-
-/** Test tag on the clickable like control (the toggle target). */
-const val POST_DETAIL_LIKE_TOGGLE_TAG: String = "postDetailLikeToggle"
-
-/** Test tag on the like-state indicator when LIKED (asserts the optimistic flip). */
-const val POST_DETAIL_LIKE_LIKED_TAG: String = "postDetailLikeLiked"
-
-/** Test tag on the like-state indicator when NOT liked (asserts the revert). */
-const val POST_DETAIL_LIKE_NOT_LIKED_TAG: String = "postDetailLikeNotLiked"
-
-/** Test tag on the bare like-count node in the action row (present only when the count is available). */
-const val POST_DETAIL_LIKE_COUNT_TAG: String = "postDetailLikeCount"
-
-/** Test tag on the displayed reply-count node (asserts the local +1 on a 201 / −1 on an own-reply delete). */
-const val POST_DETAIL_REPLY_COUNT_TAG: String = "postDetailReplyCount"
-
-/** Test tag on the action row's share-to-chat icon (frame 7's `send` action). */
-const val POST_DETAIL_SHARE_ACTION_TAG: String = "postDetailShareAction"
+// of PostDetailScreen.kt by post-detail-vm-reply-delete-restyle (docs/11 § 4 UI soft cap). The action row is the shared
+// card's, with its tags (`POST_CARD_*`).
 
 /** Test tag on the multiline reply field — lets the screen test target it for text input. */
 const val POST_DETAIL_REPLY_FIELD_TAG: String = "postDetailReplyField"
@@ -30,13 +13,10 @@ const val POST_DETAIL_REPLY_SEND_TAG: String = "postDetailReplySend"
 /** Test tag on the back affordance (the top app bar's back arrow). */
 const val POST_DETAIL_BACK_TAG: String = "postDetailBack"
 
-/** Test tag on the replies-error retry control. */
-const val POST_DETAIL_REPLIES_RETRY_TAG: String = "postDetailRepliesRetry"
-
 /** Test tag on the Edit affordance (shown for the viewer's own post within the 30-min window). */
 const val POST_DETAIL_EDIT_TAG: String = "postDetailEdit"
 
-/** Test tag on the "Diedit" label (opens the "Riwayat edit" history overlay). */
+/** Test tag on the "Diedit" label (opens the "Riwayat edit" history sheet). */
 const val POST_DETAIL_EDITED_LABEL_TAG: String = "postDetailEditedLabel"
 
 /** Test tag on the attached-image node (`image-attached-posts`) — present only when the route carries a
