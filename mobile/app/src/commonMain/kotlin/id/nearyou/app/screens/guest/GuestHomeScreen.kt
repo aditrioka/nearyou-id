@@ -27,11 +27,11 @@ import id.nearyou.app.screens.shell.HomeBrandTopBar
 import id.nearyou.app.screens.shell.Section
 import id.nearyou.app.screens.shell.SectionBar
 import id.nearyou.app.screens.shell.SideBar
-import id.nearyou.app.screens.shell.SideBarWidth
 import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.LocalHidingBars
 import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.PageColumn
+import id.nearyou.app.ui.components.SideBarWidth
 import id.nearyou.app.ui.components.hidesUpwards
 import id.nearyou.app.ui.components.rememberHidingBars
 import org.koin.compose.koinInject

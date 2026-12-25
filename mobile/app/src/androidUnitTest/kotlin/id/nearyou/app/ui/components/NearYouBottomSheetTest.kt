@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -75,5 +76,20 @@ class NearYouBottomSheetTest {
             mainClock.advanceTimeBy(100 + someFrames)
             assertTrue(onAllNodesWithTag(CONTENT).fetchSemanticsNodes().isEmpty())
             assertTrue(!open)
+        }
+
+    /** `mobile-app-scaffold` § "A tablet window shows pages in one column": 80 dp of side bar, then the middle of the rest. */
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_itStandsInLineWithTheColumn() =
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalTabletWindow provides true) {
+                    NearYouTheme { NearYouBottomSheet(onDismiss = {}) { Box(Modifier.fillMaxWidth().height(200.dp).testTag(CONTENT)) } }
+                }
+            }
+            waitForIdle()
+            val content = onNodeWithTag(CONTENT).fetchSemanticsNode()
+            assertEquals(380f to 600, content.positionInWindow.x to content.size.width)
         }
 }

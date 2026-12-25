@@ -26,7 +26,10 @@ import androidx.compose.ui.unit.dp
 /** The smaller side of a tablet window: Android's `sw600dp`, for the app's own window. */
 private val TabletSmallestSide = 600.dp
 
-private val PageColumnWidth = 600.dp
+internal val PageColumnWidth = 600.dp
+
+/** The width of the side bar with its line. */
+internal val SideBarWidth: Dp = 80.dp
 
 const val PAGE_COLUMN_TAG: String = "pageColumn"
 

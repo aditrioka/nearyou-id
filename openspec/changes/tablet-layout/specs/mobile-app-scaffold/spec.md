@@ -4,7 +4,7 @@
 
 A window SHALL count as a **tablet window** when its width and its height are both at least 600 dp. The app SHALL decide this from the size of its own window, in one place, and SHALL follow a change of that size (rotation, split screen, a resized window) without losing the open page or its state.
 
-In a tablet window every page SHALL stand in a column of at most 600 dp in the middle of the space beside the side bar (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet"), or in the middle of the window where there is no side bar. The pages of a signed-in user and of the guest home SHALL have a 1 dp line on both sides of the column, from below the status bar to the bottom edge. The space beside the column SHALL have the surface color. A page SHALL NOT need code of its own for this. Pesan with two columns (`mobile-chat`) is the only page that uses the whole width.
+In a tablet window every page SHALL stand in a column of at most 600 dp in the middle of the space beside the side bar (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet"), or in the middle of the window where there is no side bar. The pages of a signed-in user and of the guest home SHALL have a 1 dp line on both sides of the column, from below the status bar to the bottom edge. The space beside the column SHALL have the surface color. A bottom sheet SHALL be as wide as the column and in line with it. A page SHALL NOT need code of its own for this. Pesan with two columns (`mobile-chat`) is the only page that uses the whole width.
 
 In any other window, a phone in landscape included, pages SHALL use the full width as before.
 
@@ -18,6 +18,12 @@ In any other window, a phone in landscape included, pages SHALL use the full wid
 
 - **GIVEN** a window of 800 x 1280 dp
 - **THEN** Beranda is 600 dp wide and starts at 140 dp
+
+#### Scenario: A sheet stands in line with the page
+
+- **GIVEN** Beranda in a window of 1280 x 800 dp
+- **WHEN** the radius sheet is opened
+- **THEN** the sheet is 600 dp wide and starts at 380 dp, like the page
 
 #### Scenario: Pages without a session have the column too
 

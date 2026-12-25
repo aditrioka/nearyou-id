@@ -23,8 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import id.nearyou.app.ui.components.SideBarWidth
 import id.nearyou.app.ui.components.TopBarLogo
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_new_message
@@ -33,9 +33,6 @@ import id.nearyou.resources.generated.resources.ic_action_compose
 import id.nearyou.resources.generated.resources.ic_edit_square
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-
-/** The width of the side bar with its line. */
-internal val SideBarWidth: Dp = 80.dp
 
 const val SIDE_BAR_TAG: String = "sideBar"
 const val SIDE_BAR_BUTTON_TAG: String = "sideBarButton"

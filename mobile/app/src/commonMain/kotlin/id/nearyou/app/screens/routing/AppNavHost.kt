@@ -42,9 +42,9 @@ import id.nearyou.app.screens.shell.Section
 import id.nearyou.app.screens.shell.ShellCounts
 import id.nearyou.app.screens.shell.ShellState
 import id.nearyou.app.screens.shell.SideBar
-import id.nearyou.app.screens.shell.SideBarWidth
 import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.PageColumn
+import id.nearyou.app.ui.components.SideBarWidth
 import id.nearyou.app.ui.components.isTabletWindow
 
 /**

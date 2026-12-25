@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +37,16 @@ fun NearYouBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     MaterialTheme(motionScheme = SheetMotion) {
-        ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier, sheetState = sheetState, content = content)
+        // On a tablet in line with the page that opened it. The sheet is centered in the window, the page beside the side bar.
+        // ponytail: assumes a page in one column with a side bar, as every page with a sheet is; else pass the place down.
+        val tablet = LocalTabletWindow.current
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            modifier = if (tablet) modifier.offset(x = SideBarWidth / 2) else modifier,
+            sheetState = sheetState,
+            sheetMaxWidth = if (tablet) PageColumnWidth else BottomSheetDefaults.SheetMaxWidth,
+            content = content,
+        )
     }
 }
 
