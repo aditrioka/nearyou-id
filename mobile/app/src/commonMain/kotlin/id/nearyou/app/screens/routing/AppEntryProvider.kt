@@ -420,8 +420,8 @@ fun appEntryProvider(
                 onBack = { backStack.close(route) },
                 // chat-embedded-posts: tapping a live shared-post context card opens that post's detail.
                 // The PostDetailRoute is built from the immutable snapshot's display fields (the nav-arg
-                // pattern a feed-card tap uses); the detail's /likes + /replies fetches are authoritative
-                // for the defaulted likedByViewer/replyCount/distanceM.
+                // pattern a feed-card tap uses). The snapshot holds no like state, counts or image: the detail's
+                // freshness read brings them (no `likeCount` here tells it that `likedByViewer` is only a default).
                 // cap-upsell-parity: the 50/day chat cap dialog opens the paywall as CHAT_CAP.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.CHAT_CAP) },
                 // chat-thread-header-menu: "Lihat profil" pops back to the profile the thread came from, else pushes it.

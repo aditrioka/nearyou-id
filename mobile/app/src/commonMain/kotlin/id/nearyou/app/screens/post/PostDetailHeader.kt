@@ -256,7 +256,8 @@ internal fun PostHeader(
             modifier = Modifier.padding(top = 10.dp),
         )
         // image-attached-posts: the attached image BELOW the content (the shared card's Coil pattern), only for
-        // a non-null imageUrl from the tapped card; loads on render and fails gracefully to nothing.
+        // a non-null imageUrl (from the tapped card or the freshness read); loads on render and fails gracefully
+        // to nothing.
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,
