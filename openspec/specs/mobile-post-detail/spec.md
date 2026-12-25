@@ -17,7 +17,7 @@ The screen SHALL render, per mockup frame 7 · "Detail postingan + balasan":
 
 - **(0) A top app bar.** The shared 48 dp `NearYouTopBar` (`mobile-design-system` § "One 48 dp top bar for every screen") whose navigation icon is a back-arrow `IconButton` (`Res.drawable.ic_arrow_back`, `contentDescription = stringResource(Res.string.cta_back)`), whose title is `stringResource(Res.string.post_detail_title)` ("Postingan"), and whose actions are the Edit affordance (when eligible) and the post overflow kebab.
 - **(a) The post header.** 12 dp from the screen's edges: the author identity (§ "The post header renders from nav args without a single-post re-fetch"), then the post `content` in 17/24 text, larger than a reply, plus a "Diposting dari {city_name}, {relative_time}" line via `stringResource(Res.string.post_detail_posted_from)`. The line is formatted with `cityName` + the **sentence-form** relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("Diposting dari Jakarta Selatan, 2 jam lalu"; an empty `cityName` renders `post_detail_posted_from_no_city`, "Diposting 2 jam lalu"). Frame 7 draws an absolute "09.36 · 11 Jun 2026" here; docs/03 fixes `{relative_time}`, and docs win on behavior. This follows `docs/03-UX-Design.md:14` / `docs/02-Product.md:129`, reusing the existing feed-card visual where practical. The line is led by a `locationPin`-tinted pin icon (frame 7's coral meta-line treatment).
-- **(b) The attached image** below the content when the route payload carries a non-null `imageUrl`. It is rendered via the async image loader (Coil 3) with an aspect-ratio placeholder and graceful failure (no error chrome), per the docs/02 § 6 delivery rules. It carries a meaningful `contentDescription` via `stringResource` (accessibility alt text, not a literal). When `imageUrl` is null no image element is rendered.
+- **(b) The attached image** below the content when the post has one: the `imageUrl` of the route payload, then the one of the freshness read (§ "The freshness read brings the like state, the counts and the image"). It is rendered via the async image loader (Coil 3) with an aspect-ratio placeholder and graceful failure (no error chrome), per the docs/02 § 6 delivery rules. It carries a meaningful `contentDescription` via `stringResource` (accessibility alt text, not a literal). When neither has an `imageUrl`, no image element is rendered.
 - **(c) A like control** in the post's action row (per the § "Like toggle is optimistic and status-driven" requirement).
 - **(d) A replies list** (per the § "Replies list mirrors the shipped snake_case wire" requirement).
 - **(e) A reply composer** (per the § "Reply composer posts with a 280-code-point guard" requirement).
@@ -130,7 +130,7 @@ The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/comm
 The screen's outbound requests are:
 
 - the like (`/like`, `/likes/count`) and reply (`/replies`) sub-resources, including the own-reply `DELETE /replies/{reply_id}`;
-- the resume-time single-post **freshness read** (`mobile-post-editing`). It refreshes the displayed content and the author's Premium flag (§ "The post header shows the Premium badge next to a Premium author's name"), and resolves `editedAt` / `isAuthor` / `authorUserId` / `followedByViewer`. It is issued by `PostDetailViewModel`, and a failure degrades silently to the payload;
+- the resume-time single-post **freshness read** (`mobile-post-editing`). It refreshes the displayed content and the author's Premium flag (§ "The post header shows the Premium badge next to a Premium author's name"), brings the like state, both counts and the image (§ "The freshness read brings the like state, the counts and the image"), and resolves `editedAt` / `isAuthor` / `authorUserId` / `followedByViewer`. It is issued by `PostDetailViewModel`, and a failure degrades silently to the payload;
 - the header follow toggle's `POST` / `DELETE /api/v1/follows/{authorUserId}`, issued only on a tap (§ "Post header shows a follow toggle on another author's post");
 - at most one self-identity read, `GET /api/v1/users/{selfUserId}`, issued only when the session's self-identity cache has no entry for the signed-in user (§ "Reply composer leads with the viewer's own avatar").
 
@@ -169,7 +169,7 @@ As of `post-detail-tap-to-profile`, the identity row IS a tap target once the si
 
 ### Requirement: Like toggle is optimistic and status-driven, with count and cap upsell
 
-The like control's initial state SHALL come from the `likedByViewer` route payload. Activating it SHALL flip the state **optimistically** and call `POST /api/v1/posts/{post_id}/like` (when liking) or `DELETE /api/v1/posts/{post_id}/like` (when unliking) via the shipped `HttpClient`:
+The like control's initial state SHALL come from the `likedByViewer` route payload; § "The freshness read brings the like state, the counts and the image" says when the server's state replaces it. Activating it SHALL flip the state **optimistically** and call `POST /api/v1/posts/{post_id}/like` (when liking) or `DELETE /api/v1/posts/{post_id}/like` (when unliking) via the shipped `HttpClient`:
 
 - Bearer + 401 refresh are owned by the `Auth` plugin and MUST NOT be reimplemented.
 - There is NO `X-Session-Id` header; the like endpoints are not session-soft-capped.
@@ -183,7 +183,7 @@ The repository SHALL map results to a sealed `LikeOutcome`:
 - `404` → `PostGone`;
 - `5xx`/network-IO → `NetworkError`.
 
-On any non-`204`/network failure the optimistic flip SHALL be reverted, restoring the exact pre-tap like count.
+On any non-`204`/network failure the optimistic flip SHALL be reverted, restoring the pre-tap like state and the like count that belongs to it.
 
 The like control SHALL sit in the post's **action row** (mockup frame 7), between two dividers below the header: the upper one inside the header's 12 dp margins, the lower one over the full width. The row SHALL use the shared card's action (`mobile-post-card` § "Action row renders interactive reply, send and like affordances per mockup frame 1"), with the same three fixed places and 14/20 text for the numbers. From left to right:
 
@@ -197,10 +197,12 @@ A `RateLimited` like SHALL surface the Free like-cap upsell as the shared `Daily
 - "Tutup" / scrim / back / the countdown auto-dismiss SHALL clear the rate-limited state.
 - "Aktifkan Premium" SHALL clear it AND invoke the screen's hoisted `onActivatePremium(PaywallEntry.LIKE_CAP)`, which `appEntryProvider` wires to push `PaywallRoute(LIKE_CAP)` onto the root back stack. The screen stays navigation-free.
 
-The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL then fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`) and show the answer, with two limits:
+The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL also fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`), with two limits:
 
+- The answer SHALL be shown only while no number is known and the viewer has not pressed like. It comes without a like state, so it may be older than the viewer's like. A known number is corrected by the freshness read (§ "The freshness read brings the like state, the counts and the image").
 - A failed fetch SHALL keep the number it has; without one, no number is shown and the toggle stays functional.
-- An answer that arrives after the viewer pressed like SHALL NOT replace a known number, because it may be older than the tap.
+
+A flip SHALL change the number by one, and the revert of a failed toggle SHALL change it back, also when a count arrived in between.
 
 #### Scenario: Optimistic like issues POST and reflects the liked state
 
@@ -232,11 +234,11 @@ The like count SHALL start as the `likeCount` of the route payload, so it is the
 - **WHEN** the detail surface renders
 - **THEN** the like affordance shows "12" and is announced as "Suka, 12 suka"
 
-#### Scenario: The fetched like count corrects the number
+#### Scenario: The fetched like count fills in a missing number
 
-- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count` AND a route payload with `likeCount = 12` or without one
-- **WHEN** the screen loads
-- **THEN** the like affordance shows "42"
+- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count`
+- **WHEN** the screen loads without a `likeCount` in the route payload, and again with `likeCount = 12`
+- **THEN** the like affordance shows "42" in the first AND "12" in the second, until the freshness read answers
 
 #### Scenario: A failed count fetch keeps what is known
 
@@ -249,6 +251,12 @@ The like count SHALL start as the `likeCount` of the route payload, so it is the
 - **GIVEN** a route payload with `likeCount = 12`, not liked, AND a count fetch in flight
 - **WHEN** the viewer taps like and the fetch then answers 12
 - **THEN** the like affordance shows "13"
+
+#### Scenario: A count that arrives during a failing tap leaves the right number
+
+- **GIVEN** a post opened without a like count, with 12 likes on the server and none from the viewer
+- **WHEN** the viewer taps like, the freshness read answers not liked and 12, AND the like then fails
+- **THEN** the heart is empty AND the number is 12
 
 #### Scenario: The actions stand in the card's order
 
@@ -779,9 +787,9 @@ The change SHALL extend the Robolectric `PostDetailScreenTest` with: (1) the hea
 
 The post-detail surface SHALL be fed by the `single-post-read` capability (`GET /api/v1/posts/{post_id}`; the backend half of GitHub issue [#202](https://github.com/aditrioka/nearyou-id/issues/202), now closed) in exactly the three shipped ways below — the screen's own resume read, the deep-link lookup done before the push, and the search-result lookup done before the push — and none SHALL block the header's first paint — the header is always first built from the `PostDetailRoute` nav args (per § "The post header renders from nav args without a single-post re-fetch"):
 
-- **Resume-time freshness read** (owned by `mobile-post-editing` § "Post-detail reads edit state from a single-post-read refresh"): on each resume the screen fetches the minimal projection via `SinglePostApiClient.fetchPost` to refresh the displayed content and the author's Premium flag, and to resolve `editedAt` / `isAuthor` / `authorUserId`; a non-200 or transport failure degrades silently to the payload (no error state).
+- **Resume-time freshness read** (owned by `mobile-post-editing` § "Post-detail reads edit state from a single-post-read refresh"): on each resume the screen fetches the minimal projection via `SinglePostApiClient.fetchPost` to refresh the displayed content and the author's Premium flag, to bring the like state, both counts and the image (§ "The freshness read brings the like state, the counts and the image"), and to resolve `editedAt` / `isAuthor` / `authorUserId`; a non-200 or transport failure degrades silently to the payload (no error state).
 - **No-card entry** (owned by `mobile-notifications-list` § "A post-target notification resolves to a PostDetailTarget via the full-projection single-post fetch"): a notification tap into a post — from the in-app list or a push tap, both via the shared notification target resolver — resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route still carries every display field and the header renders from it exactly as on a card tap; a resolution failure pushes nothing.
-- **Search-result entry** (owned by `mobile-search` § "A result tap opens PostDetailRoute hydrated from the by-id post read"): a search result tap resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route carries the real city, like state, like and reply count, image, and author Premium flag, and the header renders from it exactly as on a card tap. Unlike the notification entry, a search hit already carries a renderable payload, so a resolution failure still pushes: the hit's own fields with the documented defaults (`cityName = ""`, `likedByViewer = false`, `likeCount = null`, `replyCount = 0`, `imageUrl = null`). `distanceM` is `null` on both paths.
+- **Search-result entry** (owned by `mobile-search` § "A result tap opens PostDetailRoute hydrated from the by-id post read"): a search result tap resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route carries the real city, like state, like and reply count, image, and author Premium flag, and the header renders from it exactly as on a card tap. Unlike the notification entry, a search hit already carries a renderable payload, so a resolution failure still pushes: the hit's own fields with the documented defaults (`cityName = ""`, `likedByViewer = false`, `likeCount = null`, `replyCount = 0`, `imageUrl = null`), which the freshness read then replaces. `distanceM` is `null` on both paths.
 
 Replies cursor load-more is **no longer deferred** — it is implemented per the § "Replies list wires cursor load-more via PostDetailViewModel" requirement, which closes the replies half of GitHub issue [#188](https://github.com/aditrioka/nearyou-id/issues/188).
 
@@ -1256,4 +1264,63 @@ The viewer's own new reply SHALL show the badge as soon as it appears, from the 
 
 - **WHEN** a reply row renders at 320 dp width and a font scale of 2 with a 50-character display name and `author_is_premium = true`
 - **THEN** the badge and the time are both displayed inside the row's bounds
+
+### Requirement: The freshness read brings the like state, the counts and the image
+
+Two entries do not know the state of the post they open: a shared-post card in a chat (`mobile-chat-embedded-posts`) and a search result whose by-id read failed (`mobile-search`). They open with defaults: not liked, no like count, `replyCount = 0`, no image. The resume-time freshness read SHALL replace these values from its one answer (`liked_by_viewer`, `like_count`, `reply_count`, `imageUrl`), for every entry and without a further request:
+
+- **Like state.** The read's state SHALL be shown only when the route payload brought no `likeCount`, which means that the entry does not know the like state, AND the viewer has not pressed like here. A press that failed does not count. In every other case the shown state SHALL stay, because a like pressed on a feed card may still be on its way to the server.
+- **Like count.** The read's count SHALL be shown, changed by one when the shown like state differs from the read's own. So the heart and the number always belong together, whether the answer was made before or after a tap.
+- **Reply count.** The read's count SHALL be shown, unless a reply or a reply delete of the viewer was on its way at any time while the read ran. Then the shown number SHALL stay until the next read.
+- **Image.** The read's image SHALL be shown. An answer without one SHALL keep the image that is shown.
+
+A failed read, and a key that an older server does not send, SHALL keep the current value. Neither SHALL show an error.
+
+#### Scenario: A post opened without its state gets it from the read
+
+- **GIVEN** a route payload with `likedByViewer = false`, `likeCount = null`, `replyCount = 0` and `imageUrl = null`
+- **WHEN** the freshness read answers liked, 13 likes, 3 replies and an image
+- **THEN** the detail shows a filled heart with "13", "3 balasan" and the image
+
+#### Scenario: A tap on the default heart does not raise the number
+
+- **GIVEN** the same payload, for a post the viewer already likes, with 13 likes on the server
+- **WHEN** the viewer taps the empty heart before the read has answered, AND the read then answers liked and 13
+- **THEN** the heart is filled AND the number is 13
+
+#### Scenario: A late answer does not undo a like or an unlike
+
+- **GIVEN** a read that started before the viewer's tap and answers after it, with the state before the tap
+- **WHEN** the viewer likes a post with 12 likes, or unlikes a liked post with 13 likes
+- **THEN** the first shows a filled heart with 13 AND the second an empty heart with 12
+
+#### Scenario: A like from the feed card is not undone
+
+- **GIVEN** a route payload from a feed card with `likedByViewer = true` and `likeCount = 13`, whose like has not reached the server
+- **WHEN** the freshness read answers not liked and 12
+- **THEN** the detail still shows a filled heart with 13
+
+#### Scenario: A failed tap leaves the state to the next read
+
+- **GIVEN** a post opened without a like count whose like request failed, so the heart is empty again
+- **WHEN** the next freshness read answers liked and 13
+- **THEN** the heart is filled AND the number is 13
+
+#### Scenario: A late answer does not undo a reply or a reply delete
+
+- **GIVEN** a detail that shows 2 replies, and a freshness read in flight that will answer 2
+- **WHEN** the viewer's reply is sent, or their own reply is deleted, before the read answers
+- **THEN** the detail shows 3, or 1 AND the next freshness read shows the server's count
+
+#### Scenario: A read that starts during a reply does not count it twice
+
+- **GIVEN** a detail that shows 2 replies, and the viewer's reply on its way
+- **WHEN** a freshness read starts and answers 3, with the new reply, AND the reply is then confirmed
+- **THEN** the detail shows 3
+
+#### Scenario: A failed or older answer changes nothing
+
+- **GIVEN** a detail that shows a filled heart with 13, 3 replies and an image
+- **WHEN** the freshness read fails, or answers without these four keys
+- **THEN** the detail still shows them AND no error state is rendered
 
