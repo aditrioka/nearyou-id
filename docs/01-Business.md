@@ -304,7 +304,7 @@ Delivery per MAU (with mitigation): 3 daily sessions × 20 posts viewed/session 
 
 ### Email (Resend) Cost Model
 
-Resend free tier: 3,000 emails/month. Typical usage: data export links, subscription events, admin CSAM alerts.
+Resend free tier: 3,000 emails/month. No email is sent today (`04-Architecture.md` § Transactional Email); planned usage: subscription events, admin CSAM alerts.
 
 | Month | MAU | Emails/month estimate | Resend tier | Cost |
 |-------|-----|----------------------|-------------|------|
@@ -315,7 +315,7 @@ Resend free tier: 3,000 emails/month. Typical usage: data export links, subscrip
 
 ### Cost Breakdown Per Component
 
-> **Re-baseline pending (2026-10-03, Open Decision #36).** This table predates (a) the `08-Roadmap-Risk.md` § Pre-Launch Cloud Run posture (`--cpu=2 --min-instances=1 --no-cpu-throttling` ≈ US$112/month in Jakarta Tier 2, instance-based — vs the 50k–300k Rp rows below that assumed scale-to-zero), (b) Supabase PITR being a US$100/month add-on rather than included, (c) the Android-first release (no Apple Developer fee until the apple-paid lane), (d) Upstash's Fixed plans and Amplitude's event-based free tier. Official prices as of 2026-10-03 and a 500-user → 10k-MAU projection are in `dev/audits/2026-10-03-architecture-review/REPORT.md` § 9; this table is rewritten when the production-spend decision is taken.
+> **Re-baseline pending (2026-10-03, Open Decision #36).** This table predates (a) the `08-Roadmap-Risk.md` § Pre-Launch Cloud Run posture (`--cpu=2 --min-instances=1 --no-cpu-throttling` ≈ US$112/month in `asia-southeast1` (Singapore), Tier 2, instance-based — vs the 50k–300k Rp rows below that assumed scale-to-zero), (b) Supabase PITR being a US$100/month add-on rather than included, (c) the Android-first release (no Apple Developer fee until the apple-paid lane), (d) Upstash's Fixed plans and Amplitude's event-based free tier. Official prices as of 2026-10-03 and a 500-user → 10k-MAU projection are in `dev/audits/2026-10-03-architecture-review/REPORT.md` § 9; this table is rewritten when the production-spend decision is taken.
 
 | Component | Month 1-3 | Month 6 | Month 12 | Month 18 | Month 24 |
 |----------|-----------|---------|----------|----------|----------|

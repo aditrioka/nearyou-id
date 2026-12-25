@@ -58,11 +58,11 @@ After auth passes, before entering the app: input date of birth (date picker); a
 
 After the age gate, before the username page (§ Onboarding After Sign-Up). Data-collected summary:
 
-- "Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)"
+- "Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)"
 - "Laporkan crash otomatis untuk perbaikan bug (Sentry)"
 - "Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)"
 
-Per-category opt-in toggles (Analytics, Crash Reporting, Ads Personalization), default OFF with explanatory copy — analytics + ads personalization opt-in; crash reporting default ON, still declinable. Stored in `users.analytics_consent JSONB {analytics, crash, ads_personalization}`; changeable in Settings going forward (historical data deletion via the data export + delete account flow).
+Per-category opt-in toggles (Analytics, Crash Reporting, Ads Personalization), default OFF with explanatory copy — analytics + ads personalization opt-in; crash reporting default ON, still declinable. Stored in `users.analytics_consent JSONB {analytics, crash, ads_personalization}`; changeable in Settings going forward. What was already sent stays at the vendor: neither the switch nor "Hapus akun" deletes it (`06-Security-Privacy.md` § User Can Change Anytime).
 
 ### Location Permission
 
@@ -209,7 +209,7 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 - `subscription_billing_issue`: "Ada masalah pembayaran. Perbarui sebelum {grace_end_at} untuk menjaga Premium."
 - `subscription_expired`: "Premium kamu telah berakhir."
 - `post_auto_hidden`: "Salah satu postingan kamu disembunyikan untuk ditinjau tim moderasi."
-- `account_action_applied`: "Akun kamu menerima tindakan moderasi. Lihat email pemberitahuan."
+- `account_action_applied`: "Ada tindakan moderasi pada akunmu"
 - `data_export_ready`: "Data export kamu siap diunduh."
 - `chat_message_redacted`: "Sebuah pesan dalam percakapan dihapus oleh tim moderasi."
 - `privacy_flip_warning`: "Private profile akan jadi public dalam {countdown}. Tap untuk Premium ulang."
@@ -395,6 +395,7 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 ### Account Deletion
 
 - "Hapus Akun" button in Settings; 30-day grace period (user can restore)
+- The dialog says that a Premium subscription does not stop with the account and names the store where the user cancels it (Google Play, on iPhone the App Store)
 - Post deletion tombstone: "Akun Dihapus" placeholder in posts/chats/replies
 
 ### Account Recovery (None by Design)
@@ -404,8 +405,12 @@ The username page after sign-up and the in-app FAQ disclose explicitly: losing y
 ### Data Export
 
 - Settings > "Unduh Data Saya"
-- Confirmation: "Export akan dikirim sebagai link download via email dalam 7 hari. Link berlaku 24 jam setelah dikirim."
-- Sent via Resend with an R2 signed URL
+- Confirmation: "Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email."
+- The link is an R2 signed URL, shown as a banner in Settings. No email: the server stores no address for a user (`06-Security-Privacy.md` § Data Export Scope Matrix, Delivery)
+
+### Manage Subscription
+
+- Settings > "Kelola langganan" opens the subscription page of the store (Google Play, on iPhone the App Store); the subtitle names that store. The app itself cancels nothing
 
 ### Suspension UX
 

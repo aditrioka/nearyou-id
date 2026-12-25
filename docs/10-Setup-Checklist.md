@@ -93,7 +93,7 @@ Domain `nearyou.id` terdaftar di Hostinger. Langkah berikut memindah DNS managem
 
 **Staging Cloud Run service** (2026-04-22):
 - Service name: `nearyou-backend-staging`
-- Region: `asia-southeast1` (Jakarta)
+- Region: `asia-southeast1` (Singapore)
 - Raw URL (fallback if custom domain breaks): `https://nearyou-backend-staging-gswrppbqaa-as.a.run.app`
 - Custom domain: `https://api-staging.nearyou.id` (pending TLS cert on initial setup)
 - Deploy workflow: `.github/workflows/deploy-staging.yml` (auto-triggers on push to `main`; referenced below as `deploy-staging.yml`)

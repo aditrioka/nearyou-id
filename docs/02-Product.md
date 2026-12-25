@@ -327,9 +327,9 @@ Client B fetches history via REST to resync if needed
 
 ---
 
-## 6. Premium Media Upload (Image, Month 6+) — DESIGN
+## 6. Premium Media Upload (Image, Month 6+) — BUILT, SWITCHED OFF
 
-> **Status: DESIGN entire section.** No code today — no image-upload endpoint, Cloudflare Images / R2 wiring, Vision Safe Search check, CSAM webhook handler, or `image_upload_enabled` flag enforcement. The `:infra:r2` and `:infra:cloudflare-images` modules described in `docs/04-Architecture.md` are unscaffolded.
+> **Status: the code exists and is switched off** by `image_upload_enabled` (default FALSE; `POST /api/v1/images` then answers 403). Built: the upload endpoint, the Cloudflare Images client, the Vision Safe Search check, the quota and the ledger (`premium-image-upload`), the attach button in the app (`mobile-image-attachment`), the admin-triggered `/internal/csam-webhook` handler (`csam-detection`) and the clean-up of unattached images (`orphan-image-cleanup`). Not built: hiding the attach button while the flag is FALSE, the 40/50 soft-warning toast, deleting the image of a hard-deleted post, the Cloudflare Worker that forwards a 451, the inbox parser, and the delivery monitoring below.
 
 ### Feature Flag Gating
 
@@ -337,7 +337,7 @@ Built during Phase 4 (Weeks 14-16), released to users in Month 6. Gated via:
 
 - **Firebase Remote Config flag** `image_upload_enabled` (boolean, default FALSE)
 - Backend (two-step — `premium-image-upload-pipeline`): `POST /api/v1/images` (multipart) uploads → Safe Search → Cloudflare store → returns `{ image_id, delivery_url }`; then `POST /api/v1/posts` accepts the owner-validated `image_id` to attach (bound to the uploader via the `image_uploads` ledger). The `POST /api/v1/images` endpoint rejects 403 if the flag is FALSE
-- Mobile UI: upload button hidden if the flag is FALSE
+- Mobile UI: the attach button stays visible while the flag is FALSE; the upload then answers `image_upload_disabled` and the composer says that images are not available yet
 - Admin Panel toggle to flip the flag (audit-logged)
 - Pre-Month 6 launch rehearsal: enable in the internal QA build variant, dogfood 2 weeks before public enable
 
@@ -449,4 +449,4 @@ Admin receives CF email + reviews in Admin Panel (or CF Worker auto-forwards 451
 | Suspend 7 days | Admin decision | Auto flag | Manual (Oka) | Auto kick session + `suspended_until` set |
 | Permanent ban | Admin decision, last resort | Auto flag | Manual (Oka) | Auto sticky ban |
 
-**Image lifecycle**: hard-deleting a post cascade-deletes its image in the Cloudflare Images API; CSAM-flagged images stay in the archive 90 days (preservation obligation).
+**Image lifecycle**: hard-deleting a post does **not** delete its image in Cloudflare Images yet (`scheduled-retention-cleanup`); CSAM-flagged images stay in the archive 90 days (preservation obligation).

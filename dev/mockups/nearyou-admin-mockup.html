@@ -960,7 +960,7 @@
       <div class="admchip"><span class="av">O</span>oka<span class="rolechip owner">OWNER</span></div></div>
     <div class="main">
       <div class="pg">Audit Log</div>
-      <p class="pg-sub">admin_actions_log — immutable (UPDATE/DELETE revoked at admin_app role) · retained 1 year</p>
+      <p class="pg-sub">admin_actions_log — immutable (UPDATE/DELETE revoked at admin_app role) · kept indefinitely</p>
       <div class="filters">
         <div class="field"><label>Action type</label><div class="ctl sel">user_suspended</div></div>
         <div class="field"><label>Admin ID</label><div class="ctl"><span class="ph">uuid</span></div></div>
@@ -1002,7 +1002,7 @@ after:  { is_banned: true,
     <p>Mirror <code>actions-log.peb</code> + tabelnya: filter action type / admin ID / target type /
     target ID / from–to; kolom Time, Admin (resolve identitas human-readable), Action, Target,
     Reason, IP, User agent, State (disclosure <code>before_state</code>/<code>after_state</code>).
-    Read-only — log immutable, retensi 1 tahun, ditulis otomatis oleh semua aksi mutasi panel.
+    Read-only — log immutable, disimpan tanpa batas waktu, ditulis otomatis oleh semua aksi mutasi panel.
     State baris <code>admin_chat_redaction</code> (teks chat asli) hanya tampil untuk owner/admin;
     moderator/read_only melihat <code>hidden (owner/admin only)</code>.
     Spec: <code>admin-actions-log-viewer</code>.</p>

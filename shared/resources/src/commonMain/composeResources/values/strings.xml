@@ -169,7 +169,7 @@
     <string name="consent_title">Privasi &amp; data</string>
     <string name="consent_explainer">Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan.</string>
     <string name="consent_analytics_label">Analitik penggunaan</string>
-    <string name="consent_analytics_desc">Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)</string>
+    <string name="consent_analytics_desc">Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)</string>
     <string name="consent_crash_label">Laporan crash</string>
     <string name="consent_crash_desc">Laporkan crash otomatis untuk perbaikan bug (Sentry)</string>
     <string name="consent_ads_label">Personalisasi iklan</string>
@@ -369,8 +369,8 @@
          Premium / Privasi / Lainnya. The "Privasi & data" row + the consent sub-screen REUSE
          consent_title + the consent_*_label/desc toggle strings (mobile-analytics-consent); the
          block-list error/loading REUSE signin_error_network + cta_retry + loading; the
-         @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. The
-         Premium/DESIGN rows are rendered but DEFERRED (no backend yet) — activation shows
+         @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. "Perjalanan
+         Premium" is rendered but DEFERRED (no backend yet) — activation shows
          settings_coming_soon. Copy consistent with the Mobile #3-#8 register — FLAGGED FOR UX REVIEW. -->
     <string name="settings_title">Pengaturan</string>
     <string name="settings_section_account">Akun</string>
@@ -383,7 +383,8 @@
     <string name="settings_row_premium_journey">Perjalanan Premium</string>
     <string name="settings_row_premium_journey_sub">Lihat tier &amp; masa keanggotaan kamu</string>
     <string name="settings_row_manage_subscription">Kelola langganan</string>
-    <string name="settings_row_manage_subscription_sub">Kelola lewat Google Play</string>
+    <!-- %1$s = store_name_*: the row opens that store's subscriptions page. -->
+    <string name="settings_row_manage_subscription_sub" formatted="true">Kelola lewat %1$s</string>
     <string name="settings_row_private_profile">Profil privat</string>
     <string name="settings_row_private_profile_sub">Jadi publik 72 jam setelah Premium berakhir</string>
     <string name="settings_row_hide_distance">Sembunyikan jarak</string>
@@ -415,23 +416,24 @@
     <string name="settings_logout_body">Kamu perlu masuk lagi dengan Google untuk memakai NearYouID.</string>
     <string name="settings_logout_confirm">Ya, keluar</string>
     <string name="settings_logout_cancel">Batal</string>
-    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. -->
+    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. Deleting the account does
+         not cancel a store subscription, so the body says so. %1$s = store_name_*. -->
     <string name="settings_row_delete_account">Hapus akun</string>
     <string name="delete_account_dialog_title">Hapus akun kamu?</string>
-    <string name="delete_account_dialog_body">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum data dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.</string>
+    <string name="delete_account_dialog_body" formatted="true">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\nLangganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di %1$s.</string>
     <string name="delete_account_confirm">Ya, hapus akun</string>
     <string name="delete_account_cancel">Batal</string>
     <string name="delete_account_banner">Akun dijadwalkan dihapus. Pulihkan sebelum %1$s.</string>
     <string name="delete_account_banner_cancel">Batalkan</string>
     <string name="delete_account_error">Gagal. Coba lagi sebentar.</string>
     <!-- mobile-data-export-entry: "Unduh Data Saya" (UU-PDP portability). The dialog body is the canonical
-         email-delivery disclosure from docs/03 § Data Export; the in-app ready banner is the convenience
-         path complementing the email (design D2). The subtitle/banner/status copy is status-driven across
+         copy from docs/03 § Data Export: the server holds no email address, so the link appears only in
+         the app. The subtitle/banner/status copy is status-driven across
          the shipped vocabulary (none/pending|processing/ready/expired/failed). FLAGGED FOR UX REVIEW. -->
     <string name="settings_row_data_export">Unduh Data Saya</string>
     <string name="settings_row_data_export_sub">Minta salinan data akunmu</string>
     <string name="data_export_dialog_title">Unduh data kamu?</string>
-    <string name="data_export_dialog_body">Export akan dikirim sebagai link download via email dalam 7 hari. Link berlaku 24 jam setelah dikirim.</string>
+    <string name="data_export_dialog_body">Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email.</string>
     <string name="data_export_confirm">Ya, minta export</string>
     <string name="data_export_cancel">Batal</string>
     <string name="data_export_in_progress">Sedang diproses</string>

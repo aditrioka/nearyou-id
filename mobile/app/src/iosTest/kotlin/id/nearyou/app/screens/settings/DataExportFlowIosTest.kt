@@ -1,5 +1,8 @@
 package id.nearyou.app.screens.settings
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -82,6 +85,36 @@ class DataExportFlowIosTest {
             onNodeWithText(DATA_EXPORT_CONFIRM).performClick()
             waitUntil { dataExportFlow.requestCount == 1 }
             assertEquals(1, dataExportFlow.requestCount)
+        }
+    }
+
+    // honest-settings-copy: on an iPhone the subscription row and the delete dialog name the App Store, not Google Play.
+    @Test
+    fun subscriptionRowAndDeleteDialogNameTheAppStore() {
+        installKoin(FakeDataExportFlow(statusOutcome = DataExportStatusOutcome.None))
+        val opened = mutableListOf<String>()
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalUriHandler provides recorder) {
+                            SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {})
+                        }
+                    }
+                }
+            }
+            onNodeWithText("Kelola lewat App Store").assertExists()
+            onNodeWithText("Kelola langganan").performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf("https://apps.apple.com/account/subscriptions"), opened)
+            onNodeWithText("Hapus akun").performScrollTo().performClick()
+            onNodeWithText("batalkan sendiri di App Store.", substring = true).assertExists()
         }
     }
 }

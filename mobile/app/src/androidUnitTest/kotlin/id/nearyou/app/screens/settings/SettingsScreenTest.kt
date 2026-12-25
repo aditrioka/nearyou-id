@@ -3,6 +3,8 @@ package id.nearyou.app.screens.settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
@@ -113,6 +116,11 @@ private const val HIDE_DISTANCE_UPSELL = "Fitur Premium. Aktifkan Premium untuk 
 private const val ACTIVATING = "Pembelianmu berhasil dan Premium sedang diaktifkan. Coba lagi sebentar lagi ya." // premium_activating_body
 private const val HIDE_DISTANCE_ERROR = "Gagal memperbarui pengaturan. Coba lagi."
 private const val MANAGE_SUBSCRIPTION = "Kelola langganan"
+private const val MANAGE_SUBSCRIPTION_SUB = "Kelola lewat Google Play" // settings_row_manage_subscription_sub
+private const val DELETE_DIALOG_BODY = // delete_account_dialog_body
+    "Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. " +
+        "Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\n" +
+        "Langganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di Google Play."
 private const val GANTI_USERNAME = "Ganti username"
 private const val COMING_SOON = "Segera hadir"
 private const val EDIT_PROFILE_ROW = "Edit profil" // settings_row_edit_profile
@@ -243,11 +251,22 @@ private const val LOGOUT_CANCEL = "Batal"
 // mobile-data-export-entry — canonical Bahasa copy (byte-identical to shared/resources strings.xml).
 private const val DATA_EXPORT = "Unduh Data Saya"
 private const val DATA_EXPORT_DIALOG_TITLE = "Unduh data kamu?"
+
+// data_export_dialog_body: the docs/03 § Data Export sentence, word for word. No email: the server stores no address.
+private const val DATA_EXPORT_DIALOG_BODY =
+    "Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. " +
+        "Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email."
 private const val DATA_EXPORT_CONFIRM = "Ya, minta export"
 private const val DATA_EXPORT_CANCEL = "Batal"
 private const val DATA_EXPORT_IN_PROGRESS = "Sedang diproses"
 private const val DATA_EXPORT_READY_OPEN = "Buka unduhan"
 private const val DATA_EXPORT_EXPIRED = "Tautan kedaluwarsa. Minta ulang."
+
+private class RecordingUriHandler(private val opened: MutableList<String>) : UriHandler {
+    override fun openUri(uri: String) {
+        opened += uri
+    }
+}
 
 /**
  * Render coverage of `SettingsScreen` (mockup frame 16). Verifies the grouped section headers + app bar,
@@ -811,15 +830,49 @@ class SettingsScreenTest {
                     }
                 }
             }
-            // "Profil privat" is now BACKED (private-profile capability) — the deferred-row contract is
-            // asserted on a remaining deferred row, "Kelola langganan".
-            onNodeWithText(MANAGE_SUBSCRIPTION).performScrollTo().performClick()
+            // "Perjalanan Premium" is the only deferred row left.
+            onNodeWithText(PREMIUM_JOURNEY).performScrollTo().performClick()
             waitUntil { onAllNodesWithText(COMING_SOON).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(COMING_SOON).assertExists()
             // A deferred row performs NO navigation and NO logout (and structurally no backend write).
             assertEquals(0, blocked)
             assertEquals(0, consent)
             assertEquals(0, loggedOut)
+        }
+    }
+
+    // honest-settings-copy: the subtitle promised Google Play while the tap only said "Segera hadir" (#502).
+    @Test
+    fun manageSubscriptionRow_opensTheGooglePlaySubscriptionPage() {
+        installKoin()
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalUriHandler provides RecordingUriHandler(opened)) {
+                            SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {})
+                        }
+                    }
+                }
+            }
+            onNodeWithText(MANAGE_SUBSCRIPTION_SUB).assertExists()
+            onNodeWithText(MANAGE_SUBSCRIPTION).performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf("https://play.google.com/store/account/subscriptions"), opened)
+            onNodeWithText(COMING_SOON).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun deleteDialog_saysTheSubscriptionKeepsRunning() {
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+            }
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo().performClick()
+            onNodeWithText(DELETE_DIALOG_BODY).assert(hasScrollAction())
         }
     }
 
@@ -1125,6 +1178,7 @@ class SettingsScreenTest {
             waitForIdle() // let the seed GET (fetchStatus → None) settle so the row is requestable
             onNodeWithText(DATA_EXPORT).performScrollTo().performClick()
             onNodeWithText(DATA_EXPORT_DIALOG_TITLE).assertExists()
+            onNodeWithText(DATA_EXPORT_DIALOG_BODY).assert(hasScrollAction())
             onNodeWithText(DATA_EXPORT_CONFIRM).performClick()
             waitUntil { dataExportFlow.requestCount == 1 }
             assertEquals(1, dataExportFlow.requestCount, "confirming the dialog issues exactly one POST")

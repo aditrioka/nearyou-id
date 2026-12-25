@@ -32,6 +32,7 @@ import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.data.accountdeletion.AccountDeletionFlow
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
@@ -117,6 +118,8 @@ import id.nearyou.resources.generated.resources.settings_section_other
 import id.nearyou.resources.generated.resources.settings_section_premium
 import id.nearyou.resources.generated.resources.settings_section_privacy
 import id.nearyou.resources.generated.resources.settings_title
+import id.nearyou.resources.generated.resources.store_name_android
+import id.nearyou.resources.generated.resources.store_name_ios
 import id.nearyou.resources.generated.resources.username_cooldown_countdown
 import id.nearyou.resources.generated.resources.username_retained_banner
 import id.nearyou.resources.theme.premiumBadge
@@ -132,15 +135,24 @@ import org.koin.compose.koinInject
  */
 private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
 
+/** The store's own subscriptions page, where a subscriber cancels. */
+private val SUBSCRIPTIONS_URL: String =
+    if (devicePlatform == "ios") {
+        "https://apps.apple.com/account/subscriptions"
+    } else {
+        "https://play.google.com/store/account/subscriptions"
+    }
+
 /**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
  * overlay owning its own Scaffold + back bar, rendering the grouped Akun / Premium / Privasi / Lainnya
  * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
  * "Pengguna diblokir" → [onOpenBlocked],
- * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
- * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
- * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a
- * non-trapping "Segera hadir" snackbar and perform NO backend write and NO navigation. The Privasi
+ * "Kelola langganan" opens [SUBSCRIPTIONS_URL], the legal row opens [LEGAL_URL],
+ * "Keluar" → a confirm dialog → best-effort server revoke, then the client-side token wipe →
+ * [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
+ * The **deferred** row ("Perjalanan Premium" — no backend yet) renders its mockup chrome but on activation shows a
+ * non-trapping "Segera hadir" snackbar and performs NO backend write and NO navigation. The Privasi
  * toggles are now BACKED: "Sembunyikan jarak" (the `hide-distance` capability, `PATCH /api/v1/user/hide-distance`)
  * and "Profil privat" (the `private-profile` capability, `PATCH /api/v1/user/private-profile` — the
  * sanctioned `user_settings` privacy-flag write; the interactive write goes through that endpoint ONLY).
@@ -214,6 +226,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val storeName = stringResource(if (devicePlatform == "ios") Res.string.store_name_ios else Res.string.store_name_android)
     val comingSoonText = stringResource(Res.string.settings_coming_soon)
     // #517: after a confirmed purchase a Free read is the server tier lagging the webhook — the toggles'
     // upsell snackbar reads the activating notice instead of "Aktifkan Premium untuk…".
@@ -387,7 +400,7 @@ fun SettingsScreen(
                 premiumPerk = true,
             )
 
-            // PREMIUM — deferred (Phase 4 tenure + billing).
+            // PREMIUM — the journey is deferred (Phase 4 tenure); the subscription is managed in the store.
             SettingsSectionHeader(stringResource(Res.string.settings_section_premium))
             SettingsRow(
                 icon = Res.drawable.ic_workspace_premium,
@@ -399,8 +412,8 @@ fun SettingsScreen(
             SettingsRow(
                 icon = Res.drawable.ic_credit_card,
                 title = stringResource(Res.string.settings_row_manage_subscription),
-                subtitle = stringResource(Res.string.settings_row_manage_subscription_sub),
-                onClick = onComingSoon,
+                subtitle = stringResource(Res.string.settings_row_manage_subscription_sub, storeName),
+                onClick = { uriHandler.openUri(SUBSCRIPTIONS_URL) },
             )
 
             // Privasi — "Profil privat" + "Sembunyikan jarak" are backed Premium toggles, the
@@ -546,7 +559,13 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(Res.string.delete_account_dialog_title)) },
-            text = { Text(stringResource(Res.string.delete_account_dialog_body)) },
+            // Scrolls: at 200% text the last sentence (cancel the subscription yourself) is cut off otherwise.
+            text = {
+                Text(
+                    stringResource(Res.string.delete_account_dialog_body, storeName),
+                    Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
@@ -567,7 +586,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDataExportDialog = false },
             title = { Text(stringResource(Res.string.data_export_dialog_title)) },
-            text = { Text(stringResource(Res.string.data_export_dialog_body)) },
+            text = { Text(stringResource(Res.string.data_export_dialog_body), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
                     showDataExportDialog = false
@@ -605,9 +624,9 @@ private fun dataExportRowSubtitle(state: DataExportUiState): String =
 
 /**
  * Non-blocking banner shown when a data export is ready to download. States the download deadline and
- * offers an in-app affordance to open the freshly-signed `downloadUrl` (the convenience path complementing
- * the email delivery — design D2). Rendered in the primary-container tone (a non-destructive, positive cue,
- * distinct from the destructive error-container of the deletion banner).
+ * offers an in-app affordance to open the freshly-signed `downloadUrl` (the only place the link appears:
+ * the server holds no email address to send it to). Rendered in the primary-container tone (a
+ * non-destructive, positive cue, distinct from the destructive error-container of the deletion banner).
  */
 @Composable
 private fun DataExportReadyBanner(
