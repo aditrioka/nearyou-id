@@ -218,4 +218,25 @@ class PostEditRepositoryTest {
             assertEquals(false, flag(""","authorIsPremium":false"""))
             assertNull(flag(""))
         }
+
+    // shared-post-detail-state: the wire's mixed case (snake_case like state and counts, camelCase image).
+    @Test
+    fun `refreshPost carries the like state the counts and the image and leaves them null when absent`() =
+        runTest {
+            suspend fun read(extra: String): PostRefreshOutcome =
+                repository { respond("""{"content":"segar"$extra}""", HttpStatusCode.OK, JSON_HEADERS) }.refreshPost("p1")
+            assertEquals(
+                PostRefreshOutcome.Loaded(
+                    "segar",
+                    editedAt = null,
+                    isAuthor = false,
+                    likedByViewer = true,
+                    likeCount = 13,
+                    replyCount = 3,
+                    imageUrl = "https://img.example.test/p1.jpg",
+                ),
+                read(""","liked_by_viewer":true,"like_count":13,"reply_count":3,"imageUrl":"https://img.example.test/p1.jpg""" + "\""),
+            )
+            assertEquals(PostRefreshOutcome.Loaded("segar", editedAt = null, isAuthor = false), read(""))
+        }
 }

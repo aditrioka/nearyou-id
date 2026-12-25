@@ -11,8 +11,9 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Minimal `single-post-read` projection the post-detail refresh consumes: the current [content] (so a
- * post edited in a prior session / on another device shows fresh text) and [editedAt] (the only
- * edited-signal that drives the "Diedit" label). Both are **bare camelCase** on the wire (the
+ * post edited in a prior session / on another device shows fresh text), [editedAt] (the only
+ * edited-signal that drives the "Diedit" label), and the like state, counts and image of the post.
+ * [content] and [editedAt] are **bare camelCase** on the wire (the
  * `SinglePostResponse` mixed-case convention — `editedAt` like `createdAt`); `editedAt` is omitted when
  * the post has never been edited (`explicitNulls = false` on the server), so it decodes to `null` here.
  * The remaining `SinglePostResponse` fields are tolerated via the shared `Json`'s `ignoreUnknownKeys`.
@@ -32,6 +33,12 @@ data class SinglePostDto(
     val followedByViewer: Boolean? = null,
     // content-author-premium: ABSENT (an older backend) decodes to null, and the header keeps the badge it has.
     val authorIsPremium: Boolean? = null,
+    // shared-post-detail-state: ABSENT decodes to null, and post-detail keeps what it shows. An absent image is also
+    // how a text-only post looks.
+    @SerialName("liked_by_viewer") val likedByViewer: Boolean? = null,
+    @SerialName("like_count") val likeCount: Int? = null,
+    @SerialName("reply_count") val replyCount: Int? = null,
+    val imageUrl: String? = null,
 )
 
 /**
@@ -92,7 +99,7 @@ sealed interface SinglePostFullResult {
 
 /**
  * Thin wrapper over the shared [HttpClient] for `GET /api/v1/posts/{post_id}` (the `single-post-read`
- * capability), used only to freshen post-detail's content + read `editedAt`. The Bearer header + 401 are
+ * capability): post-detail's own freshness read, and the full read before a push. The Bearer header + 401 are
  * owned by the shipped `Auth` plugin. This client never `println`s/logs (the projection is no-PII anyway).
  */
 class SinglePostApiClient(

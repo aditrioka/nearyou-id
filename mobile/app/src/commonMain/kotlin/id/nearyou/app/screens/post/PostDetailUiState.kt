@@ -98,6 +98,8 @@ data class PostDetailUiState(
     val likeCount: Int? = null,
     val likeOutcome: LikeOutcome? = null,
     val replyCount: Int = 0,
+    // The attached image. The route's first, then the freshness read's.
+    val imageUrl: String? = null,
     val replies: RepliesUiState = RepliesUiState.Loading,
     val selfResolved: Boolean = false,
     val isLoadingMore: Boolean = false,

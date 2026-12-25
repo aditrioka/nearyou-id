@@ -47,6 +47,12 @@ A failed read, and a key that an older server does not send, SHALL keep the curr
 - **WHEN** the viewer's reply is sent, or their own reply is deleted, before the read answers
 - **THEN** the detail shows 3, or 1 AND the next freshness read shows the server's count
 
+#### Scenario: A read that starts during a reply does not count it twice
+
+- **GIVEN** a detail that shows 2 replies, and the viewer's reply on its way
+- **WHEN** a freshness read starts and answers 3, with the new reply, AND the reply is then confirmed
+- **THEN** the detail shows 3
+
 #### Scenario: A failed or older answer changes nothing
 
 - **GIVEN** a detail that shows a filled heart with 13, 3 replies and an image
@@ -168,7 +174,7 @@ The repository SHALL map results to a sealed `LikeOutcome`:
 - `404` → `PostGone`;
 - `5xx`/network-IO → `NetworkError`.
 
-On any non-`204`/network failure the optimistic flip SHALL be reverted, restoring the exact pre-tap like count.
+On any non-`204`/network failure the optimistic flip SHALL be reverted, restoring the pre-tap like state and the like count that belongs to it.
 
 The like control SHALL sit in the post's **action row** (mockup frame 7), between two dividers below the header: the upper one inside the header's 12 dp margins, the lower one over the full width. The row SHALL use the shared card's action (`mobile-post-card` § "Action row renders interactive reply, send and like affordances per mockup frame 1"), with the same three fixed places and 14/20 text for the numbers. From left to right:
 
@@ -182,10 +188,12 @@ A `RateLimited` like SHALL surface the Free like-cap upsell as the shared `Daily
 - "Tutup" / scrim / back / the countdown auto-dismiss SHALL clear the rate-limited state.
 - "Aktifkan Premium" SHALL clear it AND invoke the screen's hoisted `onActivatePremium(PaywallEntry.LIKE_CAP)`, which `appEntryProvider` wires to push `PaywallRoute(LIKE_CAP)` onto the root back stack. The screen stays navigation-free.
 
-The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL then fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`) and show the answer, with two limits:
+The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL also fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`), with two limits:
 
+- The answer SHALL be shown only while no number is known and the viewer has not pressed like. It comes without a like state, so it may be older than the viewer's like. A known number is corrected by the freshness read (§ "The freshness read brings the like state, the counts and the image").
 - A failed fetch SHALL keep the number it has; without one, no number is shown and the toggle stays functional.
-- An answer that arrives after the viewer pressed like SHALL NOT replace a known number, because it may be older than the tap. A press that failed does not count: it changed nothing on the server.
+
+A flip SHALL change the number by one, and the revert of a failed toggle SHALL change it back, also when a count arrived in between.
 
 #### Scenario: Optimistic like issues POST and reflects the liked state
 
@@ -217,11 +225,11 @@ The like count SHALL start as the `likeCount` of the route payload, so it is the
 - **WHEN** the detail surface renders
 - **THEN** the like affordance shows "12" and is announced as "Suka, 12 suka"
 
-#### Scenario: The fetched like count corrects the number
+#### Scenario: The fetched like count fills in a missing number
 
-- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count` AND a route payload with `likeCount = 12` or without one
-- **WHEN** the screen loads
-- **THEN** the like affordance shows "42"
+- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count`
+- **WHEN** the screen loads without a `likeCount` in the route payload, and again with `likeCount = 12`
+- **THEN** the like affordance shows "42" in the first AND "12" in the second, until the freshness read answers
 
 #### Scenario: A failed count fetch keeps what is known
 
@@ -234,6 +242,12 @@ The like count SHALL start as the `likeCount` of the route payload, so it is the
 - **GIVEN** a route payload with `likeCount = 12`, not liked, AND a count fetch in flight
 - **WHEN** the viewer taps like and the fetch then answers 12
 - **THEN** the like affordance shows "13"
+
+#### Scenario: A count that arrives during a failing tap leaves the right number
+
+- **GIVEN** a post opened without a like count, with 12 likes on the server and none from the viewer
+- **WHEN** the viewer taps like, the freshness read answers not liked and 12, AND the like then fails
+- **THEN** the heart is empty AND the number is 12
 
 #### Scenario: The actions stand in the card's order
 

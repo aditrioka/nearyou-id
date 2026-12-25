@@ -97,7 +97,7 @@ data object ConsentRoute : NavKey
  * route (the others are parameterless `data object`s), so it MUST be `@Serializable` AND registered in
  * the `navSavedStateConfiguration` polymorphic `SerializersModule` (the iOS-saveable back stack
  * requirement). It carries ONLY the non-PII display fields needed to render the post header from the
- * tapped card — there is NO single-post GET to re-fetch it (design D2). It MUST NOT declare a `latitude`
+ * tapped card, without waiting for a single-post GET (design D2). It MUST NOT declare a `latitude`
  * or `longitude` property: raw coordinates must never enter the serialized back stack (it persists to
  * disk on iOS — the same PII discipline [AgeGateRoute] applies to the `id_token`, design D3). [content]
  * is public post text, safe to serialize; [distanceM] is Nearby-origin only (`null` from Global) and is
@@ -120,7 +120,7 @@ data object ConsentRoute : NavKey
  * detail needs no by-id re-fetch (design D4/D6). A public URL, NOT PII (the same "no coordinate / no
  * author UUID in nav args" discipline holds). Defaulted to `null` so a back stack serialized BEFORE this
  * change still decodes on process-death restore (a detail reached without a card-supplied `imageUrl`
- * simply renders no image — the same graceful constraint the screen already has for its other fields).
+ * gets the image from its own freshness read).
  */
 @Serializable
 data class PostDetailRoute(
@@ -140,6 +140,7 @@ data class PostDetailRoute(
     // content-author-premium: the header badge until the freshness read answers; defaulted for old payloads.
     val authorIsPremium: Boolean = false,
     // flat-post-screens: the opening card's like count, null when it does not know it; defaulted for old payloads.
+    // Null also says that `likedByViewer` is only a default, which the freshness read then replaces.
     val likeCount: Int? = null,
 ) : NavKey
 

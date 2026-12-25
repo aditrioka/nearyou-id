@@ -39,6 +39,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -558,6 +559,42 @@ class PostDetailScreenTest {
                     }
                 }
             }
+            onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    // mobile-post-detail § "The freshness read brings the like state, the counts and the image": the defaults a
+    // shared-post card in a chat opens with, then the server's values.
+    @Test
+    fun aPostOpenedFromAChatCard_showsItsRealStateAfterTheRead() {
+        val answer = CompletableDeferred<Unit>()
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(
+                        content = CONTENT,
+                        editedAt = null,
+                        isAuthor = false,
+                        likedByViewer = true,
+                        likeCount = 13,
+                        replyCount = 3,
+                        imageUrl = "https://img.example/acct/p1/public",
+                    ),
+                refreshGate = answer,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(replyCount = 0), onBack = {}) } } }
+            onNodeWithText("0 balasan").assertExists()
+            onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertDoesNotExist()
+
+            answer.complete(Unit)
+            waitForIdle()
+            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG)
+                .assertContentDescriptionEquals("Suka, 13 suka")
+                .assert(hasStateDescription("Disukai")) // post_card_like_state_liked
+            onNodeWithText("3 balasan").assertExists()
             onNodeWithTag(POST_DETAIL_IMAGE_TAG, useUnmergedTree = true).assertExists()
         }
     }
@@ -1428,12 +1465,8 @@ class PostDetailScreenTest {
     @Test
     fun likeFailure_restoresTheExactPriorCount() {
         // Invariant guard: a known count (42 suka), the optimistic flip bumps to 43, then a failure must
-        // fully undo it back to 42 (never left stuck at 43). NOTE: with the synchronous fake the count is
-        // already resolved at tap time, so this does NOT distinguish the direct prior-value restore from an
-        // inverse delta — both land on 42. The off-by-one those two diverge on only arises if the initial
-        // count fetch resolves BETWEEN the optimistic flip and the failure (a tap during count-load), which
-        // this fake can't sequence; that case is prevented by construction (priorCount captured before the
-        // flip — see PostDetailViewModel.onToggleLike).
+        // fully undo it back to 42 (never left stuck at 43). A count that arrives between the flip and the
+        // failure is covered in PostDetailViewModelTest.
         installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42), toggleOutcome = LikeOutcome.NetworkError))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
