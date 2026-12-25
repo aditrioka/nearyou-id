@@ -15,5 +15,5 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Before and after in the app, light and dark, font scale 1.0 and 2.0.
+- [x] 4.1 Before and after in the app, light and dark, font scale 1.0 and 2.0.
 - [x] 4.2 Independent review of the diff, findings applied.
