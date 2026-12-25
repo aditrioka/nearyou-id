@@ -69,6 +69,7 @@ import kotlin.test.assertEquals
 
 private const val POST_ID = "11111111-1111-1111-1111-777777777777"
 private const val SHARE_FAILED = "Gagal membagikan. Coba lagi." // chat_share_failed
+private const val SHARE_BLOCKED = "Tidak dapat membagikan ke user ini." // chat_share_blocked
 
 // chat_cap_upsell with the cap dialog's 3600s countdown ("1 j 0 mnt").
 private const val CHAT_CAP_1H =
@@ -77,8 +78,8 @@ private const val CHAT_CAP_1H =
 /**
  * cap-upsell-parity (`mobile-chat-embedded-posts` § The conversation picker): a share is a chat send, so the
  * Free 50/day cap's `429` shows the shared frame-18 cap dialog — NOT the generic failed snackbar — and its
- * "Aktifkan Premium" opens the paywall as `CHAT_CAP`. The share → thread navigation + blocked/failed results
- * are covered by `ConversationPickerViewModelTest`.
+ * "Aktifkan Premium" opens the paywall as `CHAT_CAP`. A blocked or failed share shows its message for its full time.
+ * The results themselves are covered by `ConversationPickerViewModelTest`.
  */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
@@ -187,6 +188,43 @@ class ConversationPickerScreenTest {
             waitForIdle()
             assertEquals(1, activated, "the CTA opens the paywall via the host")
             onNodeWithTag(DAILY_CAP_DIALOG_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedShare_showsItsMessageForItsFullTime_onEveryTry() = assertShareMessage(SendOutcome.NetworkError, SHARE_FAILED)
+
+    @Test
+    fun blockedShare_showsItsMessageForItsFullTime_onEveryTry() = assertShareMessage(SendOutcome.Blocked, SHARE_BLOCKED)
+
+    /** Still there after a second: a message whose effect was cancelled is in the tree only while it fades out. */
+    private fun assertShareMessage(
+        outcome: SendOutcome,
+        message: String,
+    ) {
+        installKoin(outcome)
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        ConversationPickerScreen(postId = POST_ID, onBack = {}, onSelectConversation = { _, _, _, _ -> })
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            mainClock.autoAdvance = false
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(message).assertExists()
+
+            mainClock.advanceTimeBy(6_000)
+            onNodeWithText(message).assertDoesNotExist()
+
+            // The result was cleared too, so the same failure later on shows its message again.
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(message).assertExists()
         }
     }
 

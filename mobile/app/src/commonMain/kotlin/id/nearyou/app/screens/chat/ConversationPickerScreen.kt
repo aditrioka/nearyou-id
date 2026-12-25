@@ -85,6 +85,7 @@ fun ConversationPickerScreen(
 
     val blockedText = stringResource(Res.string.chat_share_blocked)
     val failedText = stringResource(Res.string.chat_share_failed)
+    // A message is shown first and cleared after: clearing restarts this effect, which would cancel the snackbar.
     LaunchedEffect(shareResult) {
         when (val result = shareResult) {
             is ChatShareResult.Navigate -> {
@@ -97,12 +98,12 @@ fun ConversationPickerScreen(
                 )
             }
             ChatShareResult.Blocked -> {
-                viewModel.clearShareResult()
                 snackbarHostState.showSnackbar(blockedText)
+                viewModel.clearShareResult()
             }
             ChatShareResult.Failed -> {
-                viewModel.clearShareResult()
                 snackbarHostState.showSnackbar(failedText)
+                viewModel.clearShareResult()
             }
             // Left SET while the cap dialog below shows; its dismiss / CTA clears it.
             is ChatShareResult.RateLimited, null -> Unit
