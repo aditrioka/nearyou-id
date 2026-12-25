@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "nearyou-halaman-legal",
+  "compatibility_date": "2026-12-01",
+  // Hanya file statis, tanpa kode Worker.
+  "assets": { "directory": "./dist" },
+  // Mengisi halaman, atau menghentikan pemasangan kalau masih ada isian kosong.
+  "build": { "command": "node siapkan.mjs" },
+  // Hanya dua alamat ini. Bintang di ujung diperlukan supaya alamat dengan ?query juga cocok.
+  // Alamat lain di nearyou.id dan semua subdomain tidak tersentuh, dan DNS tidak berubah.
+  "routes": [
+    { "pattern": "nearyou.id/kebijakan-privasi*", "zone_name": "nearyou.id" },
+    { "pattern": "nearyou.id/ketentuan-layanan*", "zone_name": "nearyou.id" }
+  ],
+  "workers_dev": false,
+  "preview_urls": false
+}

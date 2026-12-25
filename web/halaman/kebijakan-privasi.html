@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi NearYouID</title>
+<meta name="description" content="Data yang diproses NearYouID, tujuannya, siapa yang menerimanya, berapa lama disimpan, dan hak kamu.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='31 31 46 46' fill='none' stroke='%231E4FD6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5 M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7 M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6 M64.2,73.7 L56.7,73.7'/%3E%3Ccircle cx='51.5' cy='73.7' r='2' fill='%231E4FD6' stroke='none'/%3E%3C/svg%3E">
+<style>
+/* Warna dari NearYouColorScheme.kt. Blok ini harus sama di kedua halaman (siapkan.test.mjs memeriksanya). */
+:root {
+  --latar: #faf8ff; --kotak: #f4f2fa; --teks: #1a1b21; --teks-lembut: #45464f;
+  --utama: #1e4fd6; --garis: #c4c5d7; --isian: #ffdad6; --teks-isian: #93000a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --latar: #121318; --kotak: #1e1f25; --teks: #e3e1e9; --teks-lembut: #c6c5d0;
+    --utama: #b7c4ff; --garis: #45464f; --isian: #93000a; --teks-isian: #ffdad6;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--latar); color: var(--teks); overflow-wrap: break-word;
+  font: 1rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header, main, footer { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding-top: 1rem; padding-bottom: 1rem; }
+.merek { display: flex; align-items: center; gap: .5rem; margin-right: auto; font-weight: 700; }
+.merek svg { width: 2rem; height: 2rem; color: var(--utama); }
+nav a { display: inline-block; padding: .625rem 0; }
+nav a + a { margin-left: 1rem; }
+nav a[aria-current] { color: var(--teks); font-weight: 600; text-decoration: none; }
+h1 { margin: 1rem 0 .25rem; font-size: 1.875rem; line-height: 1.25; }
+h2 { margin: 2.5rem 0 .5rem; font-size: 1.375rem; line-height: 1.3; }
+h3 { margin: 1.5rem 0 .25rem; font-size: 1.0625rem; line-height: 1.4; }
+p, ul, ol { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.25rem; }
+li { margin-bottom: .375rem; }
+a { color: var(--utama); text-underline-offset: .15em; }
+a:focus-visible { outline: 2px solid var(--utama); outline-offset: 2px; border-radius: 2px; }
+:target { scroll-margin-top: 1rem; }
+.tanggal, footer { color: var(--teks-lembut); }
+.ringkasan { margin: 1.5rem 0; padding: 1rem 1.25rem .5rem; background: var(--kotak); border-radius: 1rem; }
+.ringkasan h2 { margin-top: 0; font-size: 1.125rem; }
+.daftar-isi ol { columns: 17rem; padding-left: 1.75rem; }
+.daftar-isi a { display: inline-block; padding: .125rem 0; }
+dl { margin: 0 0 1rem; border-top: 1px solid var(--garis); }
+dl div { padding: .75rem 0; border-bottom: 1px solid var(--garis); }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--teks-lembut); }
+mark { padding: 0 .25em; border-radius: .25em; background: var(--isian); color: var(--teks-isian); font-weight: 600; }
+footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; border-top: 1px solid var(--garis); font-size: .9375rem; }
+@media (min-width: 40rem) {
+  dl div { display: grid; grid-template-columns: 13rem 1fr; gap: 1rem; }
+}
+@media print { nav { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="merek">
+    <svg viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5 M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7 M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6 M64.2,73.7 L56.7,73.7"/><circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/></svg>
+    NearYouID
+  </div>
+  <nav aria-label="Dokumen"><a href="/kebijakan-privasi" aria-current="page">Privasi</a><a href="/ketentuan-layanan">Ketentuan</a></nav>
+</header>
+
+<main>
+<h1>Kebijakan Privasi NearYouID</h1>
+<p class="tanggal">Berlaku mulai <mark data-isian="tanggal_berlaku">[ISIAN: tanggal berlaku]</mark></p>
+<p>Halaman ini menjelaskan data apa yang diproses NearYouID, untuk apa, siapa yang menerimanya, dan apa yang bisa kamu lakukan. Aturan pemakaian aplikasi ada di <a href="/ketentuan-layanan">Ketentuan Layanan</a>.</p>
+
+<section class="ringkasan" aria-labelledby="ringkasan">
+  <h2 id="ringkasan">Ringkasan</h2>
+  <ul>
+    <li>NearYouID hanya untuk usia 18 tahun ke atas.</li>
+    <li>Pengguna lain tidak melihat titik lokasimu. Yang terlihat hanya nama kota dan jarak perkiraan, paling dekat 5&nbsp;km.</li>
+    <li>Chat tidak dienkripsi ujung ke ujung (end-to-end). Admin bisa membacanya untuk keperluan moderasi.</li>
+    <li>Data disimpan di server di luar Indonesia, terutama di Singapura.</li>
+    <li>Kamu bisa mengunduh data dan <a href="#hapus-akun">menghapus akun</a> dari Pengaturan. Postingan dan chat lama tetap tersimpan setelah akun dihapus, tanpa nama kamu.</li>
+  </ul>
+</section>
+
+<nav class="daftar-isi" aria-labelledby="daftar-isi">
+  <h2 id="daftar-isi">Isi halaman</h2>
+  <ol>
+    <li><a href="#pengelola">Siapa kami</a></li>
+    <li><a href="#data">Data yang kami proses</a></li>
+    <li><a href="#lokasi">Lokasi dan jarak</a></li>
+    <li><a href="#chat">Chat</a></li>
+    <li><a href="#moderasi">Moderasi, laporan, dan blokir</a></li>
+    <li><a href="#tujuan">Tujuan dan dasar pemrosesan</a></li>
+    <li><a href="#terlihat">Yang bisa dilihat orang lain</a></li>
+    <li><a href="#pihak-ketiga">Layanan pihak ketiga</a></li>
+    <li><a href="#luar-negeri">Data di luar Indonesia</a></li>
+    <li><a href="#masa-simpan">Berapa lama data disimpan</a></li>
+    <li><a href="#hapus-akun">Menghapus akun</a></li>
+    <li><a href="#hak">Hak kamu</a></li>
+    <li><a href="#umur">Batas umur</a></li>
+    <li><a href="#keamanan">Keamanan</a></li>
+    <li><a href="#perubahan">Perubahan dan kontak</a></li>
+  </ol>
+</nav>
+
+<h2 id="pengelola">1. Siapa kami</h2>
+<p>NearYouID dikelola oleh <mark data-isian="nama_pengelola">[ISIAN: nama pengelola]</mark>, beralamat di <mark data-isian="alamat_pengelola">[ISIAN: alamat pengelola]</mark>. Di halaman ini kami menyebutnya “kami”. Kami adalah pengendali data pribadi untuk data yang dijelaskan di sini.</p>
+<p>Kontak pelindungan data: <mark data-isian="email_pelindungan_data">[ISIAN: email pelindungan data]</mark>.</p>
+
+<h2 id="data">2. Data yang kami proses</h2>
+
+<h3>Akun</h3>
+<ul>
+  <li>Kamu masuk dengan akun Google. Kami menyimpan kode satu arah (hash) dari nomor akun Google itu, bukan nama, foto, atau kata sandinya. Alamat email ikut terkirim saat masuk, tetapi tidak kami simpan.</li>
+  <li>Tanggal lahir yang kamu isi saat mendaftar.</li>
+  <li>Username, nama tampilan, bio, dan riwayat pergantian username.</li>
+  <li>Kode undangan, dan siapa yang mengundang kamu kalau kamu memakai kode orang lain.</li>
+  <li>Pilihanmu di Pengaturan, misalnya profil privat, tanda dibaca, dan persetujuan data.</li>
+</ul>
+
+<h3>Yang kamu buat dan lakukan</h3>
+<ul>
+  <li>Postingan beserta lokasinya, riwayat edit, balasan, dan like.</li>
+  <li>Isi chat, waktu kirim, dan status dibaca.</li>
+  <li>Siapa yang kamu ikuti, blokir, dan laporkan, termasuk catatan laporanmu.</li>
+  <li>Banding yang kamu kirim.</li>
+</ul>
+
+<h3>Perangkat dan keamanan</h3>
+<ul>
+  <li>Setiap kali kamu masuk atau sesi diperbarui, kami mencatat waktu, alamat IP, dan kode satu arah dari akun yang dipakai.</li>
+  <li>Setelah kamu masuk, kami menyimpan kode notifikasi (token) perangkat dan versi aplikasimu, juga kalau notifikasi belum kamu izinkan.</li>
+  <li>Notifikasi dikirim lewat layanan Google. Isinya bisa memuat username dan cuplikan postingan, balasan, atau pesan.</li>
+  <li>Log server mencatat alamat layanan yang diminta aplikasi dan waktunya. Kata yang kamu cari dan nomor akun internal bisa ikut tercatat di sana.</li>
+</ul>
+
+<h3>Premium</h3>
+<p>Pembayaran diproses Google Play. Kami tidak menerima nomor kartu atau rekeningmu. Kami menerima status langganan, paket, tanggal, dan nilai transaksinya.</p>
+
+<h3>Laporan crash dan analitik</h3>
+<ul>
+  <li><strong>Laporan crash</strong> menyala sejak awal. Isinya jenis perangkat, versi aplikasi, detail kesalahan, dan nomor akun internal. Kamu bisa mematikannya setelah masuk.</li>
+  <li><strong>Analitik penggunaan</strong> mati sejak awal dan baru menyala kalau kamu mengizinkan. Saat ini yang dikirim hanya dua kejadian, yaitu selesai mendaftar dan membuat postingan, bersama nomor akun internal dan waktunya.</li>
+</ul>
+<p>Keduanya diatur di Pengaturan, menu <strong>Privasi &amp; data</strong>.</p>
+
+<h3>Iklan</h3>
+<p>Saat ini NearYouID tidak menampilkan iklan. Kalau iklan dinyalakan nanti, kami memakai Google AdMob dan menampilkan layar persetujuan kalau diwajibkan. Iklan tidak dipersonalisasi kecuali kamu mengizinkannya, dan kami tidak mengirim lokasimu ke AdMob. AdMob bisa memakai ID iklan perangkatmu.</p>
+
+<h3>Tanpa akun</h3>
+<p>Kamu bisa membaca postingan publik terbaru di Global tanpa akun. Kami memakai kode tamu acak dan alamat IP, yang diacak lebih dulu, untuk membatasi jumlah permintaan.</p>
+<p>Laporan crash dan koneksi ke RevenueCat, layanan pencatat langganan, juga berjalan tanpa akun. Laporan crash baru bisa dimatikan setelah kamu masuk.</p>
+
+<h3>Di perangkatmu</h3>
+<p>Aplikasi menyimpan sesi masuk secara terenkripsi dan beberapa pilihan tampilan di perangkat.</p>
+
+<h2 id="lokasi">3. Lokasi dan jarak</h2>
+<ul>
+  <li>Aplikasi Android hanya meminta izin lokasi <strong>perkiraan</strong>, bukan lokasi akurat. Lokasi diambil saat aplikasi sedang kamu pakai, tidak di latar belakang.</li>
+  <li>Saat kamu membuka <strong>Sekitar</strong>, posisimu dikirim untuk mencari postingan di dekatmu. Posisi ini tidak kami simpan.</li>
+  <li>Saat kamu <strong>membuat postingan</strong>, posisi yang dikirim perangkat disimpan bersama postingan itu.</li>
+  <li>Untuk pengguna lain, kami memakai posisi yang digeser. Di tempat baru, pergeserannya 50 sampai 500&nbsp;meter. Postinganmu berikutnya di sekitar tempat itu memakai posisi geser yang sama, jadi selisihnya bisa sampai 750&nbsp;meter.</li>
+  <li>Posisi geser itu dipakai untuk mencari postingan di sekitar dan menghitung jarak. Aplikasi menampilkan nama kota dan jarak dalam kilometer bulat. Jarak yang lebih dekat dari 5&nbsp;km ditampilkan sebagai 5&nbsp;km.</li>
+  <li>Postingan memakai lokasi saat dibuat. Kami tidak menampilkan lokasi terkini siapa pun.</li>
+  <li>Pengguna Premium bisa menyembunyikan angka jarak. Nama kota tetap terlihat.</li>
+</ul>
+<p>Kamu bisa mencabut izin lokasi kapan saja di pengaturan perangkat. Tanpa izin itu, Sekitar dan membuat postingan tidak bisa dipakai. Ingat juga bahwa isi postinganmu sendiri bisa menunjukkan tempatmu.</p>
+
+<h2 id="chat">4. Chat</h2>
+<ul>
+  <li><strong>Chat tidak dienkripsi ujung ke ujung (end-to-end).</strong> Pesan dilindungi saat dikirim lewat internet, tetapi tersimpan di server kami dalam bentuk yang bisa kami baca.</li>
+  <li>Admin yang berwenang bisa membuka sebuah pesan dan beberapa pesan di sekitarnya untuk moderasi. Kalau sebuah pesan disembunyikan admin, kedua orang dalam percakapan diberi tahu.</li>
+  <li>Pesan diperiksa otomatis dengan daftar kata di server kami. Chat tidak dikirim ke OpenAI.</li>
+  <li>Cuplikan pesan, paling banyak 80 karakter, dikirim lewat layanan notifikasi Google. Kamu bisa menyembunyikan cuplikan itu di layar lewat Pengaturan.</li>
+  <li>Tanda dibaca menyala sejak awal. Kalau kamu mematikannya, kamu juga tidak melihat tanda dibaca orang lain.</li>
+</ul>
+
+<h2 id="moderasi">5. Moderasi, laporan, dan blokir</h2>
+<ul>
+  <li><strong>Pemeriksaan otomatis.</strong> Teks postingan, balasan, hasil edit postingan, username, dan profil diperiksa dengan daftar kata. Teks postingan, balasan, dan hasil edit postingan juga dikirim ke OpenAI di Amerika Serikat untuk dinilai, tanpa nama atau nomor akunmu.</li>
+  <li><strong>Hasilnya.</strong> Teks bisa ditolak, ditandai untuk diperiksa admin, atau disembunyikan otomatis sampai admin memeriksanya.</li>
+  <li><strong>Laporan.</strong> Kamu bisa melaporkan postingan, balasan, profil, dan pesan. Admin melihat isi laporan dan akun pelapornya. Orang yang dilaporkan tidak diberi tahu siapa pelapornya. Postingan atau balasan yang dilaporkan beberapa pengguna bisa disembunyikan otomatis sampai diperiksa.</li>
+  <li><strong>Blokir.</strong> Kamu dan orang yang kamu blokir tidak bisa saling melihat postingan, balasan, dan profil, atau saling mengirim pesan baru. Batasnya: orang yang tidak masuk ke akunnya masih bisa membaca postingan publik terbaru di Global.</li>
+  <li><strong>Tindakan pada akun</strong>, termasuk penangguhan dan banding, dijelaskan di <a href="/ketentuan-layanan#tindakan">Ketentuan Layanan</a>.</li>
+</ul>
+<p>Kalau tulisanmu disembunyikan otomatis dan menurutmu itu keliru, kamu bisa mengajukan keberatan lewat kontak pelindungan data di atas.</p>
+
+<h2 id="tujuan">6. Tujuan dan dasar pemrosesan</h2>
+<dl>
+  <div><dt>Menjalankan layanan</dt><dd>Akun, postingan, lokasi, chat, notifikasi, dan Premium. Dasarnya perjanjian dengan kamu, yaitu Ketentuan Layanan. Memakai lokasi dan menampilkan notifikasi juga memerlukan izinmu di perangkat.</dd></div>
+  <div><dt>Menjaga keamanan</dt><dd>Moderasi, laporan, riwayat masuk, pembatasan permintaan, dan pencegahan penyalahgunaan. Dasarnya kepentingan yang sah untuk melindungi pengguna dan layanan.</dd></div>
+  <div><dt>Memperbaiki kesalahan</dt><dd>Laporan crash. Dasarnya kepentingan yang sah. Kamu bisa mematikannya setelah masuk.</dd></div>
+  <div><dt>Memahami pemakaian</dt><dd>Analitik penggunaan. Dasarnya persetujuanmu, yang bisa kamu tarik kapan saja.</dd></div>
+  <div><dt>Mematuhi hukum</dt><dd>Batas umur dan permintaan resmi dari pihak berwenang. Dasarnya kewajiban hukum.</dd></div>
+</dl>
+
+<h2 id="terlihat">7. Yang bisa dilihat orang lain</h2>
+<ul>
+  <li>Pengguna lain bisa melihat username, nama tampilan, bio, tanda Premium, tanggal bergabung, jumlah postingan, kota postingan terbarumu, postingan, balasan, serta daftar pengikut dan yang kamu ikuti. Postingan publik terbaru di Global bisa dibaca tanpa akun.</li>
+  <li>Kalau kamu mengikuti seseorang, atau menyukai dan membalas postingannya, orang itu diberi tahu bahwa itu kamu.</li>
+  <li>Dengan profil privat (Premium), postinganmu di Sekitar, Global, pencarian, dan profil hanya muncul untuk pengikutmu. Batasnya: siapa pun bisa mengikutimu tanpa persetujuan, nama, bio, dan balasanmu tetap terlihat, dan postingan yang dibagikan di chat tetap bisa dibuka. Kalau Premium berakhir, profilmu kembali publik 72 jam kemudian. Kami memberi tahu kamu sebelum itu terjadi.</li>
+  <li>Tanggal lahir, alamat IP, dan titik lokasimu tidak ditampilkan ke pengguna lain.</li>
+</ul>
+
+<h2 id="pihak-ketiga">8. Layanan pihak ketiga</h2>
+<p>Kami memakai layanan berikut untuk menjalankan NearYouID. Masing-masing hanya menerima data untuk tugasnya.</p>
+<dl>
+  <div><dt>Google Cloud</dt><dd>Menjalankan server dan log server. Singapura.</dd></div>
+  <div><dt>Supabase</dt><dd>Menyimpan database dan mengantar chat secara langsung. Singapura.</dd></div>
+  <div><dt>Upstash</dt><dd>Menyimpan data sementara, misalnya hitungan batas pemakaian. Singapura.</dd></div>
+  <div><dt>Cloudflare</dt><dd>Melindungi lalu lintas internet ke server, serta menyimpan file ekspor data, cadangan terenkripsi, dan catatan penghapusan akun. Jaringan global.</dd></div>
+  <div><dt>Google (Masuk, Play, Firebase)</dt><dd>Masuk dengan akun Google, pembayaran Premium, notifikasi, dan pengaturan jarak jauh aplikasi. Global.</dd></div>
+  <div><dt>OpenAI</dt><dd>Menilai teks postingan dan balasan untuk moderasi. Amerika Serikat.</dd></div>
+  <div><dt>RevenueCat</dt><dd>Mencatat status langganan Premium dengan nomor akun internal. Aplikasi terhubung ke RevenueCat setiap kali dibuka, juga kalau kamu tidak berlangganan atau belum punya akun. Di luar Indonesia.</dd></div>
+  <div><dt>Sentry</dt><dd>Menerima laporan crash dan kesalahan server. Jerman.</dd></div>
+  <div><dt>Amplitude</dt><dd>Menerima analitik, hanya kalau kamu mengizinkan. Amerika Serikat.</dd></div>
+  <div><dt>Grafana Cloud</dt><dd>Menerima catatan kinerja server dengan nomor akun yang sudah diacak. Di luar Indonesia.</dd></div>
+</dl>
+<p>Kami juga bisa memberikan data kepada pihak berwenang kalau hukum mewajibkannya.</p>
+
+<h2 id="luar-negeri">9. Data di luar Indonesia</h2>
+<p>Server utama kami ada di Singapura, dan sebagian layanan di atas memproses data di Amerika Serikat, Jerman, atau negara lain. Artinya, data pribadimu dikirim ke luar Indonesia. UU Pelindungan Data Pribadi mewajibkan pelindungan yang setara atau memadai untuk pengiriman seperti ini, atau persetujuanmu kalau keduanya tidak terpenuhi.</p>
+
+<h2 id="masa-simpan">10. Berapa lama data disimpan</h2>
+<dl>
+  <div><dt>Akun, postingan, balasan, like, dan chat</dt><dd>Selama akunmu ada. Setelah akun dihapus, lihat <a href="#hapus-akun">Menghapus akun</a>.</dd></div>
+  <div><dt>Postingan yang kamu hapus</dt><dd>30 hari, lalu dihapus permanen. Bisa lebih lama kalau sedang diperiksa moderasi.</dd></div>
+  <div><dt>Balasan yang kamu hapus</dt><dd>Tidak tampil lagi, tetapi tetap tersimpan selama postingan yang dibalas masih ada.</dd></div>
+  <div><dt>Riwayat edit postingan</dt><dd>1 tahun, atau sampai postingannya dihapus permanen.</dd></div>
+  <div><dt>Riwayat masuk (waktu, IP)</dt><dd>90 hari.</dd></div>
+  <div><dt>Notifikasi di aplikasi</dt><dd>90 hari.</dd></div>
+  <div><dt>Token notifikasi perangkat</dt><dd>30 hari sejak terakhir dipakai.</dd></div>
+  <div><dt>Laporan dan antrean moderasi</dt><dd>1 tahun setelah selesai diperiksa.</dd></div>
+  <div><dt>Catatan tindakan admin</dt><dd>Tanpa batas waktu, sebagai bukti pemeriksaan.</dd></div>
+  <div><dt>Riwayat username</dt><dd>Tanpa batas waktu. Username lama ditahan 30 hari sebelum bisa dipakai orang lain.</dd></div>
+  <div><dt>Penolakan karena umur</dt><dd>Tanpa batas waktu. Yang disimpan hanya kode satu arah dari akun Google, bukan tanggal lahirnya.</dd></div>
+  <div><dt>File ekspor data</dt><dd>Tautannya berlaku 24 jam. Filenya dihapus pada pembersihan harian berikutnya.</dd></div>
+  <div><dt>Cadangan database terenkripsi</dt><dd>84 hari untuk cadangan mingguan, 1 tahun untuk bulanan, dan 5 tahun untuk tahunan.</dd></div>
+  <div><dt>Catatan penghapusan akun</dt><dd>Tanpa batas waktu di database, dan 7 tahun di salinan terpisah. Isinya nomor akun internal, waktu, asal permintaan, dan status profil privat. Gunanya supaya akun yang sudah dihapus tidak kembali saat cadangan dipulihkan.</dd></div>
+</dl>
+<p>Log server, serta data di Sentry, Amplitude, RevenueCat, dan layanan lain, mengikuti masa simpan layanan tersebut.</p>
+
+<h2 id="hapus-akun">11. Menghapus akun</h2>
+<ol>
+  <li>Buka <strong>Pengaturan</strong>, pilih <strong>Hapus akun</strong>, lalu konfirmasi.</li>
+  <li>Akun dijadwalkan dihapus dalam 30 hari. Selama itu kamu masih bisa memakai aplikasi dan membatalkannya.</li>
+  <li>Setelah 30 hari, akun dihapus dan tidak bisa dipulihkan.</li>
+</ol>
+<p>Tidak bisa membuka aplikasinya, atau akunmu ditangguhkan atau dinonaktifkan? Kirim permintaan ke <mark data-isian="email_pelindungan_data">[ISIAN: email pelindungan data]</mark> dan sebutkan username kamu. Kami perlu memastikan akun itu milikmu sebelum menghapusnya.</p>
+<p><strong>Kalau kamu berlangganan Premium, batalkan dulu di Google Play.</strong> Menghapus akun tidak menghentikan langganan.</p>
+<h3>Yang dihapus</h3>
+<p>Nama, bio, tanggal lahir, kode akun Google, sesi, daftar ikuti dan blokir, token notifikasi, notifikasi, dan riwayat masuk. Username diganti dengan nama pengganti, dan namamu menjadi “Akun Dihapus”.</p>
+<p>Data itu masih ada di cadangan terenkripsi, paling lama 5 tahun. Kalau cadangan dipulihkan, akunmu dihapus lagi.</p>
+<h3>Yang tetap disimpan</h3>
+<ul>
+  <li>Postingan beserta kota dan posisi yang tersimpan, balasan, dan like. Postingan tetap bisa dibaca atas nama “Akun Dihapus”. Kalau profilmu privat saat dihapus, postingannya tetap tidak terlihat.</li>
+  <li>Pesan chat, supaya percakapan lawan bicaramu tidak hilang.</li>
+  <li>Laporan, banding, riwayat username, undangan, langganan, pilihan persetujuan data, permintaan hapus akun, dan catatan moderasi.</li>
+</ul>
+<p>Karena itu, <strong>hapus dulu postingan yang tidak ingin kamu tinggalkan</strong> sebelum menghapus akun. Data yang sudah terkirim ke Sentry, Amplitude, dan RevenueCat tidak ikut terhapus otomatis. Kamu bisa memintanya lewat kontak pelindungan data.</p>
+
+<h2 id="hak">12. Hak kamu</h2>
+<p>Menurut UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi, kamu berhak:</p>
+<ul>
+  <li>mendapat informasi tentang siapa yang memproses datamu dan untuk apa;</li>
+  <li>melihat, mendapat salinan, memperbaiki, dan melengkapi datamu;</li>
+  <li>mengakhiri pemrosesan dan menghapus datamu;</li>
+  <li>menarik persetujuan yang pernah kamu berikan;</li>
+  <li>menunda atau membatasi pemrosesan;</li>
+  <li>mengajukan keberatan atas keputusan yang hanya dibuat secara otomatis;</li>
+  <li>mendapat data dalam format yang lazim dan memindahkannya ke layanan lain;</li>
+  <li>menggugat dan menerima ganti rugi atas pelanggaran.</li>
+</ul>
+<p>Beberapa hak ini punya pengecualian dalam undang-undang, misalnya untuk proses penegakan hukum.</p>
+<h3>Yang bisa kamu lakukan sendiri di Pengaturan</h3>
+<ul>
+  <li><strong>Unduh Data Saya</strong> menyiapkan file ZIP berisi profil, postingan, balasan, like, chat, daftar ikuti dan blokir, laporan, notifikasi, riwayat masuk, dan langganan. Akun lain di dalamnya ditulis sebagai kode, bukan username. Kami menyiapkannya paling lama 7 hari. Tautannya muncul di aplikasi dan berlaku 24 jam.</li>
+  <li><strong>Edit profil</strong> untuk memperbaiki nama dan bio.</li>
+  <li><strong>Privasi &amp; data</strong> untuk menyalakan atau mematikan analitik, laporan crash, dan personalisasi iklan.</li>
+  <li><strong>Hapus akun</strong>, seperti dijelaskan di atas.</li>
+</ul>
+<p>Kalau akunmu ditangguhkan atau dinonaktifkan, Pengaturan tidak bisa dibuka. Untuk keadaan itu dan permintaan lain, tulis ke <mark data-isian="email_pelindungan_data">[ISIAN: email pelindungan data]</mark>. Kami akan memastikan identitasmu, lalu memproses permintaan sesuai batas waktu undang-undang. Untuk akses, perbaikan, penarikan persetujuan, dan pembatasan, batasnya 3 × 24 jam sejak permintaan diterima.</p>
+
+<h2 id="umur">13. Batas umur</h2>
+<p>NearYouID hanya untuk orang berusia 18 tahun ke atas. Kami memeriksanya dari tanggal lahir yang kamu isi saat mendaftar. Kami tidak memeriksa KTP atau dokumen lain.</p>
+<p>Kalau tanggal lahirnya menunjukkan usia di bawah 18 tahun, akun tidak dibuat dan tanggal lahirnya tidak disimpan. Kami hanya menyimpan kode satu arah dari akun Google itu supaya pendaftaran tidak diulang dengan tanggal lain. Kalau kamu tahu ada pengguna di bawah 18 tahun, beri tahu kami.</p>
+
+<h2 id="keamanan">14. Keamanan</h2>
+<p>Data dikirim lewat koneksi terenkripsi. Sesi masuk di Android disimpan terenkripsi, dan cadangan database dienkripsi. Panel admin memerlukan verifikasi dua langkah atau passkey, dan tindakan moderasi admin dicatat. Tidak ada sistem yang sepenuhnya aman. Kalau terjadi kegagalan pelindungan data pribadi, kami memberi tahu pengguna yang terdampak dan lembaga yang berwenang sesuai undang-undang.</p>
+
+<h2 id="perubahan">15. Perubahan dan kontak</h2>
+<p>Kalau kebijakan ini berubah, kami memperbarui halaman ini dan tanggal berlakunya. Untuk perubahan penting, kami memberi tahu kamu sebelum berlaku.</p>
+<ul>
+  <li>Pelindungan data: <mark data-isian="email_pelindungan_data">[ISIAN: email pelindungan data]</mark></li>
+  <li>Pertanyaan lain: <mark data-isian="email_kontak">[ISIAN: email kontak]</mark></li>
+</ul>
+<p>Halaman ini tidak memasang cookie, pelacak, atau skrip.</p>
+</main>
+
+<footer>
+  <p>Batas wilayah kota berasal dari data © kontributor <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, lisensi ODbL.</p>
+  <p><a href="/ketentuan-layanan">Ketentuan Layanan</a></p>
+</footer>
+</body>
+</html>
