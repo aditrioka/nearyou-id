@@ -63,8 +63,8 @@ fun localDate(
 /**
  * ISO-8601 server instant → its date in the device time zone as "5 Mei 2026". The ONE date label for every server
  * timestamp the app renders as a full date: chat and edit-history dates, the account-deletion restore-by and
- * data-export download-by deadlines, and the privacy-flip deadline. A value that is not a full instant (a bare
- * date, an empty string) falls back to its date portion, i.e. is returned unchanged.
+ * data-export download-by deadlines, the privacy-flip deadline and the old-username release date. A value that is
+ * not a full instant (a bare date, an empty string) falls back to its date portion, i.e. is returned unchanged.
  */
 @Composable
 fun localDateLabel(instantIso: String): String {

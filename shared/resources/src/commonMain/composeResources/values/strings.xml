@@ -213,13 +213,10 @@
          section (reusing tab_nearby/tab_following/tab_global + cta_post above). `profile_placeholder` ("Profil segera hadir."), `notifications_title`
          ("Notifikasi"), `notifications_empty` ("Belum ada notifikasi"), and `notifications_mark_all_read`
          ("Tandai semua dibaca") are SPEC-CANONICAL — byte-identical to the change spec. Type-keyed
-         notification copy renders a GENERIC actor ("Seseorang …") per design D4: the shipped list endpoint
-         returns only `actor_user_id` (a UUID, never rendered) and NO username, so v1 drops the actor handle;
-         `notif_chat_message` likewise drops docs/03's "{username}" pending the deferred actor-username
-         enrichment (GitHub issue #194 `mobile-notifications-actor-username-enrichment`, label `follow-up`). The 5 distinct type keys map
-         post_liked / post_replied / followed / post_auto_hidden / chat_message; the remaining 8 reserved
-         NotificationType wire values + any unknown/future type fall back to `notif_generic` (six of the
-         reserved values gained specific copy later — the follow-up #343 block below). The
+         notification copy renders a GENERIC actor ("Seseorang …") when a row names no actor; the `_actor`
+         variants below name the person. The 5 distinct type keys map
+         post_liked / post_replied / followed / post_auto_hidden / chat_message; every other type the server
+         sends has its own copy in the blocks below, and an unknown/future type falls back to `notif_generic`. The
          notifications error/retry states reuse signin_error_network / cta_retry (declared above) — no new
          keys. All non-canonical copy is derived BI consistent with the Mobile #3/#4/#5 register, FLAGGED FOR
          UX REVIEW. -->
@@ -256,11 +253,11 @@
          `notif_generic` — privacy_flip_warning (privacy-flip-worker #321), subscription_billing_issue +
          subscription_expired (premium billing #291), chat_message_redacted (admin chat redaction #290),
          account_action_applied (admin moderation) and data_export_ready (data-export worker).
-         `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the date portion of
-         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/malformed deadline.
-         The still-unemitted reserved value (username_release_scheduled) stays on `notif_generic` until
-         its emit site lands. `notif_apple_relay_email_changed` (follow-up #433, Apple S2S email-relay
-         writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
+         `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the local date of
+         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/blank/non-string deadline.
+         `notif_username_release_scheduled` (sent when a Premium user changes their username; copy verbatim
+         from docs/03) works the same way with `body_data.released_at`. `notif_apple_relay_email_changed`
+         (follow-up #433, Apple S2S email-relay writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
          above, FLAGGED FOR UX REVIEW. -->
     <string name="notif_privacy_flip_warning" formatted="true">Profilmu akan jadi publik pada %1$s — perpanjang Premium untuk tetap privat</string>
     <string name="notif_privacy_flip_warning_soon">Profilmu akan segera jadi publik — perpanjang Premium untuk tetap privat</string>
@@ -270,6 +267,8 @@
     <string name="notif_account_action_applied">Ada tindakan moderasi pada akunmu</string>
     <string name="notif_data_export_ready">Ekspor datamu siap diunduh</string>
     <string name="notif_apple_relay_email_changed">Email bayangan Apple kamu sudah diperbarui.</string>
+    <string name="notif_username_release_scheduled" formatted="true">Username lama kamu akan dilepas pada %1$s.</string>
+    <string name="notif_username_release_scheduled_soon">Username lama kamu akan segera dilepas.</string>
     <!-- appeal-decision-notification (#390): `appeal_decided` copy keyed by `body_data.decision`;
          `notif_appeal_decided` is the neutral fallback for an absent/unknown decision. -->
     <string name="notif_appeal_approved">Banding kamu diterima — akunmu aktif kembali</string>
@@ -556,6 +555,8 @@
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>
     <string name="chat_send">Kirim pesan</string>
     <string name="chat_message_redacted">Pesan ini telah dihapus</string>
+    <!-- What a screen reader hears on each own message; the partner's messages say nothing extra. -->
+    <string name="chat_message_own">Pesan kamu</string>
     <!-- chat-read-receipts: the content description of the done_all tick on an own message the partner has read. -->
     <string name="chat_message_read">Dibaca</string>
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
