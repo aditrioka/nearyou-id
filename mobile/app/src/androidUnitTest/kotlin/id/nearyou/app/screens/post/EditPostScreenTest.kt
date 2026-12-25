@@ -2,6 +2,7 @@ package id.nearyou.app.screens.post
 
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -395,15 +396,21 @@ class EditPostScreenTest {
         }
     }
 
+    // Back comes while the paywall still slides in: only then are both screens there and both could take it.
     @Test
     fun systemBack_closesThePaywallOverTheEditor_withoutAQuestion() {
         installKoin(FakePostEditFlow())
         underHost { systemBack, backStack ->
             onNodeWithTag(EDIT_POST_FIELD_TAG).performTextReplacement("isi baru")
             waitForIdle()
+            mainClock.autoAdvance = false
             runOnUiThread { backStack.add(PaywallRoute(PaywallEntry.EDIT_GATE)) }
-            waitForIdle()
+            applyWrites()
+            mainClock.advanceTimeBy(100)
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertExists()
             runOnUiThread { systemBack.back() }
+            applyWrites()
+            mainClock.autoAdvance = true
             waitUntil(timeoutMillis = 5_000) { backStack.size == 2 }
             waitForIdle()
             assertEquals(listOf(below, route()), backStack.toList())
@@ -411,7 +418,30 @@ class EditPostScreenTest {
         }
     }
 
+    @Test
+    fun theClose_whileTheEditorSlidesAway_doesNotAskAgain() {
+        installKoin(FakePostEditFlow())
+        underHost { _, backStack ->
+            onNodeWithTag(EDIT_POST_FIELD_TAG).performTextReplacement("isi baru")
+            onNodeWithTag(EDIT_POST_BACK_TAG).performClick()
+            onNodeWithText(DISCARD_CONFIRM).assertExists()
+            mainClock.autoAdvance = false
+            onNodeWithText(DISCARD_CONFIRM).performClick()
+            applyWrites()
+            mainClock.advanceTimeBy(80)
+            assertEquals(listOf<NavKey>(below), backStack.toList())
+            onNodeWithTag(EDIT_POST_BACK_TAG).performClick()
+            applyWrites()
+            mainClock.advanceTimeBy(50)
+            onNodeWithTag(EDIT_POST_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            assertEquals(listOf<NavKey>(below), backStack.toList())
+        }
+    }
+
     private val below = PaywallRoute(PaywallEntry.POST_CAP)
+
+    /** With the test clock paused nothing else announces a state write. */
+    private fun ComposeUiTest.applyWrites() = runOnUiThread { Snapshot.sendApplyNotifications() }
 
     /** The editor over [below] in the real host, with a system back that a test can press. */
     private fun underHost(block: ComposeUiTest.(FakeSystemBack, NavBackStack<NavKey>) -> Unit) {

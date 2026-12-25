@@ -24,15 +24,19 @@ An emptied field is a change and asks. This differs from the composer, where an 
 
 ### D3: No question while a save is on its way, or after it
 
-The same reason as in the composer: the server may already have the text, so "Perubahanmu belum disimpan" could be wrong. After a success the screen closes by itself, and the ✕ on the screen that is sliding away must not open a dialog.
+The same reason as in the composer: the server may already have the text, so "Perubahanmu belum disimpan" could be wrong. That is only fair when leaving does not cancel the save. It did: closing the editor clears its ViewModel and aborted a request that was not out yet, and the text was lost without a word. The save now runs under `NonCancellable`, the rule of docs/11 § 2.2 for writes (`EditPostViewModel` was still on the list of #577).
 
-After a failed save the text is not saved, so the question is asked again.
+After a success the screen closes by itself, and the ✕ on the screen that is sliding away must not open a dialog.
 
-### D4: System back belongs to the screen on top
+After a failed save the question is asked again.
 
-The paywall can lie over the editor (the Premium gate). The handler is on only while `EditPostRoute` is the last entry of the root back stack, as for the composer.
+### D4: Only the screen on top asks
+
+The paywall can lie over the editor (the Premium gate). The handler is on only while `EditPostRoute` is the last entry of the root back stack, as for the composer. The ✕ follows the same rule, so a second tap while the screen slides away after "Buang" does not bring the dialog back. This holds for the composer too, where the dialog could flash in that moment.
 
 ## Risks / Trade-offs
 
 - With a changed text the back gesture shows no preview of the screen below, as in the composer.
+- When a save reached the server but its answer was lost, the next "Simpan" says that there is nothing to change, and leaving still says that the change is not saved. Nothing is lost then, and it is too rare for more code.
+- When the viewer leaves during a save and that save fails, nobody tells them. The composer does the same.
 - After a rotation the open question is gone, but the text is still there and the question can be asked again.

@@ -7,7 +7,7 @@ When the text in the editor differs from the text it opened with, leaving the ed
 - `stringResource(Res.string.post_create_discard_confirm)` ("Buang") closes the editor. No edit is sent and the post stays as it was.
 - `stringResource(Res.string.post_create_discard_keep)` ("Lanjut menulis") closes the dialog. The changed text stays. A tap outside and system back on the dialog do the same.
 
-Without a difference the editor SHALL close at once, and the back gesture SHALL keep its normal preview. While a save is in flight it SHALL also close at once, because the server may already have the text. A successful save SHALL never ask. After a failed save, also the `403 premium_required`, the text is still unsaved and leaving SHALL ask. The question SHALL take system back only while `EditPostRoute` is the last entry of the root back stack.
+Without a difference the editor SHALL close at once, and the back gesture SHALL keep its normal preview. While a save is in flight it SHALL also close at once, because the server may already have the text, and the save SHALL still run to its end. A successful save SHALL never ask. After a failed save, also the `403 premium_required`, leaving SHALL ask again. The question SHALL be asked, and SHALL take system back, only while `EditPostRoute` is the last entry of the root back stack.
 
 #### Scenario: Closing with a change asks first
 
@@ -43,7 +43,7 @@ Without a difference the editor SHALL close at once, and the back gesture SHALL 
 
 - **GIVEN** the editor with a changed text, "Simpan" tapped, and no answer from the server yet
 - **WHEN** the close ✕ is tapped, or system back is pressed
-- **THEN** the editor closes without a dialog
+- **THEN** the editor closes without a dialog AND the save is not cancelled
 
 #### Scenario: A saved change does not ask
 
@@ -56,6 +56,12 @@ Without a difference the editor SHALL close at once, and the back gesture SHALL 
 - **GIVEN** the editor with a changed text, "Simpan" tapped, the backend answered `403 premium_required`, and the upsell dismissed
 - **WHEN** the close ✕ is tapped
 - **THEN** the dialog is shown AND the editor is still open
+
+#### Scenario: An editor that is sliding away does not ask
+
+- **GIVEN** "Buang" was tapped and the editor is still sliding away
+- **WHEN** the close ✕ is tapped again
+- **THEN** no dialog is shown AND no other screen closes
 
 #### Scenario: Back belongs to the screen over the editor
 

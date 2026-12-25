@@ -22,6 +22,10 @@ class FakePostEditFlow(
     var editCount: Int = 0
         private set
 
+    /** Edits that ran to their end: a cancelled one is counted in [editCount] only. */
+    var editsCompleted: Int = 0
+        private set
+
     var lastEditContent: String? = null
         private set
 
@@ -40,6 +44,7 @@ class FakePostEditFlow(
         editCount++
         lastEditContent = content
         editGate?.await()
+        editsCompleted++
         return editOutcome
     }
 

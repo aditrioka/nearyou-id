@@ -8,7 +8,8 @@ The one who loses text most easily is a viewer without Premium. They can open th
 
 - Leaving the editor with a changed text asks first: "Buang perubahan ini?" with "Buang" and "Lanjut menulis". This holds for the ✕, the system back button and the back gesture.
 - Without a change, and while a save is on its way, the editor closes at once, as today.
-- The composer and the editor use one shared question. The composer behaves as before.
+- Leaving while a save is on its way no longer cancels that save.
+- The composer and the editor use one shared question.
 
 ## Capabilities
 
@@ -22,7 +23,7 @@ None.
 
 ## Impact
 
-- `:mobile:app` common code: `EditPostScreen`, `PostCreationScreen` and `PostWriting.kt` in `screens/post/`, and the `EditPostRoute` entry in `AppEntryProvider.kt`.
+- `:mobile:app` common code: `EditPostScreen`, `EditPostViewModel`, `PostCreationScreen` and `PostWriting.kt` in `screens/post/`, and the `EditPostRoute` entry in `AppEntryProvider.kt`.
 - `:shared:resources`: two new strings. The two button texts are the composer's.
-- Mockup frame 6: the caption also names the editor's question.
+- Mockup frame 6 and `docs/03-UX-Design.md`: they also name the editor's question.
 - No backend, wire, schema or dependency change. No admin surface. No operator task.

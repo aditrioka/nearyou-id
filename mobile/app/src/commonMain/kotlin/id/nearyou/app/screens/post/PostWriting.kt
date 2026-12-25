@@ -58,8 +58,9 @@ import org.jetbrains.compose.resources.stringResource
  */
 
 /**
- * Leaves a writing screen, and while [asksFirst] asks before the text is lost. Returns what the ✕ calls; system back and
- * the back gesture do the same while [isTopEntry]. On the dialog, back and a tap outside keep the text.
+ * Leaves a writing screen, and while [asksFirst] asks before the text is lost, as long as it [isTopEntry] of the back
+ * stack. Returns what the ✕ calls; system back and the back gesture do the same. On the dialog, back and a tap outside
+ * keep the text.
  */
 @Composable
 internal fun leaveAskingFirst(
@@ -106,7 +107,8 @@ internal fun leaveAskingFirst(
             },
         )
     }
-    return { if (asksFirst) asking = true else onLeave() }
+    // Not the top one: this screen is already sliding away, so there is nothing to ask.
+    return { if (asksFirst && isTopEntry) asking = true else onLeave() }
 }
 
 /** Blue while it works, Material's grey while it does not (the default would be a pale blue). */
