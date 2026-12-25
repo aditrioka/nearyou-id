@@ -52,7 +52,8 @@ After auth passes, before entering the app: input date of birth (date picker); a
 - **18+**: proceed directly to the next step
 - **Date**: the picker opens on a list of years with none selected; years under 18 stay in view and selectable, so the list gives no hint about which year passes. The chosen date is written out ("17 Agustus 1998").
 - **Back** (`compact-onboarding-agegate-paywall`): the arrow in the bar does the same as system back. It returns to sign-in and forgets the Google sign-in that has no account yet. While the account is being created both wait for the answer.
-- The outcome message and "Buat akun" stand at the bottom and stay reachable at 200% text (mockup frame 14).
+- **Terms** (`signup-terms-acceptance`): above "Buat akun" stands "Dengan membuat akun, kamu menyetujui Ketentuan Layanan dan Kebijakan Privasi." Both names open their page on `nearyou.id`. There is no checkbox: the button right below is the acceptance, and nothing can be posted without an account. What is recorded: `06-Security-Privacy.md` § Consent Flow.
+- The outcome message, the terms sentence and "Buat akun" stand at the bottom, in that order, and stay reachable at 200% text (mockup frame 14).
 
 ### Analytics & Tracking Consent Screen (UU PDP)
 

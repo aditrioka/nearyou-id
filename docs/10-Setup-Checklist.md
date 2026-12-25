@@ -457,7 +457,8 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
   - Clause "Fitur Premium dapat berubah atau ditambahkan seiring waktu"
   - Age restriction 18+
   - Content policy
-- [ ] Publish both on `nearyou.id` and link them from the Premium page (#769); Pengaturan already opens `https://nearyou.id/kebijakan-privasi`
+- [ ] Publish both on `nearyou.id` before the first release: the age gate asks new users to accept `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi`, and Pengaturan opens both. Then link them from the Premium page (#769)
+- [ ] Tag the commit at every publication, the first one included (`git tag halaman-<YYYY-MM-DD>`, then push the tag): it is the only record of which text a new user accepted on a given day (`06-Security-Privacy.md` § Consent Flow)
 - [ ] Appoint self sebagai DPO (Data Protection Officer)
 - [ ] Draft RoPA (Record of Processing Activities)
 - [ ] Siapkan template breach notification untuk PDP Agency (window 3x24 jam)

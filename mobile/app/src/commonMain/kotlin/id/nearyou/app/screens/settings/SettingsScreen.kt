@@ -32,6 +32,8 @@ import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.config.PRIVACY_POLICY_URL
+import id.nearyou.app.config.TERMS_URL
 import id.nearyou.app.data.accountdeletion.AccountDeletionFlow
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
@@ -79,6 +81,8 @@ import id.nearyou.resources.generated.resources.ic_nav_profile
 import id.nearyou.resources.generated.resources.ic_person_add
 import id.nearyou.resources.generated.resources.ic_shield_person
 import id.nearyou.resources.generated.resources.ic_workspace_premium
+import id.nearyou.resources.generated.resources.legal_privacy_policy
+import id.nearyou.resources.generated.resources.legal_terms
 import id.nearyou.resources.generated.resources.premium_activating_body
 import id.nearyou.resources.generated.resources.settings_coming_soon
 import id.nearyou.resources.generated.resources.settings_hide_distance_error
@@ -101,7 +105,6 @@ import id.nearyou.resources.generated.resources.settings_row_hide_distance
 import id.nearyou.resources.generated.resources.settings_row_hide_distance_sub
 import id.nearyou.resources.generated.resources.settings_row_invite_friends
 import id.nearyou.resources.generated.resources.settings_row_invite_friends_sub
-import id.nearyou.resources.generated.resources.settings_row_legal
 import id.nearyou.resources.generated.resources.settings_row_logout
 import id.nearyou.resources.generated.resources.settings_row_manage_subscription
 import id.nearyou.resources.generated.resources.settings_row_manage_subscription_sub
@@ -126,19 +129,12 @@ import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /**
- * The Terms / Privacy Policy URL opened by the Lainnya row. A non-secret string constant (the project's
- * "URLs in source, secrets in Secret Manager" posture) — opened via Compose's [LocalUriHandler], no new
- * dependency. The page's existence is a content/ops concern, not this change's.
- */
-private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
-
-/**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
  * overlay owning its own Scaffold + back bar, rendering the grouped Akun / Premium / Privasi / Lainnya
  * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
  * "Pengguna diblokir" → [onOpenBlocked],
- * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
- * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
+ * the legal rows open [TERMS_URL] and [PRIVACY_POLICY_URL], "Keluar" → a confirm dialog → best-effort server
+ * revoke, then the client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
  * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a
  * non-trapping "Segera hadir" snackbar and perform NO backend write and NO navigation. The Privasi
  * toggles are now BACKED: "Sembunyikan jarak" (the `hide-distance` capability, `PATCH /api/v1/user/hide-distance`)
@@ -214,6 +210,8 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    // Android throws when no app can open the address (no browser): the tap then does nothing.
+    val openUri: (String) -> Unit = { runCatching { uriHandler.openUri(it) } }
     val comingSoonText = stringResource(Res.string.settings_coming_soon)
     // #517: after a confirmed purchase a Free read is the server tier lagging the webhook — the toggles'
     // upsell snackbar reads the activating notice instead of "Aktifkan Premium untuk…".
@@ -354,7 +352,7 @@ fun SettingsScreen(
             (dataExportState as? DataExportUiState.Ready)?.let { ready ->
                 DataExportReadyBanner(
                     deadlineDate = localDateLabel(ready.downloadExpiresAt),
-                    onOpen = { uriHandler.openUri(ready.downloadUrl) },
+                    onOpen = { openUri(ready.downloadUrl) },
                 )
             }
 
@@ -471,8 +469,8 @@ fun SettingsScreen(
             )
 
             // Lainnya — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
-            // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); legal opens the
-            // external policy URL; logout confirms then wipes the token.
+            // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); the two
+            // legal rows open their page in the browser; logout confirms then wipes the token.
             SettingsSectionHeader(stringResource(Res.string.settings_section_other))
             SettingsRow(
                 icon = Res.drawable.ic_person_add,
@@ -487,8 +485,13 @@ fun SettingsScreen(
             )
             SettingsRow(
                 icon = Res.drawable.ic_description,
-                title = stringResource(Res.string.settings_row_legal),
-                onClick = { uriHandler.openUri(LEGAL_URL) },
+                title = stringResource(Res.string.legal_terms),
+                onClick = { openUri(TERMS_URL) },
+            )
+            SettingsRow(
+                icon = Res.drawable.ic_description,
+                title = stringResource(Res.string.legal_privacy_policy),
+                onClick = { openUri(PRIVACY_POLICY_URL) },
             )
             // mobile-data-export-entry — "Unduh Data Saya" (docs/03 § Data Export; absent from mockup frame
             // 16 per design D5). The subtitle is status-driven; the row opens the confirmation dialog only

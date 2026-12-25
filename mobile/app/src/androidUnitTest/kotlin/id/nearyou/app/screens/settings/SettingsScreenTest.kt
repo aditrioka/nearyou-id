@@ -3,6 +3,8 @@ package id.nearyou.app.screens.settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -480,6 +482,31 @@ class SettingsScreenTest {
             assertEquals(1, blocked)
             assertEquals(1, consent)
         }
+    }
+
+    // mobile-settings § "Each legal row opens its own page" and § "Without an app for the address the page stays".
+    @Test
+    fun legalRows_openTheTermsAndThePrivacyPolicy() {
+        installKoin()
+        val opened = mutableListOf<String>()
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                    throw IllegalArgumentException("Can't open $uri.") // as Android's, without a browser
+                }
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides recorder) {
+                    KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+                }
+            }
+            onNodeWithText("Ketentuan Layanan").performScrollTo().performClick()
+            onNodeWithText("Kebijakan Privasi").performScrollTo().performClick()
+            onNodeWithText("Ketentuan & kebijakan privasi").assertDoesNotExist()
+        }
+        assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
     }
 
     @Test

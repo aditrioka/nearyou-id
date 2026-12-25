@@ -1,8 +1,12 @@
 package id.nearyou.app.screens.auth
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
@@ -26,6 +30,7 @@ import kotlin.test.assertEquals
 private const val TITLE = "Verifikasi usia kamu"
 private const val DOB_LABEL = "Tanggal lahir"
 private const val CREATE_CTA = "Buat akun"
+private const val TERMS = "Dengan membuat akun, kamu menyetujui Ketentuan Layanan dan Kebijakan Privasi."
 private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_name)
 private const val SIGNIN_CTA = "Masuk dengan Google" // SignInScreen CTA — proves the absent-identity re-route landed
 
@@ -74,6 +79,29 @@ class AgeGateFlowIosTest {
             onNodeWithText(CREATE_CTA).assertExists()
             onNodeWithContentDescription(LOGO_DESC).assertExists()
         }
+    }
+
+    // mobile-age-gate § "Each link opens its own page".
+    @Test
+    fun termsSentence_linksOpenTheirOwnPages() {
+        installKoin()
+        val opened = mutableListOf<String>()
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides recorder) {
+                    KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } }
+                }
+            }
+            onNodeWithText(TERMS).performFirstLinkClick { TERMS.substring(it.start, it.end) == "Ketentuan Layanan" }
+            onNodeWithText(TERMS).performFirstLinkClick { TERMS.substring(it.start, it.end) == "Kebijakan Privasi" }
+        }
+        assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
     }
 
     // Merely composing the screen does NOT invoke signup (no second Google ceremony on entry).
