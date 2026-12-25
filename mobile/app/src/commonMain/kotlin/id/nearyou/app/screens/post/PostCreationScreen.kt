@@ -173,7 +173,7 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  *
  * On `Success` the composer invokes [onPostCreated], wired by
  * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
- * `backStack.removeLastOrNull()` (the Nav3 equivalent of pop) to return to the home surface. [onClose] (the ✕)
+ * `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕)
  * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds.
  */
 @Composable
@@ -200,7 +200,7 @@ fun PostCreationScreen(
     val uiState = state.form
 
     // Navigate from an effect (never mutate the back stack during composition). On Success the
-    // composer pops back to the home surface (via onPostCreated → backStack.removeLastOrNull()). The host
+    // composer pops back to the home surface (via onPostCreated → backStack.close). The host
     // (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the composer
     // itself stays feed-agnostic and emits no feed signal.
     LaunchedEffect(state.outcome) {

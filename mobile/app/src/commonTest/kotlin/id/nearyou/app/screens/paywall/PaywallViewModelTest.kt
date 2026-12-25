@@ -58,6 +58,22 @@ class PaywallViewModelTest {
             assertIs<PaywallUiState.Unconfigured>(vm.state.value)
         }
 
+    // mobile-paywall § "Prices that failed to load offer a retry".
+    @Test
+    fun failedOfferingsAreNotUnconfigured_andRetryLoadsThePlans() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Failed)
+            val vm = PaywallViewModel(fake)
+            assertIs<PaywallUiState.LoadFailed>(vm.state.value)
+
+            vm.loadOfferings()
+            assertIs<PaywallUiState.LoadFailed>(vm.state.value)
+
+            fake.setOfferings(OfferingsResult.Loaded(packages()))
+            vm.loadOfferings()
+            assertEquals(PaywallPeriod.MONTHLY, assertIs<PaywallUiState.Content>(vm.state.value).selectedPeriod)
+        }
+
     @Test
     fun successfulPurchaseSignalsReturnExactlyOnce() =
         runTest {

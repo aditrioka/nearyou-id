@@ -7,7 +7,8 @@ import kotlin.math.roundToInt
 /**
  * The single, mutually-exclusive UI state the `PaywallScreen` renders (docs/11 §2.2 — sealed interface
  * for exclusive states). [Loading] while offerings fetch; [Unconfigured] when no purchasable offering is
- * available (the fail-soft "Premium belum tersedia" surface — pre-provisioning / fetch failure);
+ * available (the fail-soft "Premium belum tersedia" surface — pre-provisioning); [LoadFailed] when the fetch
+ * itself failed and a retry can help;
  * [Content] once packages load, carrying the derived price cards plus the independently-varying purchase
  * sub-state (in-progress / retryable-error / one-shot success) as fields (docs/11 §2.2 — data class when
  * fields vary independently; one-shot success is a nullable-style flag consumed via `onReturnConsumed`).
@@ -16,6 +17,8 @@ sealed interface PaywallUiState {
     data object Loading : PaywallUiState
 
     data object Unconfigured : PaywallUiState
+
+    data object LoadFailed : PaywallUiState
 
     data class Content(
         val cards: List<PaywallCardPricing>,
@@ -34,7 +37,7 @@ sealed interface PaywallUiState {
  * Offering packages — NEVER hardcoded (docs/11 §2.8: prices are SDK data; the mockup governs layout
  * only). [localizedPrice] is the store-localized string straight from the package. The discount cards
  * (Monthly / Yearly) carry a derived strike-through [anchorMicros] (Monthly vs 4× Weekly; Yearly vs 12×
- * Monthly) + [savingsPercent]; the Weekly card carries a [perDayMicros] baseline (price ÷ 7) instead.
+ * Monthly) + [savingsPercent]; the Weekly card carries a [perDayMicros] baseline (price ÷ 7, see [perDay]) instead.
  * Raw micros are carried here (pure + testable); the screen formats them via the platform price formatter.
  */
 data class PaywallCardPricing(
@@ -66,7 +69,7 @@ fun derivePaywallPricing(packages: List<PaywallPackage>): List<PaywallCardPricin
             PaywallPeriod.WEEKLY ->
                 pkg.toCard(
                     anchorMicros = null,
-                    perDayMicros = pkg.priceAmountMicros / DAYS_PER_WEEK,
+                    perDayMicros = perDay(pkg.priceAmountMicros),
                 )
 
             PaywallPeriod.MONTHLY ->
@@ -91,6 +94,12 @@ private fun PaywallPackage.toCard(
         perDayMicros = perDayMicros,
     )
 
+/** In whole units where cents say nothing (Rp1.414, not Rp1.414,29); a small amount keeps them ($0.71). */
+private fun perDay(weekMicros: Long): Long {
+    val day = weekMicros / DAYS_PER_WEEK
+    return if (day < WHOLE_UNITS_FROM * MICROS_PER_UNIT) day else (day + MICROS_PER_UNIT / 2) / MICROS_PER_UNIT * MICROS_PER_UNIT
+}
+
 private fun savingsPercent(
     anchorMicros: Long,
     priceMicros: Long,
@@ -100,5 +109,6 @@ private fun savingsPercent(
 }
 
 private const val DAYS_PER_WEEK = 7
+private const val WHOLE_UNITS_FROM = 100
 private const val WEEKS_PER_MONTH = 4
 private const val MONTHS_PER_YEAR = 12

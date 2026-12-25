@@ -67,6 +67,7 @@ import id.nearyou.app.readreceipts.DefaultReadReceiptsRepository
 import id.nearyou.app.readreceipts.ReadReceiptsApiClient
 import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.screens.profileedit.editProfileSelf
+import id.nearyou.app.screens.routing.AppealRoute
 import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.HomeRoute
@@ -772,6 +773,22 @@ class SettingsScreenTest {
             waitForIdle()
             assertEquals(listOf<NavKey>(HomeRoute, SettingsRoute), backStack.toList())
             onNodeWithText(FAQ_ROW).assertExists()
+        }
+    }
+
+    // The arrow stays pressable while the page slides away: without the guard, quick presses emptied the back stack and
+    // closed the app. FaqRoute stands in for the pages below: it needs no server.
+    @Test
+    fun quickPressesOnTheBackArrow_leaveOnlySettings() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(AppealRoute, FaqRoute, SettingsRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FAQ_ROW).fetchSemanticsNodes().isNotEmpty() }
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread { repeat(4) { back() } }
+            waitForIdle()
+            assertEquals(listOf(AppealRoute, FaqRoute), backStack.toList())
         }
     }
 

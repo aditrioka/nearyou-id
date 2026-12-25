@@ -120,7 +120,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 :infra:cloud-vision       shipped — Cloud Vision Safe Search ImageModerator (PR #325)
 :infra:r2                 shipped — Cloudflare R2 ObjectStore + presigned URLs, aws-sdk-kotlin (PR #356)
 :infra:resend             shipped — Resend EmailSender, raw Ktor client (PR #356)
-:infra:revenuecat-api     shipped — backend RevenueCat v1 promotional-grant client (PR #353)
+:infra:revenuecat-api     shipped — backend RevenueCat v1 client: promotional grants (PR #353), Premium check for `EXPIRATION` (PR #775)
 :infra:sentry-jvm         shipped — backend Sentry Java error capture (PR #483)
 :infra:supabase-realtime  shipped — mobile KMP Supabase Realtime SUBSCRIBE seam (PR #247)
 :infra:sentry             shipped — mobile KMP Sentry crash reporting (PR #299)
@@ -139,7 +139,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 | `:shared:resources` | shipped | Mobile #2 / #2.5 (`shared-resources-moko-bootstrap`, [PR #116](https://github.com/aditrioka/nearyou-id/pull/116) → `shared-resources-swap-to-cmp-resources`, PR [#119](https://github.com/aditrioka/nearyou-id/pull/119)) — Compose Multiplatform Resources `Res` accessors + `NearYouColorScheme` + `NearYouTypography` + `NearYouColors` CompositionLocal extension surface + brand logos + Bahasa Indonesia strings. Consumed by `:mobile:app`'s `NearYouTheme` + `HomeScreen`. |
 | `:infra:r2` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — export archives + presigned URLs; also the off-site deletion log (`deletion-log/`, § Backup Strategy) |
 | `:infra:cloudflare-images` | shipped | `premium-image-upload-pipeline` ([PR #325](https://github.com/aditrioka/nearyou-id/pull/325)); CSAM handling lives in `:backend:ktor` `moderation/csam` (admin-triggered, Open Decision #33) |
-| `:infra:revenuecat` | shipped | `mobile-paywall-screen` ([PR #309](https://github.com/aditrioka/nearyou-id/pull/309)); the webhook verifier is backend code in `:backend:ktor`, the v1 grant client is `:infra:revenuecat-api` ([PR #353](https://github.com/aditrioka/nearyou-id/pull/353)) |
+| `:infra:revenuecat` | shipped | `mobile-paywall-screen` ([PR #309](https://github.com/aditrioka/nearyou-id/pull/309)); the webhook verifier is backend code in `:backend:ktor`, the v1 client (grants, Premium check) is `:infra:revenuecat-api` ([PR #353](https://github.com/aditrioka/nearyou-id/pull/353)) |
 | `:infra:resend` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — raw Ktor client (Resend has no JVM SDK) |
 | `:infra:sentry` | shipped | `mobile-sentry-crash-reporting` ([PR #299](https://github.com/aditrioka/nearyou-id/pull/299)) — `CrashReporter` interface + `SentryCrashReporter` androidMain/iosMain actuals + `NoOpCrashReporter` default + `PiiScrubber`. Consumed by `:mobile:app` via Koin. |
 | `:infra:sentry-jvm` | shipped | `backend-sentry-error-capture` ([PR #483](https://github.com/aditrioka/nearyou-id/pull/483)) — backend (JVM) Sentry Java fence: vendor-free `SentryBootstrap.start(env, dsn, release)` attaches a logback `SentryAppender` at ERROR (StatusPages 500s + every `log.error`), `call_id` tag, no user, no breadcrumbs, the backend `PiiScrubber` from `:core:domain` (shared with the `:infra:otel` span exception-event scrub, #695); blank DSN = no-op. Consumed by `:backend:ktor` (`Application.module()`). |

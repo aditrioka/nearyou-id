@@ -33,7 +33,7 @@ class FakePostDetailFlow(
     private val deleteOutcome: ReplyDeleteOutcome = ReplyDeleteOutcome.Deleted,
     private val toggleGate: CompletableDeferred<Unit>? = null,
     private val replyGate: CompletableDeferred<Unit>? = null,
-    private val deleteGate: CompletableDeferred<Unit>? = null,
+    var deleteGate: CompletableDeferred<Unit>? = null,
     // When set, every loadMoreReplies call suspends on it AFTER recording its cursor (a test holds a page
     // in flight, moves the list, then releases it).
     private val loadMoreGate: CompletableDeferred<Unit>? = null,

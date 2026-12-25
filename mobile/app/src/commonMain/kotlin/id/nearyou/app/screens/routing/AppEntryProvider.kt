@@ -48,7 +48,7 @@ import org.koin.compose.koinInject
  * Maps each [NavKey] route to its screen composable, wiring every screen's narrow navigation lambdas
  * (design Decision 6) to back-stack operations on [backStack]. Auth-boundary transitions use
  * [replaceAll] (clear-and-set — no back-navigation across the boundary); in-auth transitions use
- * `add()` (push) / `removeLastOrNull()` (pop):
+ * `add()` (push) / [close] (pop, only while the page is on top):
  *
  *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/GuestHomeRoute)`;
  *    an authenticated user with no consent snapshot is re-gated → `replaceAll(ConsentRoute)`
@@ -67,10 +67,10 @@ import org.koin.compose.koinInject
  *    sign-up, else `replaceAll(HomeRoute)`.
  *  - [OnboardingRoute] → [OnboardingScreen] — "Mulai" or "Lewati" → `replaceAll(HomeRoute)`.
  *  - [FaqRoute] → [FaqScreen] — pushed from the sign-in screen and from Pengaturan; back pops it.
- *  - [PostCreationRoute] → [PostCreationScreen] — success → raise `postCreated` + `removeLastOrNull()`; the
+ *  - [PostCreationRoute] → [PostCreationScreen] — success → raise `postCreated` + `close`; the
  *    [HomeRoute] entry consumes the flag into its feed reload key, so Nearby + Global re-fetch page 1 (#173);
- *    the app bar ✕ → `removeLastOrNull()` only (no reload signal).
- *  - [PostDetailRoute] → [PostDetailScreen] — back → `removeLastOrNull()` (pop off the root stack).
+ *    the app bar ✕ → `close` only (no reload signal).
+ *  - [PostDetailRoute] → [PostDetailScreen] — back → `close` (pop off the root stack).
  *
  * Adding a new screen requires only declaring its `NavKey` (NavKeys.kt) + one `entry<…>` mapping
  * here (`mobile-app-scaffold` § "Typed navigation host with start destination").
@@ -104,9 +104,12 @@ fun appEntryProvider(
             // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
             // RootRoute applies the normal cold-start routing to both.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    // Two quick backs from the age gate skip the SignInRoute entry, which normally does this.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() || authFlow.isGuestBrowsingClosed()) backStack.replaceAll(RootRoute)
                 }
             }
@@ -118,17 +121,20 @@ fun appEntryProvider(
             // clear the holder. A fresh-launch sign-in has no captured destination → restores HomeRoute.
             val pendingReturnDestination = koinInject<PendingReturnDestination>()
             // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
-            // act on it (the same guard as the PostCreationRoute entry).
+            // act on it (the same check as `close`).
             val onTop = { backStack.lastOrNull() == SignInRoute }
             // Back from an age gate. Either the sign-up had just stored its session (RootRoute then shows consent and
             // the onboarding; a second sign-in would end both unseen), or it was refused: guest browsing is closed,
             // so nothing stays below. The session check needs the flag: a screen recreated during a sign-in also
             // finds a stored session, and that sign-in must be left to finish.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             var openedAgeGate by rememberSaveable { mutableStateOf(false) }
             val isOnTop = onTop()
             LaunchedEffect(isOnTop) {
                 if (isOnTop && openedAgeGate) {
+                    // The user came back: a new attempt starts with a new Google sign-in.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() && onTop()) {
                         pendingReturnDestination.clear()
                         backStack.replaceAll(RootRoute)
@@ -155,7 +161,7 @@ fun appEntryProvider(
                 onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
                 onOpenFaq = { if (onTop()) backStack.add(FaqRoute) },
                 // Only when opened from the guest home; as the only entry there is nothing to go back to.
-                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.popUnlessLast() }) else null,
+                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ backStack.close(SignInRoute) }) else null,
             )
         }
         entry<HomeRoute> {
@@ -240,6 +246,8 @@ fun appEntryProvider(
                     backStack.replaceAll(ConsentRoute)
                 },
                 onExitToSignIn = { backStack.replaceAll(SignInRoute) },
+                // The same as system back: what follows happens in the SignInRoute entry.
+                onBack = { backStack.close(AgeGateRoute) },
             )
         }
         entry<ConsentRoute> {
@@ -266,22 +274,17 @@ fun appEntryProvider(
             )
         }
         entry<FaqRoute> {
-            // mobile-faq. After a sign-out SignInRoute is the only entry below, so a second back tap must not pop it.
-            FaqScreen(onBack = { if (backStack.lastOrNull() == FaqRoute) backStack.popUnlessLast() })
+            // mobile-faq
+            FaqScreen(onBack = { backStack.close(FaqRoute) })
         }
         entry<PostCreationRoute> {
-            // PostCreationRoute is only ever appended ATOP HomeRoute (the home-surface FAB), so popping it
-            // leaves HomeRoute. Both pops are guarded on this entry still being on top: a submit landing after
-            // the app bar ✕ (the VM outlives the pop during the exit transition) must not pop HomeRoute and
-            // leave NavDisplay an empty stack — the same guard as the EditPostRoute entry below.
-            val pop = { if (backStack.lastOrNull() == PostCreationRoute) backStack.removeLastOrNull() }
             PostCreationScreen(
                 // The app bar ✕ (#574) leaves without a post: a plain pop, no feed-reload signal.
-                onClose = { pop() },
+                onClose = { backStack.close(PostCreationRoute) },
                 // Raise the post-created signal BEFORE popping, so the HomeRoute entry sees it as it re-enters.
                 onPostCreated = {
                     postCreated.value = true
-                    pop()
+                    backStack.close(PostCreationRoute)
                 },
                 // The composer's two gates name their entry: IMAGE_ATTACH (a Free viewer tapping attach,
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
@@ -291,11 +294,9 @@ fun appEntryProvider(
             )
         }
         entry<PostDetailRoute> { route ->
-            // `removeLastOrNull()` is size-safe: PostDetailRoute is only ever appended ATOP HomeRoute
-            // (the feed card tap), so popping it leaves HomeRoute — never an empty stack.
             PostDetailScreen(
                 route = route,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(route) },
                 onEditPost = { postId, content -> backStack.add(EditPostRoute(postId, content)) },
                 // chat-embedded-posts: "Bagikan ke chat" pushes the conversation picker for this post.
                 onShareToChat = { postId -> backStack.add(ConversationPickerRoute(postId)) },
@@ -308,16 +309,11 @@ fun appEntryProvider(
             )
         }
         entry<EditPostRoute> { route ->
-            // `removeLastOrNull()` is size-safe: EditPostRoute is only ever appended ATOP a PostDetailRoute
-            // (the detail Edit affordance), so popping it reveals that detail — never an empty stack. On a
-            // successful edit it pops; post-detail refreshes its content + "Diedit" label on the resumed entry.
-            // Both pops are guarded on this entry still being on top: a save landing after a close (the VM
-            // outlives the pop during the exit transition) must not pop the detail underneath.
-            val pop = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() }
+            // On a successful edit it closes; post-detail refreshes its content + "Diedit" label on the resumed entry.
             EditPostScreen(
                 route = route,
-                onBack = { pop() },
-                onPostEdited = { pop() },
+                onBack = { backStack.close(route) },
+                onPostEdited = { backStack.close(route) },
                 // cap-upsell-parity: the reactive 403 premium_required upsell opens the paywall.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.EDIT_GATE) },
             )
@@ -328,7 +324,7 @@ fun appEntryProvider(
         // owned here. A terminal 401 on a sub-surface routes to sign-in (replaceAll — the auth boundary).
         entry<SettingsRoute> {
             SettingsScreen(
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(SettingsRoute) },
                 // The "Ganti username" row pushes the Ganti Username surface (the route-scoped screen owns
                 // the Free/Premium gate — mobile-premium-username); Settings disables it during the cooldown.
                 onOpenUsernameCustomization = { backStack.add(UsernameCustomizationRoute) },
@@ -346,21 +342,19 @@ fun appEntryProvider(
         }
         entry<BlockedUsersRoute> {
             BlockedUsersScreen(
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(BlockedUsersRoute) },
                 onTokenInvalid = { backStack.replaceAll(SignInRoute) },
             )
         }
         entry<ConsentSettingsRoute> {
             ConsentSettingsScreen(
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(ConsentSettingsRoute) },
                 onTokenInvalid = { backStack.replaceAll(SignInRoute) },
             )
         }
         entry<ReferralRoute> {
-            // The referral surface (mobile-referral). `removeLastOrNull()` is size-safe: ReferralRoute is
-            // only ever appended ATOP SettingsRoute (the "Undang teman" row), so popping it reveals
-            // Settings — never an empty stack. The screen's ViewModel fetches the code+progress on entry.
-            ReferralScreen(onBack = { backStack.removeLastOrNull() })
+            // The referral surface (mobile-referral). The screen's ViewModel fetches the code+progress on entry.
+            ReferralScreen(onBack = { backStack.close(ReferralRoute) })
         }
         entry<AppealRoute> {
             // The ban/suspension appeal surface (mobile-appeal). Reached from the banned/suspended sign-in
@@ -369,21 +363,19 @@ fun appEntryProvider(
             // offers re-sign-in via `replaceAll` (picks up the lifted ban). The session-redirect state calls
             // onReSignIn itself, except after a session invalidation, which SessionExpiryEffect re-routes.
             AppealScreen(
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(AppealRoute) },
                 onReSignIn = { backStack.replaceAll(SignInRoute) },
             )
         }
         entry<ProfileRoute> { route ->
-            // The other-user profile overlay (mobile-profile). `removeLastOrNull()` is size-safe:
-            // ProfileRoute is only ever appended atop another entry (HomeRoute's card identity tap, or a chat
-            // thread's "Lihat profil"), so popping it leaves that entry. targetUserId = the route's resource key; onBack pops the overlay.
+            // The other-user profile overlay (mobile-profile). targetUserId = the route's resource key.
             // onOpenFollowList (mobile-follow-lists): the tappable counts push the tabbed list onto the
             // root stack at the tapped tab — the screen supplies the resolved profile userId.
             // onOpenChatThread (profile-send-message): "Kirim pesan" resolved a conversation → push the thread
             // atop the profile (back returns here); the route carries display identity only, no UUID.
             ProfileScreen(
                 targetUserId = route.userId,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(route) },
                 // A ProfileRoute can name the caller (their own card's identity tap) — its isSelf "Edit
                 // Profil" button must then work too, not fall to the no-op default.
                 onEditProfile = { backStack.add(EditProfileRoute) },
@@ -401,48 +393,43 @@ fun appEntryProvider(
             )
         }
         entry<FollowListRoute> { route ->
-            // The follower/following list overlay (mobile-follow-lists). `removeLastOrNull()` is size-safe:
-            // FollowListRoute is only ever appended ATOP HomeRoute (a profile-count tap). A row tap pushes
-            // the row user's profile onto the root stack; back pops the list.
+            // The follower/following list overlay (mobile-follow-lists). A row tap pushes the row user's profile
+            // onto the root stack; back pops the list.
             FollowListScreen(
                 userId = route.userId,
                 initialTab = route.initialTab,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(route) },
                 onOpenProfile = { rowUserId -> backStack.add(ProfileRoute(rowUserId)) },
             )
         }
         entry<NewMessageRoute> {
-            // "Pesan baru" overlays the shell's Pesan section. A pick pops it THEN pushes the thread, so back from the
+            // "Pesan baru" overlays the shell's Pesan section. A pick puts the thread in its place, so back from the
             // thread returns to the list (the share picker's idiom below). Both act only while this entry is on top: a
             // pick answered after a back (the VM outlives the pop during the exit transition) must not pop the shell.
             NewMessageScreen(
-                onBack = { if (backStack.lastOrNull() == NewMessageRoute) backStack.removeLastOrNull() },
+                onBack = { backStack.close(NewMessageRoute) },
                 onOpenThread = { target ->
                     if (backStack.lastOrNull() == NewMessageRoute) {
-                        backStack.removeLastOrNull()
-                        backStack.add(
+                        backStack[backStack.lastIndex] =
                             ChatThreadRoute(
                                 conversationId = target.conversationId,
                                 partnerUsername = target.partnerUsername,
                                 partnerDisplayName = target.partnerDisplayName,
                                 partnerIsPremium = target.partnerIsPremium,
-                            ),
-                        )
+                            )
                     }
                 },
             )
         }
         entry<ChatThreadRoute> { route ->
-            // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it. Only
-            // while this entry is on top: the arrow stays pressable during the exit transition, and quick presses must not
-            // pop the entries below.
+            // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it.
             ChatThreadScreen(
                 route = route,
-                onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                onBack = { backStack.close(route) },
                 // chat-embedded-posts: tapping a live shared-post context card opens that post's detail.
                 // The PostDetailRoute is built from the immutable snapshot's display fields (the nav-arg
-                // pattern a feed-card tap uses); the detail's /likes + /replies fetches are authoritative
-                // for the defaulted likedByViewer/replyCount/distanceM.
+                // pattern a feed-card tap uses). The snapshot holds no like state, counts or image: the detail's
+                // freshness read brings them (no `likeCount` here tells it that `likedByViewer` is only a default).
                 // cap-upsell-parity: the 50/day chat cap dialog opens the paywall as CHAT_CAP.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.CHAT_CAP) },
                 // chat-thread-header-menu: "Lihat profil" pops back to the profile the thread came from, else pushes it.
@@ -466,16 +453,16 @@ fun appEntryProvider(
         }
         entry<ConversationPickerRoute> { route ->
             // The share-to-chat picker overlays the post-detail it was opened from (appended ATOP it).
-            // On a successful share it pops itself THEN pushes the thread (so back from the thread
+            // On a successful share the thread takes its place (so back from the thread
             // returns to post-detail, not the picker); back from the picker pops to post-detail. Guarded on this
             // entry still being on top, like "Pesan baru" above.
             ConversationPickerScreen(
                 postId = route.postId,
-                onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                onBack = { backStack.close(route) },
                 onSelectConversation = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
                     if (backStack.lastOrNull() == route) {
-                        backStack.removeLastOrNull()
-                        backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
+                        backStack[backStack.lastIndex] =
+                            ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium)
                     }
                 },
                 // cap-upsell-parity: a share is a chat send — the same 50/day cap dialog → CHAT_CAP.
@@ -483,39 +470,31 @@ fun appEntryProvider(
             )
         }
         entry<PaywallRoute> { route ->
-            // The Premium paywall (mobile-paywall, frame 17). `removeLastOrNull()` is size-safe:
-            // PaywallRoute is only ever appended ATOP the surface that opened it (a cap dialog or a
+            // The Premium paywall (mobile-paywall, frame 17), over the surface that opened it (a cap dialog or a
             // Premium gate — PaywallEntry names which), so popping returns there. `route.entry` tailors
             // only the hero subheadline; on a confirmed purchase the screen pops itself (onPurchaseComplete
             // defaults to onClose) and the underlying surface re-evaluates its gate on next action (design D5).
             PaywallScreen(
                 entry = route.entry,
-                onClose = { backStack.removeLastOrNull() },
+                onClose = { backStack.close(route) },
             )
         }
         entry<EditProfileRoute> {
-            // The Edit Profil surface (profile-edit). Only ever appended ATOP HomeRoute (the self profile's
-            // button, a self ProfileRoute, or the Settings row), so `removeLastOrNull()` is size-safe. Both
-            // close and a committed save pop; the self profile's ON_RESUME re-read shows the new values. Both
-            // pops are guarded on this entry still being on top: a save landing after a close (the VM outlives
-            // the pop during the exit transition) must not pop the screen underneath — from the Profil tab
-            // that would empty the stack.
-            val pop = { if (backStack.lastOrNull() == EditProfileRoute) backStack.removeLastOrNull() }
+            // The Edit Profil surface (profile-edit). Both close and a committed save pop; the self profile's
+            // ON_RESUME re-read shows the new values.
             EditProfileScreen(
-                onBack = { pop() },
-                onSaved = { pop() },
+                onBack = { backStack.close(EditProfileRoute) },
+                onSaved = { backStack.close(EditProfileRoute) },
             )
         }
         entry<UsernameCustomizationRoute> {
-            // The Ganti Username surface (mobile-premium-username). `removeLastOrNull()` is size-safe:
-            // UsernameCustomizationRoute is only ever appended ATOP HomeRoute (the Settings "Ganti
-            // username" row), so popping it leaves the settings/home surface. The route-scoped screen
+            // The Ganti Username surface (mobile-premium-username), over Settings. The route-scoped screen
             // owns the Free/Premium gate (an on-entry self-isPremium read + the reactive 403 backstop),
             // so Settings never diverts to the paywall itself. onChanged pops back to Settings on a
             // successful change; Settings re-reads the self profile on resume (now in the cooldown).
             UsernameCustomizationScreen(
-                onBack = { backStack.removeLastOrNull() },
-                onChanged = { backStack.removeLastOrNull() },
+                onBack = { backStack.close(UsernameCustomizationRoute) },
+                onChanged = { backStack.close(UsernameCustomizationRoute) },
                 // mobile-premium-username § "The Premium gate ... routes to the paywall": the call site
                 // pushes PaywallRoute with the USERNAME entry-context — the reserved entry mobile-paywall-screen
                 // (#309) introduced for exactly this cross-change hook (fulfils that change's TODO(#309)).

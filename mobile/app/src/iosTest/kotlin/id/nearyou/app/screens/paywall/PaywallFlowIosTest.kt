@@ -131,6 +131,9 @@ class PaywallFlowIosTest {
             waitForIdle()
             onNodeWithText(TITLE).assertExists()
             onNodeWithTag(PAYWALL_CTA_TAG).assertExists()
+            // mobile-paywall § "The sentence names the store of the device".
+            onNodeWithText("Rp29.000 per bulan, diperpanjang otomatis sampai kamu batalkan di App Store.").assertExists()
+            assertTrue(onAllNodesWithText("Google Play", substring = true).fetchSemanticsNodes().isEmpty())
         }
     }
 
@@ -142,6 +145,18 @@ class PaywallFlowIosTest {
             waitForIdle()
             onNodeWithTag(PAYWALL_UNCONFIGURED_TAG).assertExists()
             onNodeWithText(UNAVAILABLE_TITLE).assertExists()
+        }
+    }
+
+    @Test
+    fun failedOfferings_showTheConnectionErrorAndNotUnavailable() {
+        installKoin(OfferingsResult.Failed)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } } }
+            waitForIdle()
+            onNodeWithTag(PAYWALL_LOAD_FAILED_TAG).assertExists()
+            onNodeWithText("Coba lagi").assertExists()
+            onNodeWithText(UNAVAILABLE_TITLE).assertDoesNotExist()
         }
     }
 

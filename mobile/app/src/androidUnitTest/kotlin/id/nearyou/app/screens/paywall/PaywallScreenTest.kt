@@ -1,13 +1,27 @@
 package id.nearyou.app.screens.paywall
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import id.nearyou.app.infra.revenuecat.OfferingsResult
 import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
@@ -15,6 +29,7 @@ import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.revenuecat.PurchaseResult
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.theme.NearYouTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -23,6 +38,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,6 +73,9 @@ private const val PRICE_YEARLY = "Rp249.000"
 private const val PENDING = "Pembayaran sedang diproses. Premium aktif setelah pembayaran dikonfirmasi."
 private const val CHECK_STATUS = "Cek status pembayaran"
 private const val PURCHASE_ERROR = "Pembayaran gagal. Coba lagi."
+private const val NETWORK_ERROR = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val RETRY = "Coba lagi"
+private const val RENEWS = "diperpanjang otomatis sampai kamu batalkan di Google Play."
 
 /**
  * Render + behavior coverage of `PaywallScreen` (frame 17) via the Robolectric-backed CMP runner, driven
@@ -229,6 +248,139 @@ class PaywallScreenTest {
             onAllNodesWithText(CTA).assertCountEquals(0)
             assertEquals(0, completed, "pending never signals the purchase-complete return")
         }
+    }
+
+    private fun ComposeUiTest.show(fontScale: Float = 1f) {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } }
+            }
+        }
+    }
+
+    // mobile-paywall § "The sentence follows the selected plan".
+    @Test
+    fun renewalSentence_followsTheSelectedPlan() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            onNodeWithText("$PRICE_MONTHLY per bulan, $RENEWS").assertExists()
+            onNodeWithTag("paywall_card_yearly").performScrollTo().performClick()
+            onNodeWithText("$PRICE_YEARLY per tahun, $RENEWS").assertExists()
+            onNodeWithTag("paywall_card_weekly").performScrollTo().performClick()
+            onNodeWithText("$PRICE_WEEKLY per minggu, $RENEWS").assertExists()
+            onAllNodesWithText(RENEWS, substring = true).assertCountEquals(1)
+        }
+    }
+
+    // mobile-paywall § "No sentence without prices".
+    @Test
+    fun withoutPrices_thereIsNoRenewalSentence() {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(offerings = OfferingsResult.Unavailable)
+        fake.offeringsGate = gate
+        runComposeUiTest {
+            show()
+            onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+            onAllNodesWithText("diperpanjang", substring = true).assertCountEquals(0)
+            gate.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(UNAVAILABLE_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithText("diperpanjang", substring = true).assertCountEquals(0)
+        }
+    }
+
+    // mobile-paywall § "A failed load is not "belum tersedia"" and § "Retry loads the prices".
+    @Test
+    fun failedLoad_offersARetryThatShowsThePlans() {
+        installKoin(offerings = OfferingsResult.Failed)
+        runComposeUiTest {
+            show()
+            onNodeWithText(NETWORK_ERROR).assertExists()
+            onNodeWithTag(PAYWALL_CLOSE_TAG).assertExists()
+            onNodeWithText(UNAVAILABLE_TITLE).assertDoesNotExist()
+            onNodeWithTag(PAYWALL_CTA_TAG).assertDoesNotExist()
+            onNodeWithTag("paywall_card_monthly").assertDoesNotExist()
+            onAllNodesWithText("diperpanjang", substring = true).assertCountEquals(0)
+
+            fake.setOfferings(loadedOfferings())
+            onNodeWithText(RETRY).performClick()
+            onNodeWithTag("paywall_card_monthly").assertIsSelected()
+        }
+    }
+
+    // mobile-paywall § "The per-day price has no cents".
+    @Test
+    fun weeklyPlan_showsAWholePerDayPrice() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            onNodeWithText("1,414/hari", substring = true).assertExists()
+            onAllNodesWithText("1,414.", substring = true).assertCountEquals(0)
+        }
+    }
+
+    // mobile-paywall § large text on a phone: no name breaks, and what the user agrees to stays in view.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_keepsNamesOnOneLineAndTheTermsInView() = assertPlansAtLargeText()
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextOnANarrowPhone_keepsNamesOnOneLineAndTheTermsInView() = assertPlansAtLargeText()
+
+    private fun assertPlansAtLargeText() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            for (tag in listOf("paywall_card_weekly", "paywall_card_yearly", "paywall_card_monthly")) {
+                onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                assertWhollyShown(CTA)
+                assertWhollyShown("$PRICE_MONTHLY per bulan, $RENEWS")
+            }
+            for (name in listOf("Mingguan", "Bulanan", "Tahunan")) {
+                val results = mutableListOf<TextLayoutResult>()
+                onNodeWithText(name, useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.GetTextLayoutResult]
+                    .action!!(results)
+                assertEquals(1, results.single().lineCount, "$name breaks")
+            }
+            val priceEnds =
+                listOf(PRICE_WEEKLY, PRICE_MONTHLY, PRICE_YEARLY).map {
+                    onNodeWithText(it, useUnmergedTree = true).getUnclippedBoundsInRoot().right.value
+                }
+            assertEquals(priceEnds.min(), priceEnds.max(), 1f, "the prices do not line up at the end: $priceEnds")
+        }
+    }
+
+    // mobile-paywall § low window: the terms scroll along, and everything can be reached.
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inALowWindow_everythingCanBeScrolledTo() {
+        installKoin(purchaseResult = PurchaseResult.Pending)
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithTag(PAYWALL_CTA_TAG).performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(PENDING).fetchSemanticsNodes().isNotEmpty() }
+            for (text in listOf(PENDING, CHECK_STATUS, DISCLOSURE)) {
+                onNodeWithText(text).performScrollTo()
+                assertWhollyShown(text)
+            }
+            dragToTheTop()
+            assertWhollyShown(TITLE)
+        }
+    }
+
+    /** In a low window the page scrolls as a whole: `performScrollTo` only moves the content's own, idle scroll. */
+    private fun ComposeUiTest.dragToTheTop() = repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
+
+    /** Displayed in full: `assertIsDisplayed` accepts a node of which one line is visible. */
+    private fun ComposeUiTest.assertWhollyShown(text: String) {
+        val node = onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$text is cut off")
     }
 
     private fun loadedOfferings(): OfferingsResult.Loaded =

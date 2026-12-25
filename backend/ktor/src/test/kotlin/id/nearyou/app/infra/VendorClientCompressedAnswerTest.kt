@@ -8,6 +8,7 @@ import id.nearyou.app.infra.resend.EmailTemplate
 import id.nearyou.app.infra.resend.ResendConfig
 import id.nearyou.app.infra.resend.ResendEmailSender
 import id.nearyou.app.infra.resend.SendResult
+import id.nearyou.app.infra.revenuecatapi.EntitlementAnswer
 import id.nearyou.app.infra.revenuecatapi.GrantRequest
 import id.nearyou.app.infra.revenuecatapi.GrantResult
 import id.nearyou.app.infra.revenuecatapi.RevenueCatPromotionalGranter
@@ -30,7 +31,8 @@ import java.util.zip.GZIPOutputStream
 class VendorClientCompressedAnswerTest : StringSpec({
 
     val answer =
-        """{"id":"msg-1","results":[{"category_scores":{"hate":0.5}}],"success":true,"result":{"id":"img-1"},"x":"${"x".repeat(1000)}"}"""
+        """{"id":"msg-1","results":[{"category_scores":{"hate":0.5}}],"success":true,"result":{"id":"img-1"},""" +
+            """"request_date_ms":1,"subscriber":{"entitlements":{}},"x":"${"x".repeat(1000)}"}"""
     val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
@@ -62,6 +64,10 @@ class VendorClientCompressedAnswerTest : StringSpec({
     "RevenueCat: the grant counts as dispatched" {
         RevenueCatPromotionalGranter("test-key", engine)
             .grant(GrantRequest("user-123", "premium", 999L, "d")) shouldBe GrantResult.Dispatched
+    }
+
+    "RevenueCat: the customer is read" {
+        RevenueCatPromotionalGranter("test-key", engine).readEntitlement("user-123", "premium") shouldBe EntitlementAnswer.Ended
     }
 
     "OpenAI: the moderation score is read" {
