@@ -108,7 +108,7 @@ class NotificationsUiStateTest {
                 bodyData =
                     buildJsonObject {
                         put("old_username", "nama_lama")
-                        put("released_at", "2027-01-23T01:44:33.171095Z")
+                        put("released_at", "2027-01-23T10:44:33.171095Z")
                     },
             )
         val rows =
@@ -121,7 +121,7 @@ class NotificationsUiStateTest {
         assertEquals("2026-07-14T10:31:00Z", rows.first { it.id == "a" }.copyDateIso)
         assertNull(rows.first { it.id == "b" }.copyDateIso, "a missing date yields the dateless fallback")
         assertNull(rows.first { it.id == "c" }.copyDateIso, "a type whose copy names no date carries none")
-        assertEquals("2027-01-23T01:44:33.171095Z", rows.first { it.id == "d" }.copyDateIso)
+        assertEquals("2027-01-23T10:44:33.171095Z", rows.first { it.id == "d" }.copyDateIso)
     }
 
     @Test

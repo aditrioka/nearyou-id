@@ -217,9 +217,8 @@
          returns only `actor_user_id` (a UUID, never rendered) and NO username, so v1 drops the actor handle;
          `notif_chat_message` likewise drops docs/03's "{username}" pending the deferred actor-username
          enrichment (GitHub issue #194 `mobile-notifications-actor-username-enrichment`, label `follow-up`). The 5 distinct type keys map
-         post_liked / post_replied / followed / post_auto_hidden / chat_message; the remaining 8 reserved
-         NotificationType wire values + any unknown/future type fall back to `notif_generic` (six of the
-         reserved values gained specific copy later — the follow-up #343 block below). The
+         post_liked / post_replied / followed / post_auto_hidden / chat_message; every other type the server
+         sends has its own copy in the blocks below, and an unknown/future type falls back to `notif_generic`. The
          notifications error/retry states reuse signin_error_network / cta_retry (declared above) — no new
          keys. All non-canonical copy is derived BI consistent with the Mobile #3/#4/#5 register, FLAGGED FOR
          UX REVIEW. -->
@@ -257,7 +256,7 @@
          subscription_expired (premium billing #291), chat_message_redacted (admin chat redaction #290),
          account_action_applied (admin moderation) and data_export_ready (data-export worker).
          `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the date portion of
-         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/malformed deadline.
+         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/blank/non-string deadline.
          `notif_username_release_scheduled` (sent when a Premium user changes their username; copy verbatim
          from docs/03) works the same way with `body_data.released_at`. `notif_apple_relay_email_changed`
          (follow-up #433, Apple S2S email-relay writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register

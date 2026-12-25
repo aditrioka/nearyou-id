@@ -360,7 +360,7 @@ class NotificationsScreenTest {
                         bodyData =
                             buildJsonObject {
                                 put("old_username", "nama_lama")
-                                put("released_at", "2027-01-23T01:44:33.171095Z")
+                                put("released_at", "2027-01-23T10:44:33.171095Z")
                             },
                     ),
                     fakeNotification(id = "n2", type = "username_release_scheduled", bodyData = buildJsonObject {}),
