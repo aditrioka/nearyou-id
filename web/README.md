@@ -80,7 +80,9 @@ Lakukan hanya setelah isi halaman disetujui dan syarat di bagian berikutnya terp
    curl -sI https://api-staging.nearyou.id/health/live
    ```
 
-5. Buka Pengaturan di aplikasi, lalu ketuk "Ketentuan & kebijakan privasi".
+5. Buka Pengaturan di aplikasi, lalu buka Kebijakan Privasi dari sana. Dari halaman itu, buka juga Ketentuan Layanan.
+
+6. Catat versi yang tayang, supaya bisa dilacak versi mana yang disetujui pengguna. Beri tag git beranotasi `halaman-<YYYY-MM-DD>` pada commit yang dipasang, lalu simpan salinan folder `dist/` di luar repo. Isi `dist/` memuat alamat pengelola, jadi jangan di-commit.
 
 Untuk kembali ke versi sebelumnya:
 
