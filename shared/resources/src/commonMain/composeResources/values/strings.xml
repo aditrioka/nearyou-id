@@ -258,9 +258,9 @@
          account_action_applied (admin moderation) and data_export_ready (data-export worker).
          `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the date portion of
          `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/malformed deadline.
-         The still-unemitted reserved value (username_release_scheduled) stays on `notif_generic` until
-         its emit site lands. `notif_apple_relay_email_changed` (follow-up #433, Apple S2S email-relay
-         writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
+         `notif_username_release_scheduled` (sent when a Premium user changes their username; copy verbatim
+         from docs/03) works the same way with `body_data.released_at`. `notif_apple_relay_email_changed`
+         (follow-up #433, Apple S2S email-relay writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
          above, FLAGGED FOR UX REVIEW. -->
     <string name="notif_privacy_flip_warning" formatted="true">Profilmu akan jadi publik pada %1$s — perpanjang Premium untuk tetap privat</string>
     <string name="notif_privacy_flip_warning_soon">Profilmu akan segera jadi publik — perpanjang Premium untuk tetap privat</string>
@@ -270,6 +270,8 @@
     <string name="notif_account_action_applied">Ada tindakan moderasi pada akunmu</string>
     <string name="notif_data_export_ready">Ekspor datamu siap diunduh</string>
     <string name="notif_apple_relay_email_changed">Email bayangan Apple kamu sudah diperbarui.</string>
+    <string name="notif_username_release_scheduled" formatted="true">Username lama kamu akan dilepas pada %1$s.</string>
+    <string name="notif_username_release_scheduled_soon">Username lama kamu akan segera dilepas.</string>
     <!-- appeal-decision-notification (#390): `appeal_decided` copy keyed by `body_data.decision`;
          `notif_appeal_decided` is the neutral fallback for an absent/unknown decision. -->
     <string name="notif_appeal_approved">Banding kamu diterima — akunmu aktif kembali</string>
