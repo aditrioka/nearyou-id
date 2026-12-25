@@ -41,6 +41,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.screens.post.leaveAskingFirst
 import id.nearyou.app.screens.profile.PROFILE_AVATAR_SIZE
 import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
@@ -51,6 +52,8 @@ import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_save_edit
 import id.nearyou.resources.generated.resources.ic_privacy_shield
+import id.nearyou.resources.generated.resources.post_edit_discard_body
+import id.nearyou.resources.generated.resources.post_edit_discard_title
 import id.nearyou.resources.generated.resources.profile_edit_bio_counter
 import id.nearyou.resources.generated.resources.profile_edit_bio_label
 import id.nearyou.resources.generated.resources.profile_edit_bio_supporting
@@ -76,6 +79,7 @@ const val EDIT_PROFILE_BIO_FIELD_TAG: String = "editProfileBioField"
 const val EDIT_PROFILE_ERROR_TAG: String = "editProfileError"
 const val EDIT_PROFILE_LOAD_ERROR_TAG: String = "editProfileLoadError"
 const val EDIT_PROFILE_LOADING_TAG: String = "editProfileLoading"
+const val EDIT_PROFILE_DISCARD_DIALOG_TAG: String = "editProfileDiscardDialog"
 
 /**
  * The Edit Profil screen (`profile-edit`, mockup frame 8) — a full-screen dialog pushed on the root back
@@ -84,13 +88,16 @@ const val EDIT_PROFILE_LOADING_TAG: String = "editProfileLoading"
  * scope), so the avatar is the plain letter avatar of the typed name.
  *
  * Navigation-free: ✕ invokes [onBack] without a request; a committed save invokes [onSaved] (the host pops,
- * and the self profile's `ON_RESUME` re-read shows the new values). Owns its own `Scaffold` (a root-stack
+ * and the self profile's `ON_RESUME` re-read shows the new values). Leaving with a change (✕, system back, the back
+ * gesture) asks first, like the post editor ([leaveAskingFirst]). Owns its own `Scaffold` (a root-stack
  * overlay, like `EditPostScreen`). All copy via `stringResource`; renders under `NearYouTheme` light/dark.
  */
 @Composable
 fun EditProfileScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    // Whether the editor is the last entry of the root back stack: system back belongs to a screen over it first.
+    isTopEntry: Boolean = true,
 ) {
     val flow = koinInject<ProfileEditFlow>()
     val profileFlow = koinInject<ProfileFlow>()
@@ -103,11 +110,21 @@ fun EditProfileScreen(
         if (uiState.saved) onSaved()
     }
 
+    val leave =
+        leaveAskingFirst(
+            asksFirst = uiState.hasUnsavedChange,
+            isTopEntry = isTopEntry,
+            title = stringResource(Res.string.post_edit_discard_title),
+            body = stringResource(Res.string.post_edit_discard_body),
+            dialogTag = EDIT_PROFILE_DISCARD_DIALOG_TAG,
+            onLeave = onBack,
+        )
+
     Scaffold(
         topBar = {
             Column {
                 NearYouTopBar(
-                    navigationIcon = { CloseNavigationIcon(onClick = onBack, modifier = Modifier.testTag(EDIT_PROFILE_CLOSE_TAG)) },
+                    navigationIcon = { CloseNavigationIcon(onClick = leave, modifier = Modifier.testTag(EDIT_PROFILE_CLOSE_TAG)) },
                     actions = {
                         if (uiState.phase == EditProfilePhase.Editing) {
                             PillButton(

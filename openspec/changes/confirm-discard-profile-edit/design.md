@@ -6,7 +6,7 @@
 
 **Goals:** no changed name or bio is lost without a question, asked in the same way as for a post.
 
-**Non-Goals:** keeping a draft of the profile; a question in "Ganti username", which has one short field and its own confirmation.
+**Non-Goals:** keeping a draft of the profile; a question in "Ganti username", which has one short field and asks before the change is made, not before leaving.
 
 ## Decisions
 

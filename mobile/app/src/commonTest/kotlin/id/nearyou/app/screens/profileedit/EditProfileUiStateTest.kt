@@ -66,4 +66,17 @@ class EditProfileUiStateTest {
         assertFalse(state(displayName = "Raka P", phase = EditProfilePhase.Loading).saveEnabled)
         assertFalse(state(displayName = "Raka P", phase = EditProfilePhase.LoadError).saveEnabled)
     }
+
+    // Leaving asks exactly while this is true.
+    @Test
+    fun aChangeIsUnsaved_unlessItIsEdgeWhitespace_orASaveMayAlreadyHaveIt() {
+        assertFalse(state().hasUnsavedChange, "unchanged")
+        assertFalse(state(displayName = "Raka Pratama  ", bio = " Penyuka kopi").hasUnsavedChange, "edge whitespace only")
+        assertTrue(state(displayName = "Raka P").hasUnsavedChange, "name")
+        assertTrue(state(displayName = "").hasUnsavedChange, "emptied name")
+        assertTrue(state(bio = "").hasUnsavedChange, "emptied bio")
+        assertTrue(state(bio = "b".repeat(161)).hasUnsavedChange, "over the limit")
+        assertFalse(state(displayName = "Raka P", isSaving = true).hasUnsavedChange, "save in flight")
+        assertFalse(state(displayName = "Raka P", saved = true).hasUnsavedChange, "saved")
+    }
 }

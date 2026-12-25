@@ -1,9 +1,12 @@
 package id.nearyou.app.screens.profileedit
 
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -23,11 +26,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.FakeConversationsFlow
@@ -54,6 +59,7 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.profile.PROFILE_EDIT_TAG
 import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.HomeRoute
@@ -76,6 +82,7 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,13 +96,17 @@ private const val NAME_RESERVED =
 private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi."
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
+private const val DISCARD_TITLE = "Buang perubahan ini?" // post_edit_discard_title
+private const val DISCARD_BODY = "Perubahanmu belum disimpan dan akan hilang." // post_edit_discard_body
+private const val DISCARD_CONFIRM = "Buang" // post_create_discard_confirm
+private const val DISCARD_KEEP = "Lanjut menulis" // post_create_discard_keep
 private const val PRIVACY_NOTE = "Lokasi tidak diatur di sini — selalu dari perangkat & disamarkan"
 
 /**
  * Render + behavior coverage of `EditProfileScreen` (profile-edit, mockup frame 8) via the Robolectric CMP
  * UI runner: prefill + code-point counters, the "Simpan" gate, success → `onSaved` once on a double tap,
- * the moderated / reserved-name / invalid / rate-limited / network messages keeping the typed text, the failed-prefill retry, close
- * without a request, the two-field surface (no username / camera control), and the host pop under the real
+ * the moderated / reserved-name / invalid / rate-limited / network messages keeping the typed text, the failed-prefill retry, the
+ * question before a change is lost, the two-field surface (no username / camera control), and the host pop under the real
  * `appEntryProvider`. In the Release-variant `*ScreenTest` exclude (the test host activity is debug-only).
  */
 @Suppress("DEPRECATION")
@@ -357,18 +368,172 @@ class EditProfileScreenTest {
         }
     }
 
+    // profile-edit § "Leaving the Edit Profil screen asks before unsaved changes are lost".
     @Test
-    fun close_invokesOnBack_withoutASave() {
+    fun closeWithAChange_asksFirst_andBothAnswersWork() {
+        // The name, an emptied name, the bio, an emptied bio.
+        val changes =
+            listOf(EDIT_PROFILE_NAME_FIELD_TAG to "Raka P", EDIT_PROFILE_NAME_FIELD_TAG to "") +
+                listOf(EDIT_PROFILE_BIO_FIELD_TAG to "Suka teh", EDIT_PROFILE_BIO_FIELD_TAG to "")
+        for ((field, text) in changes) {
+            installKoin()
+            runComposeUiTest {
+                var closed = 0
+                setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = { closed++ }, onSaved = {}) } } }
+                waitForTheForm()
+                onNodeWithTag(field).performTextReplacement(text)
+                onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+                onNodeWithText(DISCARD_TITLE).assertExists()
+                onNodeWithText(DISCARD_BODY).assertExists()
+                assertEquals(0, closed, "the editor is still open")
+
+                onNodeWithText(DISCARD_KEEP).performClick()
+                waitForIdle()
+                onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+                onNodeWithTag(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+
+                onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+                onNodeWithText(DISCARD_CONFIRM).performClick()
+                waitForIdle()
+                assertEquals(1, closed, "Buang closes the editor once")
+                assertEquals(0, editFlow.saveCalls, "close never sends the edit")
+            }
+        }
+    }
+
+    @Test
+    fun systemBackWithAChange_asksFirst_andBackOnTheDialogKeepsTheText() {
+        installKoin()
+        underHost { systemBack, backStack ->
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).performTextReplacement("Suka teh")
+            waitForIdle()
+            runOnUiThread { systemBack.back() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf(HomeRoute, EditProfileRoute), backStack.toList())
+
+            runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertTextContains("Suka teh")
+            assertEquals(2, backStack.size)
+        }
+    }
+
+    @Test
+    fun withoutAChange_theCloseAndSystemBackLeaveAtOnce() {
+        // Not touched; changed and changed back; only a space added at the end.
+        for (names in listOf(emptyList(), listOf("Raka P", "Raka Pratama"), listOf("Raka Pratama "))) {
+            for (byBack in listOf(false, true)) {
+                installKoin()
+                underHost { systemBack, backStack ->
+                    names.forEach { onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement(it) }
+                    waitForIdle()
+                    if (byBack) runOnUiThread { systemBack.back() } else onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+                    waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+                    onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+                    assertEquals(0, editFlow.saveCalls)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aFailedSave_stillAsks() {
+        installKoin(outcome = ProfileEditOutcome.NetworkError)
+        runComposeUiTest {
+            var closed = 0
+            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = { closed++ }, onSaved = {}) } } }
+            waitForTheForm()
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_ERROR_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+            onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertExists()
+            assertEquals(0, closed)
+        }
+    }
+
+    // The host slides the editor away after the save, so for a moment its ✕ can still be tapped: here the host never
+    // removes it, and the tap must not ask about a text that is saved.
+    @Test
+    fun aSavedChange_doesNotAsk() {
         installKoin()
         runComposeUiTest {
-            var back = 0
-            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = { back++ }, onSaved = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            var closed = 0
+            var saved = 0
+            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = { closed++ }, onSaved = { saved++ }) } } }
+            waitForTheForm()
             onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { saved == 1 }
             onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
             waitForIdle()
-            assertEquals(1, back)
-            assertEquals(0, editFlow.saveCalls, "close never sends the edit")
+            onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            assertEquals(1, closed)
+        }
+    }
+
+    // A tapped notification opens a profile over the editor. Back comes while it still slides in: only then are both
+    // screens there and both could take it.
+    @Test
+    fun systemBack_closesTheProfileOverTheEditor_withoutAQuestion() {
+        installKoin()
+        underHost { systemBack, backStack ->
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).performTextReplacement("Suka teh")
+            waitForIdle()
+            mainClock.autoAdvance = false
+            runOnUiThread { backStack.add(ProfileRoute("other-id")) }
+            applyWrites()
+            mainClock.advanceTimeBy(100)
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertExists()
+            runOnUiThread { systemBack.back() }
+            applyWrites()
+            mainClock.autoAdvance = true
+            waitUntil(timeoutMillis = 5_000) { backStack.size == 2 }
+            waitForIdle()
+            assertEquals(listOf(HomeRoute, EditProfileRoute), backStack.toList())
+            onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertTextContains("Suka teh")
+        }
+    }
+
+    @Test
+    fun theClose_whileTheEditorSlidesAway_doesNotAskAgain() {
+        installKoin()
+        underHost { _, backStack ->
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+            onNodeWithText(DISCARD_CONFIRM).assertExists()
+            mainClock.autoAdvance = false
+            onNodeWithText(DISCARD_CONFIRM).performClick()
+            applyWrites()
+            mainClock.advanceTimeBy(80)
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+            onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+            applyWrites()
+            mainClock.advanceTimeBy(50)
+            onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+        }
+    }
+
+    private fun ComposeUiTest.waitForTheForm() =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+    /** With the test clock paused nothing else announces a state write. */
+    private fun ComposeUiTest.applyWrites() = runOnUiThread { Snapshot.sendApplyNotifications() }
+
+    /** The editor over [HomeRoute] in the real host, with a system back that a test can press. */
+    private fun underHost(block: ComposeUiTest.(FakeSystemBack, NavBackStack<NavKey>) -> Unit) {
+        val systemBack = FakeSystemBack()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { TestNavHost(HomeRoute, EditProfileRoute, onBackStack = { backStack = it }) }
+                }
+            }
+            waitForTheForm()
+            block(systemBack, backStack)
         }
     }
 
@@ -431,24 +596,25 @@ class EditProfileScreenTest {
         }
     }
 
-    // A close during an in-flight save pops once: the save landing afterwards must not pop the screen
+    // A close during an in-flight save asks nothing and pops once: the save landing afterwards must not pop the screen
     // underneath (from the Profil tab that would empty the stack).
     @Test
-    fun closeDuringASave_popsOnce_andTheLateSaveDoesNotPopAgain() {
-        installKoin()
-        lateinit var backStack: NavBackStack<NavKey>
-        runComposeUiTest {
-            setContent { KoinContext { TestNavHost(HomeRoute, EditProfileRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
-            editFlow.saveGate = CompletableDeferred()
-            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
-            onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
-            editFlow.saveGate!!.complete(Unit)
-            waitForIdle()
-            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
-            assertEquals(1, editFlow.completedSaves, "the save still commits after the close")
+    fun closeDuringASave_popsOnceWithoutAQuestion_andTheLateSaveDoesNotPopAgain() {
+        for (byBack in listOf(false, true)) {
+            installKoin()
+            underHost { systemBack, backStack ->
+                onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+                editFlow.saveGate = CompletableDeferred()
+                onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+                waitForIdle()
+                if (byBack) runOnUiThread { systemBack.back() } else onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+                waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+                onNodeWithTag(EDIT_PROFILE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+                editFlow.saveGate!!.complete(Unit)
+                waitForIdle()
+                assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+                assertEquals(1, editFlow.completedSaves, "the save still commits after the close")
+            }
         }
     }
 }

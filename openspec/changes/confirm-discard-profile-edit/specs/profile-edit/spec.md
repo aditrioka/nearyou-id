@@ -63,6 +63,12 @@ Without a difference the screen SHALL close at once, and the back gesture SHALL 
 - **WHEN** the close ✕ is tapped again
 - **THEN** no dialog is shown AND no other screen closes
 
+#### Scenario: Back belongs to the screen over the editor
+
+- **GIVEN** a changed bio and the profile of another account over the editor, opened from a notification
+- **WHEN** system back is pressed
+- **THEN** only that profile closes AND no dialog is shown AND the field still contains the changed bio
+
 ## MODIFIED Requirements
 
 ### Requirement: The Edit Profil screen edits display name and bio (mockup frame 8)

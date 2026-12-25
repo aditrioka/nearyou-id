@@ -47,6 +47,8 @@ data class EditProfileUiState(
     val displayNameOverLimit: Boolean,
     val bioOverLimit: Boolean,
     val saveEnabled: Boolean,
+    /** A field differs from the loaded value once trimmed, and no save may have it already: leaving asks first. */
+    val hasUnsavedChange: Boolean,
     val isSaving: Boolean,
     val error: EditProfileError?,
     /** One-shot: the save committed — the screen invokes `onSaved` (the host pops the route). */
@@ -89,6 +91,7 @@ fun editProfileUiState(
                 dirty &&
                 !isSaving &&
                 !saved,
+        hasUnsavedChange = phase == EditProfilePhase.Editing && dirty && !isSaving && !saved,
         isSaving = isSaving,
         error = error,
         saved = saved,
