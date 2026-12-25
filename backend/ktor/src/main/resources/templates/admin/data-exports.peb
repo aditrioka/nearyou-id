@@ -5,7 +5,7 @@
 {% block content %}
 {% import "icons.peb" %}
 <h2>Data Export Queue</h2>
-<p class="pg-sub">data_export_requests — UU PDP data-portability export jobs. Delivery is via the in-app data_export_ready notification + Resend email. The panel orchestrates STATUS only; the archive contents, object key, and signed download URL are never shown (the export is the user's own data, delivered only to them via a short-lived signed link).</p>
+<p class="pg-sub">data_export_requests — UU PDP data-portability export jobs. Delivery is via the in-app data_export_ready notification. The panel orchestrates STATUS only; the archive contents, object key, and signed download URL are never shown (the export is the user's own data, delivered only to them via a short-lived signed link).</p>
 
 {# Read list over `data_export_requests` + a per-row manual "trigger" write that
    re-runs a stalled/failed export through the producer pipeline. Every value is
