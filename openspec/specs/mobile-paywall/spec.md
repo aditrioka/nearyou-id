@@ -63,11 +63,12 @@ The mobile app SHALL ship a composable `PaywallScreen` (file: `mobile/app/src/co
 - the benefit list (§ "The paywall benefit set");
 - the plans, one row each with a radio mark, below each other (§ "Pricing, anchors, and savings are derived");
 - the text button "Pulihkan pembelian" below the plans (§ "The Premium page restores an earlier purchase");
+- the links "Ketentuan Layanan" and "Kebijakan Privasi" below it (§ "The Premium page links to the terms and the privacy policy");
 - a full-width primary "Aktifkan Premium" CTA;
 - the renewal sentence (§ "The paywall states price, period and automatic renewal");
 - the disclosure footer (§ "The disclosure footer").
 
-An error, pending or restore message, the CTA, the renewal sentence and the disclosure SHALL stay in view at the bottom while hero, benefits, plans and the restore button scroll above them. Where that would leave too little room for the content (landscape, very large text), they scroll along with it.
+An error, pending or restore message, the CTA, the renewal sentence and the disclosure SHALL stay in view at the bottom while hero, benefits, plans, the restore button and the two links scroll above them. Where that would leave too little room for the content (landscape, very large text), they scroll along with it.
 
 In a plan row the store price SHALL be the largest amount. A plan name and a price SHALL NOT break inside a word or a number at any font scale up to 2; the "Paling hemat" mark moves below the name instead. A screen reader SHALL hear a row in one go, as one of a group of single choices.
 
@@ -501,17 +502,6 @@ A tap SHALL first align the RevenueCat identity via `PremiumEntitlementSession.s
 - **WHEN** "Lanjut" is tapped twice before the page is gone
 - **THEN** only the Premium page is removed from the back stack
 
-### Requirement: Terms and privacy links on the Premium page are deferred
-
-The Premium page SHALL link to the terms of service and to the privacy policy once both are published. Apple asks for both links in an app with auto-renewing subscriptions.
-
-Blocker category (`docs/12-Integration-Contracts.md` § 3): (a) operator-held input. The two texts are drafts (#773) and not published: no page of `nearyou.id` exists yet; tracked in #769. Until then the page SHALL NOT show a link to either: a link that opens a parked page is worse than none.
-
-#### Scenario: No link without a page
-
-- **GIVEN** the Premium page in the Content state
-- **THEN** it contains no link or button to terms of service or a privacy policy
-
 ### Requirement: Restoring from the App Store is deferred to the apple-paid lane
 
 On an iPhone "Pulihkan pembelian" SHALL restore a subscription bought in the App Store, with the same results as on Android.
@@ -522,4 +512,38 @@ Blocker category (`docs/12-Integration-Contracts.md` § 3.1): (d) `apple-paid`. 
 
 - **GIVEN** the Premium page on iOS with `fetchOfferings()` returning `Unavailable`
 - **THEN** it shows "Premium belum tersedia" AND no "Pulihkan pembelian"
+
+### Requirement: The Premium page links to the terms and the privacy policy
+
+In the Content state the Premium page SHALL show two links below "Pulihkan pembelian": "Ketentuan Layanan" (`legal_terms`), which opens `https://nearyou.id/ketentuan-layanan`, and "Kebijakan Privasi" (`legal_privacy_policy`), which opens `https://nearyou.id/kebijakan-privasi`. Names and addresses SHALL be the ones the sign-up page and Pengaturan use, from the same resources and constants. Apple asks for both links in an app with auto-renewing subscriptions (App Review Guidelines 3.1.2(c) and 5.1.1(i)).
+
+Both links SHALL stay usable while a payment is pending. Each SHALL be at least 48 dp high, and with large text the second moves below the first instead of being cut off. When no app on the device can open the address, a tap SHALL do nothing and the app stays open. The other states of the page, which have nothing to buy, show no links.
+
+#### Scenario: Each link opens its own page
+
+- **GIVEN** the Premium page in the Content state
+- **WHEN** the user taps "Ketentuan Layanan" and then "Kebijakan Privasi"
+- **THEN** `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi` are opened, in that order AND the Premium page is still there with its plans
+
+#### Scenario: No app can open the address
+
+- **GIVEN** a device without an app for web addresses
+- **WHEN** the user taps either link
+- **THEN** nothing opens AND the app stays on the Premium page
+
+#### Scenario: The links stay while a payment is pending
+
+- **GIVEN** a purchase whose payment is pending
+- **THEN** both links are shown, and "Pulihkan pembelian" is not
+
+#### Scenario: Nothing to buy, no links
+
+- **WHEN** the Premium page is not available, failed to load, or shows the restored message
+- **THEN** it contains neither link
+
+#### Scenario: The links can be reached with large text
+
+- **GIVEN** the Premium page in the Content state at font scale 2 on a 360 × 800 dp window, on a 360 × 640 dp window with a pending message, or on an 891 × 411 dp landscape window
+- **WHEN** the user scrolls
+- **THEN** each link can be displayed in full AND is at least 48 dp high
 
