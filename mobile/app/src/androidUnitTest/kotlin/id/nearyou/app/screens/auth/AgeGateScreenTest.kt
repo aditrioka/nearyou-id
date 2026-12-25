@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -78,6 +81,10 @@ private const val SIGNIN_CTA = "Masuk dengan Google" // SignInScreen CTA — pro
 private const val BLOCKED_COPY = "Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas."
 private const val ACCOUNT_EXISTS_COPY = "Akun sudah terdaftar. Silakan masuk."
 private const val NETWORK_COPY = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val TERMS = "Dengan membuat akun, kamu menyetujui Ketentuan Layanan dan Kebijakan Privasi."
+private const val TERMS_ADDRESS = "https://nearyou.id/ketentuan-layanan"
+private const val PRIVACY_ADDRESS = "https://nearyou.id/kebijakan-privasi"
+private const val RETRY = "Coba lagi"
 private const val PICK_DATE = "Pilih tanggal lahir"
 private const val CONTINUE = "Lanjut"
 private const val CANCEL = "Batal"
@@ -111,6 +118,7 @@ class AgeGateScreenTest {
     private lateinit var holder: PendingSignupIdentity
     private val today = LocalDate(2026, 5, 31)
     private var backs = 0
+    private val opened = mutableListOf<String>()
 
     private fun installKoin(
         signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
@@ -213,7 +221,15 @@ class AgeGateScreenTest {
 
     private fun ComposeUiTest.show(fontScale: Float = 1f) {
         setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                LocalUriHandler provides
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            opened += uri
+                        }
+                    },
+            ) {
                 KoinContext {
                     NearYouTheme {
                         AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = { backs++ }, today = TODAY_AUGUST)
@@ -401,6 +417,58 @@ class AgeGateScreenTest {
         }
     }
 
+    // mobile-age-gate § "The sentence is there before an account can be made".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTermsStandAboveTheButton_fromTheStart() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            assertWhollyShown(TERMS)
+            assertTermsDirectlyAbove(CREATE_CTA)
+            onNodeWithText(CREATE_CTA).assertIsNotEnabled()
+        }
+    }
+
+    // mobile-age-gate § "Each link opens its own page".
+    @Test
+    fun theLinksOpenTheTermsAndThePrivacyPolicy_andLoseNothing() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            pickDate()
+            onNodeWithText(INVITE_CODE_LABEL).performTextInput("a3f7k2mq")
+            onNodeWithText(TERMS).performFirstLinkClick { TERMS.substring(it.start, it.end) == "Ketentuan Layanan" }
+            onNodeWithText(TERMS).performFirstLinkClick { TERMS.substring(it.start, it.end) == "Kebijakan Privasi" }
+            assertEquals(listOf(TERMS_ADDRESS, PRIVACY_ADDRESS), opened)
+            onNodeWithText("17 Agustus 1998").assertExists()
+            onNodeWithText("a3f7k2mq", substring = true).assertExists()
+        }
+        assertEquals(0, fake.signUpInvocationCount)
+    }
+
+    // mobile-age-gate § "The sentence stays after a failed attempt".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTermsStay_afterAFailedAttempt() {
+        installKoin(SignUpOutcome.RetryableError)
+        runComposeUiTest {
+            show()
+            pickDate()
+            onNodeWithText(CREATE_CTA).performClick()
+            assertWhollyShown(NETWORK_COPY)
+            assertWhollyShown(TERMS)
+            assertTermsDirectlyAbove(RETRY)
+        }
+    }
+
+    /** Above the button with only the footer's own spacing between them, so not with the message in between. */
+    private fun ComposeUiTest.assertTermsDirectlyAbove(button: String) {
+        val terms = onNodeWithText(TERMS).fetchSemanticsNode().boundsInRoot
+        val gap = onNodeWithText(button).fetchSemanticsNode().boundsInRoot.top - terms.bottom
+        assertTrue(gap in 0f..16f, "$gap dp between the sentence and the button")
+    }
+
     // mobile-age-gate § "The CTA stays reachable after a refusal at large text".
     @Test
     @Config(qualifiers = "w411dp-h914dp-mdpi")
@@ -412,6 +480,7 @@ class AgeGateScreenTest {
             pickDate()
             onNodeWithText(CREATE_CTA).performClick()
             assertWhollyShown(BLOCKED_COPY)
+            assertWhollyShown(TERMS)
             assertWhollyShown(CREATE_CTA)
             onNodeWithText(TITLE).performScrollTo()
             assertWhollyShown(TITLE)
@@ -439,7 +508,7 @@ class AgeGateScreenTest {
             waitForIdle()
             onNodeWithText(CREATE_CTA).performScrollTo()
             assertWhollyShown(CREATE_CTA)
-            onNodeWithText(BLOCKED_COPY).performScrollTo()
+            assertWhollyShown(TERMS)
             assertWhollyShown(BLOCKED_COPY)
             dragToTheTop()
             assertWhollyShown(TITLE)
@@ -458,11 +527,13 @@ class AgeGateScreenTest {
         runComposeUiTest {
             show()
             pickDate()
-            val rows = { listOf(DOB_LABEL, INVITE_CODE_LABEL).map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot } }
-            val before = rows()
+            val places = { cta: String ->
+                listOf(DOB_LABEL, INVITE_CODE_LABEL, TERMS, cta).map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+            }
+            val before = places(CREATE_CTA)
             onNodeWithText(CREATE_CTA).performClick()
             onNodeWithText(NETWORK_COPY).assertIsDisplayed()
-            assertEquals(before, rows())
+            assertEquals(before, places(RETRY))
         }
     }
 

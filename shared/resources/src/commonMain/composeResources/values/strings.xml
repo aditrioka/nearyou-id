@@ -63,6 +63,11 @@
     <string name="age_gate_under18_blocked">Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas.</string>
     <string name="signup_error_account_exists">Akun sudah terdaftar. Silakan masuk.</string>
     <string name="signup_loading">Sedang membuat akun…</string>
+    <!-- signup-terms-acceptance: the sentence above "Buat akun". The two names are links, and also the titles of the
+         two rows in Pengaturan. -->
+    <string name="age_gate_terms">Dengan membuat akun, kamu menyetujui %1$s dan %2$s.</string>
+    <string name="legal_terms">Ketentuan Layanan</string>
+    <string name="legal_privacy_policy">Kebijakan Privasi</string>
     <!-- mobile-referral: the OPTIONAL invite-code field on the age gate. Empty/blank never blocks the CTA. -->
     <string name="age_gate_invite_code_label">Kode undangan (opsional)</string>
 
@@ -395,7 +400,6 @@
     <string name="settings_row_read_receipts">Tanda dibaca</string>
     <string name="settings_row_read_receipts_sub">Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain</string>
     <string name="settings_row_privacy_data_sub">Analitik, laporan crash, personalisasi iklan</string>
-    <string name="settings_row_legal">Ketentuan &amp; kebijakan privasi</string>
     <string name="settings_row_logout">Keluar</string>
     <string name="settings_coming_soon">Segera hadir</string>
     <!-- #614: the accessibility label of the ✦ Premium-perk badge after a Premium-gated row title

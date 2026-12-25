@@ -275,7 +275,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 > **Sequencing (operator decision, 2026-10-03 — Open Decision #36):** items in this section that **bill for production** (Supabase Pro, Cloud Run `--min-instances=1`, the production GCP project, LB + IAP, PITR, production alerting, legal/DPO engagement) are gated behind the "100 %" feature-complete-on-staging checklist (`openspec/project.md` § Priority). Items that are code or free staging work (schedulers, backup job + restore drill, Cloudflare proxied DNS, trust-boundary hardening, admin headers/login throttle) are done **now**. Apple-dependent items follow the apple-paid lane (#37).
 
 1. Soft launch with 500 seed users (Supabase Pro engaged at this point to avoid Free-tier idle auto-pause on a live user base)
-2. Privacy policy + ToS live (chat admin-readable disclosure + image launch timeline disclosure + 18+ age policy + third-party processor disclosure + analytics consent + block feature disclosure + report feature disclosure)
+2. Privacy policy + ToS live **before the first production account**, so before item 1: sign-up asks every new user to accept both pages (`signup-terms-acceptance`) (chat admin-readable disclosure + image launch timeline disclosure + 18+ age policy + third-party processor disclosure + analytics consent + block feature disclosure + report feature disclosure)
 3. DPO appointment + RoPA documentation
 4. Stress test + final bug fix
 5. **Security review checklist**:

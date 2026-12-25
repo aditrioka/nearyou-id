@@ -263,9 +263,11 @@ private const val DATA_EXPORT_IN_PROGRESS = "Sedang diproses"
 private const val DATA_EXPORT_READY_OPEN = "Buka unduhan"
 private const val DATA_EXPORT_EXPIRED = "Tautan kedaluwarsa. Minta ulang."
 
+/** Records the address and then throws, as Android's handler does when no app can open it. */
 private class RecordingUriHandler(private val opened: MutableList<String>) : UriHandler {
     override fun openUri(uri: String) {
         opened += uri
+        throw IllegalArgumentException("Can't open $uri.")
     }
 }
 
@@ -500,6 +502,34 @@ class SettingsScreenTest {
             assertEquals(1, blocked)
             assertEquals(1, consent)
         }
+    }
+
+    // mobile-settings § "Each legal row opens its own page" and § "Without an app for the address the page stays".
+    @Test
+    fun legalRows_openTheTermsAndThePrivacyPolicy() {
+        val hideDistance = FakeHideDistanceRepository()
+        val privateProfile = FakePrivateProfileRepository()
+        val export = FakeDataExportFlow(statusOutcome = DataExportStatusOutcome.Ready("2026-07-01T00:00:00Z", "https://r2.example/signed"))
+        installKoin(hideDistance = hideDistance, privateProfile = privateProfile, dataExport = export)
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides RecordingUriHandler(opened)) {
+                    KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+                }
+            }
+            waitUntil { onAllNodesWithText(DATA_EXPORT_READY_OPEN).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(DATA_EXPORT_READY_OPEN).performScrollTo().performClick()
+            onNodeWithText("Ketentuan Layanan").performScrollTo().performClick()
+            onNodeWithText("Kebijakan Privasi").performScrollTo().performClick()
+            onNodeWithText("Ketentuan & kebijakan privasi").assertDoesNotExist()
+        }
+        assertEquals(
+            listOf("https://r2.example/signed", "https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"),
+            opened,
+        )
+        assertEquals(emptyList(), hideDistance.setCalls + privateProfile.setCalls)
+        assertEquals(0, export.requestCount)
     }
 
     @Test
@@ -862,6 +892,7 @@ class SettingsScreenTest {
             waitForIdle()
             assertEquals(listOf("https://play.google.com/store/account/subscriptions"), opened)
             onNodeWithText(COMING_SOON).assertDoesNotExist()
+            onNodeWithText(MANAGE_SUBSCRIPTION).assertExists() // the handler threw: the page is still there
         }
     }
 

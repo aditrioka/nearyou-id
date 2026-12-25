@@ -19,6 +19,8 @@ The four texts live in `strings.xml` and are used by `SettingsScreen`, `ConsentS
 
 RevenueCat's `managementURL` (suggested in #502) was not used. It is empty without an active store subscription, needs a network call first, and needs a RevenueCat key, which iOS does not have yet.
 
+Android's opener throws when no app can open the address, and the app would close. The row therefore uses the guarded `openUri` that the legal rows got in #779: the tap then does nothing.
+
 The row works for every tier. Someone whose Premium has ended, or who got it through an invitation, finds the store's own list there, which is correct in both cases.
 
 ### D2: One text with the store's name, not one text per platform

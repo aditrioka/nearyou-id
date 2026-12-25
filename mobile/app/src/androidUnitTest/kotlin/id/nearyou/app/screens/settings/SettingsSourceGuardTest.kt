@@ -56,7 +56,7 @@ class SettingsSourceGuardTest {
     private val settingsScreenPath = "src/commonMain/kotlin/id/nearyou/app/screens/settings/SettingsScreen.kt"
 
     // The seam sources PLUS the screen — `SettingsScreen.kt` is the one place the signed `downloadUrl` is
-    // actually dereferenced (`uriHandler.openUri(ready.downloadUrl)`), so the log/persist guards MUST scan
+    // actually dereferenced (`openUri(ready.downloadUrl)`), so the log/persist guards MUST scan
     // it too (else a future `log(downloadUrl)` / DataStore write on the screen would slip past CI). The
     // file-level auth-header denylist deliberately does NOT include the screen (it legitimately imports
     // `TokenStore` for the logout path).
