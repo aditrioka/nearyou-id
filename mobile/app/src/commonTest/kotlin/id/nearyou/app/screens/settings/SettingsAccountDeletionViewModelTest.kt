@@ -40,6 +40,7 @@ class SettingsAccountDeletionViewModelTest {
         val vm = SettingsAccountDeletionViewModel(flow)
         assertEquals(1, flow.statusCount)
         assertEquals("2026-07-17T00:00:00Z", vm.banner.value?.scheduledHardDeleteAt)
+        assertFalse(vm.justScheduled.value) // a deletion that was already pending moves nothing
     }
 
     @Test
@@ -66,6 +67,9 @@ class SettingsAccountDeletionViewModelTest {
         vm.confirmDeletion()
         assertEquals(1, flow.requestCount)
         assertEquals("2026-08-01T00:00:00Z", vm.banner.value?.scheduledHardDeleteAt)
+        assertTrue(vm.justScheduled.value)
+        vm.consumeJustScheduled()
+        assertFalse(vm.justScheduled.value)
     }
 
     @Test

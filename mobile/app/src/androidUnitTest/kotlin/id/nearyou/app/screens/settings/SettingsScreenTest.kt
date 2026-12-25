@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -416,6 +417,25 @@ class SettingsScreenTest {
             val delete = onNodeWithText(DELETE_ACCOUNT).getUnclippedBoundsInRoot()
             assertTrue(logout.top - export.bottom >= 4.dp, "$export, then $logout")
             assertEquals(logout.bottom, delete.top)
+        }
+    }
+
+    @Test
+    fun confirmingDeletion_bringsTheRestoreBannerIntoView() {
+        // "Hapus akun" is the last row, the banner the first thing on the screen.
+        installKoin()
+        runComposeUiTest {
+            settingsWithThemeColors()
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            assertTrue(onNodeWithText("Akun").getUnclippedBoundsInRoot().top < 0.dp, "the top of the list is out of view")
+            onNodeWithText(DELETE_ACCOUNT).performClick()
+            onNodeWithText("Ya, hapus akun").performClick()
+            waitForIdle()
+            onNodeWithText("Akun dijadwalkan dihapus.", substring = true).assertIsDisplayed()
+            onNodeWithText("Batalkan").assertIsDisplayed()
+
+            // Once only: after that the list stays where the user scrolls it.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo().assertIsDisplayed()
         }
     }
 
