@@ -50,6 +50,9 @@ After auth passes, before entering the app: input date of birth (date picker); a
 
 - **<18**: reject — "Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas." — account not created. Policy + anti-bypass blocklist: `06-Security-Privacy.md` § Age Gate.
 - **18+**: proceed directly to the next step
+- **Date**: the picker opens on a list of years with none selected; years under 18 stay in view and selectable, so the list gives no hint about which year passes. The chosen date is written out ("17 Agustus 1998").
+- **Back** (`compact-onboarding-agegate-paywall`): the arrow in the bar does the same as system back. It returns to sign-in and forgets the Google sign-in that has no account yet. While the account is being created both wait for the answer.
+- The outcome message and "Buat akun" stand at the bottom and stay reachable at 200% text (mockup frame 14).
 
 ### Analytics & Tracking Consent Screen (UU PDP)
 
@@ -98,7 +101,7 @@ Generated at the register step; shown as informational (not editable at signup).
 Shown once per new account, on the device that signed up, after the consent screen and before Home (`mobile-onboarding`). Never after a sign-in, an app update or a reinstall. If the app is closed before the end, the next launch returns to the first page.
 
 1. **Username page** (mockup frame 23): the copy above, then "Yang perlu kamu tahu" with three disclosures: losing the Google or Apple account, separate accounts per provider, admins can read chats. One button, "Lanjut"; it cannot be skipped.
-2. **Three intro slides** (frames 10–12): nearby posts with the one-time location hint, approximate location, 1:1 chat. "Lewati" and "Mulai" open Home.
+2. **Three intro slides** (frames 10–12): nearby posts with the one-time location hint, approximate location, 1:1 chat. "Lewati" and "Mulai" open Home. The three titles start at the same height; when text needs the room, the picture shrinks, then goes.
 
 ### In-App FAQ
 
@@ -114,6 +117,16 @@ Shown once per new account, on the device that signed up, after the consent scre
 ---
 
 ## Paywall & Premium Disclosure
+
+**Paywall terms** (`compact-onboarding-agegate-paywall`, mockup frame 17): the button and the sentence below it are always in view. The sentence follows the selected plan and uses the store's price: "Rp29.000 per bulan, diperpanjang otomatis sampai kamu batalkan di Google Play." (iPhone: "App Store"). Google Play and Apple both require price, period and renewal here. Prices that failed to load show "Tidak bisa terhubung" with "Coba lagi"; "Premium belum tersedia" is only for Premium that is not on sale.
+
+**Restoring a purchase** (`paywall-restore-purchases`, mockup frame 17): "Pulihkan pembelian" stands below the plans, for someone who already pays and has a new phone or reinstalled the app. Premium found: the page becomes "Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini." with "Lanjut", and nothing to buy is left on it. Otherwise a sentence stands above the buy button:
+
+- none found: "Tidak ada langganan Premium aktif di akun Google Play kamu." (iPhone: "App Store")
+- it belongs to another account: "Langganan ini milik akun NearYouID lain. Masuk dengan akun itu untuk memakainya."
+- failed: "Pemulihan gagal. Periksa koneksi, lalu coba lagi."
+
+The page has no links to the terms and the privacy policy yet: neither page is published (#769).
 
 **Paywall disclosure**: the paywall screen shows features available NOW (no mention of image upload before it ships). Disclosure-window mandate, ToS clause, downgrade-flow internals — policy: `01-Business.md`; flow spec: `02-Product.md` § Privacy Downgrade Flow.
 

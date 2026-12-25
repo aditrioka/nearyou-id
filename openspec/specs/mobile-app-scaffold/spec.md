@@ -63,9 +63,21 @@ The `App()` composable SHALL wrap its content in a `MaterialTheme` whose active 
 - **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/theme/NearYouTheme.kt`
 - **THEN** the file contains NO references to `lightColorScheme(` or `darkColorScheme(` (the vanilla Material 3 default-color constructors) — both schemes are sourced exclusively from `NearYouColorScheme` in `:shared:resources`
 
+### Requirement: A page closes only itself
+
+Every pushed page SHALL close with `backStack.close(route)`: it removes that page only while it is on top and another entry lies below it. A back arrow or close button stays pressable while its page animates away, and a save can finish after its page closed; neither SHALL remove the page below, and none SHALL empty the back stack, which closes the app.
+
+#### Scenario: Quick presses on a back arrow
+- **WHEN** the back arrow of a pushed page, such as Pengaturan, is pressed four times before the page has left the screen
+- **THEN** the page it was opened from is shown AND its entry is still on the back stack
+
+#### Scenario: A save finishes after its page closed
+- **WHEN** a page asks to close and another page is on top
+- **THEN** the back stack does not change
+
 ### Requirement: Typed navigation host with start destination
 
-The `App()` composable SHALL host **Navigation 3** (`org.jetbrains.androidx.navigation3`, declared in `design.md`) configured with a developer-owned back stack seeded with a start-destination route. The navigation host SHALL be a `NavDisplay` rendering a `rememberNavBackStack`, where each destination is a typed **`NavKey`** entity mapped to its screen composable by an `entryProvider` — routes are typed entities, not stringly-typed paths. Navigation SHALL be expressed as back-stack list operations (add to push, `removeLastOrNull()` to pop, a `replaceAll(key)` extension to clear-and-set across auth boundaries); no Voyager `Navigator` / `Screen` / `LocalNavigator` API SHALL remain in mobile sources. Adding a new screen in a subsequent change SHALL NOT require restructuring the navigation host wiring beyond declaring the new screen's `NavKey` and adding one `entry<…>` mapping to the `entryProvider`.
+The `App()` composable SHALL host **Navigation 3** (`org.jetbrains.androidx.navigation3`, declared in `design.md`) configured with a developer-owned back stack seeded with a start-destination route. The navigation host SHALL be a `NavDisplay` rendering a `rememberNavBackStack`, where each destination is a typed **`NavKey`** entity mapped to its screen composable by an `entryProvider` — routes are typed entities, not stringly-typed paths. Navigation SHALL be expressed as back-stack list operations (add to push, `close(route)` to pop a page, a `replaceAll(key)` extension to clear-and-set across auth boundaries); no Voyager `Navigator` / `Screen` / `LocalNavigator` API SHALL remain in mobile sources. Adding a new screen in a subsequent change SHALL NOT require restructuring the navigation host wiring beyond declaring the new screen's `NavKey` and adding one `entry<…>` mapping to the `entryProvider`.
 
 #### Scenario: Start destination renders on app launch
 

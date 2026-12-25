@@ -1,6 +1,5 @@
 package id.nearyou.app.ui.timeline
 
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +8,7 @@ import androidx.compose.ui.Modifier
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DeleteConfirmDialog
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_send_blocked
@@ -38,7 +38,7 @@ import org.jetbrains.compose.resources.stringResource
  *   their z-order;
  * - the shared [DeleteConfirmDialog] (post copy) while [deleteTarget] is non-null (`mobile-post-deletion`;
  *   its params default inert, so a host without the action — Following — passes nothing);
- * - ONE [SnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
+ * - ONE [NearYouSnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
  *   `stringResource`, cleared via its own shown-callback once shown — the post-detail snackbar
  *   pattern; a single host so the three actions never stack duplicate hosts in the feed Box). Hosts
  *   pass [modifier] to align the snackbar (bottom of the feed Box);
@@ -133,7 +133,7 @@ fun TimelineActionsOverlay(
             onChatOpened()
         }
     }
-    SnackbarHost(hostState = snackbarHostState, modifier = modifier)
+    NearYouSnackbarHost(hostState = snackbarHostState, modifier = modifier)
 }
 
 /** Maps the one-shot [TimelineChatMessage] to the SAME copy the profile "Kirim pesan" action uses. */

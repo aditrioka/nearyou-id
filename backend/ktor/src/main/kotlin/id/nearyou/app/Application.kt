@@ -974,6 +974,13 @@ fun Application.module() {
             dbDispatcher = dbDispatchers.db,
         )
     val subscriptionEventRepository = SubscriptionEventRepository()
+    // ONE RC port shared by the automated referral worker, the admin Referral Manual
+    // Grant surface (admin-referral-manual-grant) and the webhook, which asks it whether
+    // Premium has ended: the same fail-soft binding off the one secret slot.
+    // resolve() takes the UN-prefixed logical name (→ env var REVENUECAT_SECRET_API_KEY,
+    // which the deploy populates from the env-namespaced slot); passing secretKey() output
+    // into resolve() reads a STAGING_-prefixed env var no deploy sets → silent NoOp (#381).
+    val referralGranter = referralEntitlementGranter(secrets.resolve("revenuecat-secret-api-key"))
     val subscriptionService =
         SubscriptionService(
             dataSource = dataSource,
@@ -981,15 +988,9 @@ fun Application.module() {
             notifications = notificationEmitter,
             dispatcher = notificationDispatcher,
             dbDispatcher = dbDispatchers.db,
+            revenueCat = referralGranter,
         )
     val referralGrantRepository = ReferralGrantRepository()
-    // ONE RC promotional-grant port shared by the automated referral worker AND
-    // the admin Referral Manual Grant surface (admin-referral-manual-grant), so
-    // both dispatch through the same fail-soft binding off the one secret slot.
-    // resolve() takes the UN-prefixed logical name (→ env var REVENUECAT_SECRET_API_KEY,
-    // which the deploy populates from the env-namespaced slot); passing secretKey() output
-    // into resolve() reads a STAGING_-prefixed env var no deploy sets → silent NoOp (#381).
-    val referralGranter = referralEntitlementGranter(secrets.resolve("revenuecat-secret-api-key"))
     val referralActivityCheckWorker =
         ReferralActivityCheckWorker(
             dataSource = dataSource,

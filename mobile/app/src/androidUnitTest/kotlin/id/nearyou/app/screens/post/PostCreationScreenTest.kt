@@ -149,7 +149,7 @@ private const val ECHO_COORD_201_BODY =
 /**
  * Render + interaction coverage of `PostCreationScreen` via the Robolectric-backed CMP UI runner
  * (task 7.3), migrated off Voyager. The composer is composed directly with a recording `onPostCreated`
- * callback (the Nav3 pop is `backStack.removeLastOrNull()`, wired by `appEntryProvider`; the screen's
+ * callback (the Nav3 pop is `backStack.close(PostCreationRoute)`, wired by `appEntryProvider`; the screen's
  * contract is "Success → invoke onPostCreated", which the recording callback asserts — the spec § "Success
  * pops back to the home surface" explicitly allows a recording pop callback). The outcome→state
  * projection is covered purely by `PostCreationUiStateTest`; this suite verifies the composable renders
@@ -646,7 +646,7 @@ class PostCreationScreenTest {
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
             // Success → the composer invokes its pop callback (appEntryProvider wires it to
-            // backStack.removeLastOrNull()).
+            // backStack.close(PostCreationRoute)).
             assertEquals(1, popped, "Success invokes the pop callback exactly once")
             onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist() // a posted draft is not lost
             // PII: the success post id is never rendered.

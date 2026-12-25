@@ -34,6 +34,10 @@ class FakeAuthFlow(
     var lastInviteCode: String? = null
         private set
 
+    /** The date of birth passed to the most recent `signUpWithGoogle`. */
+    var lastDateOfBirth: LocalDate? = null
+        private set
+
     override suspend fun signInWithGoogle(): SignInOutcome {
         signInInvocationCount++
         gate?.await()
@@ -47,6 +51,7 @@ class FakeAuthFlow(
     ): SignUpOutcome {
         signUpInvocationCount++
         lastInviteCode = inviteCode
+        lastDateOfBirth = dateOfBirth
         gate?.await()
         return signUpOutcome
     }

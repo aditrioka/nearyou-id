@@ -13,7 +13,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +38,7 @@ import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.app.ui.components.TopBarTitle
@@ -96,7 +96,7 @@ const val PROFILE_POST_DELETE_DIALOG_TAG: String = "profilePostDeleteDialog"
  * The profile surface (`mobile-profile`). Renders a user from `GET /api/v1/users/{id}` via a
  * `viewModel { }`-scoped [ProfileViewModel]. Two modes (design D1):
  *  - **other-user overlay** ([onBack] non-null) — a root-stack `ProfileRoute` overlay with its own `Scaffold`,
- *    back bar and `SnackbarHost`; when the loaded profile's `isSelf` is false it shows the follow toggle and
+ *    back bar and [NearYouSnackbarHost]; when the loaded profile's `isSelf` is false it shows the follow toggle and
  *    "Kirim pesan" beside the avatar, and the Blokir/Laporkan kebab in the bar.
  *  - **self section** ([onBack] null, [targetUserId] null) — rendered inset-free in the shell's Profil section, with
  *    "Edit Profil" and the settings gear beside the avatar ([onSettings], the Settings surface's entry point, #288).
@@ -232,7 +232,7 @@ fun ProfileScreen(
                         if (profile != null && nameInBar) TopBarTitle(profile.displayName)
                     }
                 },
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
             ) { padding ->
                 Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                     body(Modifier.fillMaxSize())
