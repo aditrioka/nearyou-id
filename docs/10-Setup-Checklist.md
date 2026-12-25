@@ -334,7 +334,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [~] `staging-db-user` v1 — wired as `DB_USER` (migrate job)
 - [~] `staging-db-password` v1 — wired as `DB_PASSWORD` (migrate job)
 - [x] Revoke the compute SA's access to the owner password after the #657 merge deploy (done; read-only check 2026-12-25: only `nearyou-migrate-staging` reads `staging-db-password`)
-- [ ] Run the service as `nearyou-api-staging` instead of the default compute SA (#710): the ordered steps and their rollback are in `07-Operations.md` § Runtime service account of the API
+- [x] Run the service as `nearyou-api-staging` instead of the default compute SA (#710, done 2026-12-25): the ordered steps and their rollback are in `07-Operations.md` § Runtime service account of the API
 - [ ] `staging-main-app-db-password` + `staging-main-app-db-connection-string` (#657) — the `main_app` runtime login; the connection string is wired into the service as `MAIN_APP_DB_CONNECTION_STRING`. Created, granted and synced to the role by `dev/scripts/provision-main-app-staging.sh` (operator-run, idempotent; values never printed). The same script creates the `nearyou-migrate-staging` SA and grants it the three `staging-db-*` slots and the `main_app` password slot; the runtime SA gets the connection string only
 - [~] `staging-supabase-url` v1 — wired as `SUPABASE_URL` (centralized via Secret Manager though the URL itself isn't cryptographically secret — rationale in deploy workflow comment)
 - [~] `staging-supabase-jwt-secret` v1 — wired as `SUPABASE_JWT_SECRET`

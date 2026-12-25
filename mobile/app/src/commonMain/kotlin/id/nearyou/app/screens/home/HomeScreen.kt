@@ -40,6 +40,7 @@ import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.hidesUpwards
 import id.nearyou.app.ui.components.rememberHidingBars
+import id.nearyou.app.ui.timeline.LocalFeedButtonSpace
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
@@ -161,7 +162,11 @@ fun HomeScreen(
                 feedStates.SaveableStateProvider(tab.name) {
                     // A tap on Beranda is for the open feed only; a second one is composed during a swipe.
                     val taps = openSectionTaps.takeIf { page == pagerState.currentPage }
-                    CompositionLocalProvider(LocalOpenSectionTaps provides taps, LocalHidingBars provides bars.takeUnless { tablet }) {
+                    CompositionLocalProvider(
+                        LocalOpenSectionTaps provides taps,
+                        LocalHidingBars provides bars.takeUnless { tablet },
+                        LocalFeedButtonSpace provides if (tablet) 0.dp else ComposerFabSize + ComposerFabMargin,
+                    ) {
                         when (tab) {
                             Tab.Nearby ->
                                 NearbyTimelineScreen(
@@ -204,10 +209,17 @@ fun HomeScreen(
         }
         // The shell's bottom bar covers the system navigation area; once it is hidden the button keeps clear of that itself.
         if (!tablet) {
-            ComposerFab(onClick = onOpenComposer, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp))
+            ComposerFab(
+                onClick = onOpenComposer,
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(ComposerFabMargin),
+            )
         }
     }
 }
+
+// Material's own size for a FloatingActionButton, which it does not make public.
+private val ComposerFabSize = 56.dp
+private val ComposerFabMargin = 16.dp
 
 /**
  * Icon-only composer FAB (design D10 / mobile-post-creation), a circle in the brand color: the `+` glyph, NO visible text label
