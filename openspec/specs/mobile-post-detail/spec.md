@@ -110,13 +110,13 @@ The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/comm
 
 `PostDetailScreen` SHALL be reached by appending `PostDetailRoute` to the **root** navigation back stack (above `HomeRoute`, overlaying the tab bar). This mirrors the post-composer FAB's root-stack push and deliberately does NOT use a per-tab `NavDisplay` back stack (deferred by `mobile-home-tab-host`).
 
-`PostDetailScreen` SHALL be navigation-free: it holds no back-stack reference. Its back affordance — as of `post-detail-vm-reply-delete-restyle`, the top app bar's back arrow — invokes a hoisted `onBack` lambda (the Nav3 `backStack.removeLastOrNull()` equivalent, wired by the host) to return to the feed. The same holds for the split-out `PostDetailHeader.kt`, `PostDetailReplies.kt` and `PostDetailComposer.kt`.
+`PostDetailScreen` SHALL be navigation-free: it holds no back-stack reference. Its back affordance — as of `post-detail-vm-reply-delete-restyle`, the top app bar's back arrow — invokes a hoisted `onBack` lambda (`backStack.close(route)`, wired by the host) to return to the feed. The same holds for the split-out `PostDetailHeader.kt`, `PostDetailReplies.kt` and `PostDetailComposer.kt`.
 
 #### Scenario: Back affordance pops the detail off the root stack
 
 - **GIVEN** `PostDetailScreen` composed over a test root back stack (or with a recording `onBack` callback) with `PostDetailRoute` as the current entry
 - **WHEN** the back affordance is activated
-- **THEN** the `PostDetailRoute` entry is removed from the root back stack (`removeLastOrNull`) / the recording `onBack` fires, and the feed surface becomes current again
+- **THEN** the `PostDetailRoute` entry is removed from the root back stack (`close`) / the recording `onBack` fires, and the feed surface becomes current again
 
 #### Scenario: PostDetailScreen holds no back-stack reference
 
