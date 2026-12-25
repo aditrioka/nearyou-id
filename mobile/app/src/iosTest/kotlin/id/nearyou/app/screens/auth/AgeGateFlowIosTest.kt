@@ -68,7 +68,7 @@ class AgeGateFlowIosTest {
     fun initialRender_showsTitleDobLabelCreateCtaAndLogo() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText(DOB_LABEL).assertExists()
             onNodeWithText(CREATE_CTA).assertExists()
@@ -81,7 +81,7 @@ class AgeGateFlowIosTest {
     fun composingScreen_doesNotAutoFireSignup() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             waitForIdle()
             assertEquals(0, fake.signUpInvocationCount, "signup must not fire on screen entry")
         }
@@ -92,7 +92,7 @@ class AgeGateFlowIosTest {
     fun screen_rendersNoGooglePiiNorIdToken() {
         installKoin(SignUpOutcome.Blocked, seedIdentity = "g-id-SENTINEL")
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             waitForIdle()
             onNodeWithText("g-id-SENTINEL", substring = true).assertDoesNotExist()
             onNodeWithText("test@example.com", substring = true).assertDoesNotExist()

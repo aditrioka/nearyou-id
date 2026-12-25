@@ -594,20 +594,21 @@
   .dialog .d-body { font-size:13.5px; color:var(--on-surface-variant); line-height:1.6;
     margin-top:12px; text-align:center; }
   .dialog .d-actions { display:flex; justify-content:flex-end; align-items:center; gap:6px; margin-top:22px; }
-  .pcards { display:flex; gap:10px; margin-top:16px; }
-  .pcard { border:1px solid var(--outline-variant); border-radius:16px; padding:12px 8px 10px;
-    flex:1; text-align:center; position:relative; }
-  .pcard.sel { border:2px solid var(--primary); background:var(--sc-lowest); }
-  .pcard .pl { font-size:11.5px; font-weight:700; color:var(--on-surface-variant); }
-  .pcard .pp { font-size:14.5px; font-weight:800; margin-top:3px; }
-  .pcard .ps { font-size:9.5px; color:var(--on-surface-variant); margin-top:3px; }
-  .pcard .strike { font-size:10px; color:var(--on-surface-variant); text-decoration:line-through; margin-top:2px; }
-  .pcard .ps.hemat { color:var(--success); font-weight:800; }
-  .pcard .ptag { position:absolute; top:-9px; left:50%; transform:translateX(-50%);
-    background:var(--primary); color:var(--on-primary); font-size:9px; font-weight:800;
-    border-radius:100px; padding:2px 8px; white-space:nowrap; }
-  .feat { display:flex; gap:10px; align-items:center; font-size:12.5px; font-weight:500; padding:4px 0; }
-  .feat .ms { font-size:17px; color:var(--success); flex:none; }
+  .plan { display:flex; align-items:center; gap:12px; min-height:62px; padding:9px 14px; box-sizing:border-box;
+    border:1px solid var(--outline-variant); border-radius:14px; }
+  .plan.sel { border:2px solid var(--primary); padding:8px 13px; background:color-mix(in srgb, var(--primary-container) 45%, var(--surface)); }
+  .plan .radio { width:20px; height:20px; box-sizing:border-box; border-radius:50%; border:2px solid var(--on-surface-variant); flex:none; }
+  .plan.sel .radio { border:6px solid var(--primary); }
+  .plan .mid { flex:1; }
+  .plan .end { text-align:right; }
+  .plan .pn { font-size:16px; line-height:22px; font-weight:700; }
+  .plan .ps { font-size:13px; line-height:18px; color:var(--on-surface-variant); }
+  .plan .ps.hemat { color:var(--primary); font-weight:600; }
+  .plan .ps.strike { text-decoration:line-through; }
+  .plan .ptag { margin-left:8px; font-size:12px; line-height:16px; padding:2px 8px; border-radius:10px;
+    background:var(--primary-container); color:var(--on-primary-container); }
+  .feat { display:flex; gap:12px; align-items:center; font-size:15px; line-height:20px; }
+  .feat .ms { font-size:20px; color:var(--primary); flex:none; }
 
   /* ===== undang teman (ReferralScreen, compact-settings-signin) ===== */
   .ref .r-row { display:flex; align-items:center; justify-content:space-between; gap:16px;
@@ -1676,32 +1677,34 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 28px;">
-        <div style="display:flex; justify-content:flex-end; padding-top:4px;">
-          <span class="textbtn" style="padding:10px 4px;">Lewati</span>
-        </div>
-        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-          <div style="position:relative; width:224px; height:224px; display:flex; align-items:center; justify-content:center;">
+      <header class="appbar center" style="padding:0;">
+        <span class="textbtn" style="margin-left:auto; padding:0 12px; font-weight:700;">Lewati</span>
+      </header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+          <div style="position:relative; width:280px; height:280px; display:flex; align-items:center; justify-content:center;">
             <div style="position:absolute; inset:0; border:2px solid var(--outline-variant); border-radius:50%; opacity:.6;"></div>
-            <div style="position:absolute; inset:36px; border:2px solid var(--primary-container); border-radius:50%;"></div>
-            <div style="position:absolute; inset:72px; background:var(--primary-container); border-radius:50%; opacity:.5;"></div>
-            <span class="ms fill" style="font-size:44px; color:var(--pin); position:relative; z-index:2;">location_on</span>
-            <div class="avatar av-t" style="position:absolute; top:18px; right:46px; width:28px; height:28px;"><span class="ms" style="font-size:16px;">mode_comment</span></div>
-            <div class="avatar av-g" style="position:absolute; bottom:32px; left:26px; width:28px; height:28px;"><span class="ms" style="font-size:16px;">mode_comment</span></div>
-            <div class="avatar av-s" style="position:absolute; top:86px; left:4px; width:24px; height:24px;"><span class="ms" style="font-size:14px;">mode_comment</span></div>
+            <div style="position:absolute; inset:45px; border:2px solid var(--primary-container); border-radius:50%;"></div>
+            <div style="position:absolute; inset:90px; background:var(--primary-container); border-radius:50%; opacity:.5;"></div>
+            <span class="ms fill" style="font-size:55px; color:var(--pin); position:relative; z-index:2;">location_on</span>
+            <div class="avatar av-t" style="position:absolute; top:22px; right:58px; width:35px; height:35px;"><span class="ms" style="font-size:20px;">mode_comment</span></div>
+            <div class="avatar av-g" style="position:absolute; bottom:40px; left:32px; width:35px; height:35px;"><span class="ms" style="font-size:20px;">mode_comment</span></div>
+            <div class="avatar av-s" style="position:absolute; top:108px; left:5px; width:30px; height:30px;"><span class="ms" style="font-size:18px;">mode_comment</span></div>
           </div>
-          <div style="font-size:24px; font-weight:800; text-align:center; margin-top:28px;">Lihat yang terjadi di sekitarmu</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
+        </div>
+        <div style="padding:0 16px; min-height:140px;">
+          <div style="font-size:28px; line-height:36px; font-weight:800;">Lihat yang terjadi di sekitarmu</div>
+          <div style="font-size:15px; line-height:20px; color:var(--on-surface-variant); margin-top:8px;">
             Baca postingan yang dibuat di sekitar lokasimu. NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis.
           </div>
         </div>
-        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+        <div style="display:flex; gap:6px; justify-content:center; align-items:center; height:42px;">
           <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
         </div>
-        <div style="padding-bottom:28px;">
-          <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Lanjut</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -1710,9 +1713,10 @@
       <h3>10 · Onboarding 1/3 — sekitar</h3>
       <p>Tampil sekali setelah daftar, sesudah frame 23 (HorizontalPager, 3 slide → frame 10–12) ·
         kalimat kedua = penjelasan lokasi post yang wajib tampil sekali (docs/03 § UX Copy Strategy, #204) ·
-        "Lewati" dan "Mulai" → Beranda · titik halaman dan tombol tetap di tempat, hanya isi yang bergeser ·
-        gambar hanya hiasan, tidak dibaca TalkBack.</p>
-      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
+        "Lewati" (di bar 48dp) dan "Mulai" → Beranda · judul rata kiri dan mulai di tinggi yang sama di ketiga
+        slide; titik halaman dan tombol tetap di tempat, hanya isi yang bergeser · gambar hanya hiasan, tidak dibaca
+        TalkBack; saat ruangnya kurang (huruf besar, layar pendek) gambar mengecil, lalu hilang.</p>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720), tampilan compact-onboarding-agegate-paywall</span>
     </div>
   </article>
 
@@ -1723,30 +1727,32 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 28px;">
-        <div style="display:flex; justify-content:flex-end; padding-top:4px;">
-          <span class="textbtn" style="padding:10px 4px;">Lewati</span>
-        </div>
-        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-          <div style="position:relative; width:224px; height:224px; display:flex; align-items:center; justify-content:center;">
+      <header class="appbar center" style="padding:0;">
+        <span class="textbtn" style="margin-left:auto; padding:0 12px; font-weight:700;">Lewati</span>
+      </header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+          <div style="position:relative; width:280px; height:280px; display:flex; align-items:center; justify-content:center;">
             <div style="position:absolute; inset:0; border:2px dashed var(--outline); border-radius:50%; opacity:.7;"></div>
-            <div style="position:absolute; inset:40px; background:var(--pin-container); border-radius:50%; opacity:.55;"></div>
-            <span class="ms fill" style="font-size:44px; color:var(--pin); position:relative; z-index:2; transform:translate(26px,-18px);">location_on</span>
-            <span class="ms fill" style="font-size:22px; color:var(--primary); position:absolute; z-index:2; transform:translate(-34px,30px);">person</span>
-            <span style="position:absolute; top:-6px; left:50%; transform:translateX(-50%); background:var(--inverse-surface); color:var(--inverse-on-surface); font-size:11.5px; font-weight:700; border-radius:8px; padding:4px 10px;">min. 5 km</span>
+            <div style="position:absolute; inset:50px; background:var(--pin-container); border-radius:50%; opacity:.55;"></div>
+            <span class="ms fill" style="font-size:55px; color:var(--pin); position:relative; z-index:2; transform:translate(32px,-22px);">location_on</span>
+            <span class="ms fill" style="font-size:28px; color:var(--primary); position:absolute; z-index:2; transform:translate(-42px,38px);">person</span>
+            <span style="position:absolute; top:-8px; left:50%; transform:translateX(-50%); background:var(--inverse-surface); color:var(--inverse-on-surface); font-size:13px; line-height:18px; font-weight:700; border-radius:8px; padding:5px 12px;">min. 5 km</span>
           </div>
-          <div style="font-size:24px; font-weight:800; text-align:center; margin-top:28px;">Lokasimu tetap samar</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
+        </div>
+        <div style="padding:0 16px; min-height:140px;">
+          <div style="font-size:28px; line-height:36px; font-weight:800;">Lokasimu tetap samar</div>
+          <div style="font-size:15px; line-height:20px; color:var(--on-surface-variant); margin-top:8px;">
             Lokasi pastimu tidak pernah dibagikan ke pengguna lain. Yang terlihat di aplikasi hanya nama kota dan jarak perkiraan, paling dekat 5 km.
           </div>
         </div>
-        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+        <div style="display:flex; gap:6px; justify-content:center; align-items:center; height:42px;">
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
           <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
         </div>
-        <div style="padding-bottom:28px;">
-          <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Lanjut</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -1756,7 +1762,7 @@
       <p>Lokasi pasti <b>tidak pernah dibagikan ke pengguna lain</b> (selaras <i>location_consent_body</i>).
         5 km = jarak terkecil yang ditampilkan (<i>DistanceRenderer</i>), bukan besar pengaburannya: titik
         digeser 50–500 m, dan post dari penulis yang sama di tempat yang sama memakai titik yang sama (spec coordinate-jitter) · pin coral = lokasi tampil, orang biru = posisi asli.</p>
-      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720), tampilan compact-onboarding-agegate-paywall</span>
     </div>
   </article>
 
@@ -1767,28 +1773,29 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 28px;">
-        <div style="display:flex; justify-content:flex-end; padding-top:4px;">
-          <span class="textbtn" style="padding:10px 4px; opacity:0;">Lewati</span>
-        </div>
-        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-          <div style="width:248px; display:flex; flex-direction:column; gap:8px;">
-            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Warungnya masih buka jam segini?</div>
-            <div class="bubble out" style="font-size:13.5px; max-width:86%;">Masih, sampai jam 10 malam 😄</div>
-            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Oke, besok aku coba!</div>
+      <header class="appbar center" style="padding:0;">
+      </header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+          <div style="width:310px; display:flex; flex-direction:column; gap:10px;">
+            <div class="bubble in" style="font-size:15px; line-height:20px; padding:8px 13px; max-width:86%;">Warungnya masih buka jam segini?</div>
+            <div class="bubble out" style="font-size:15px; line-height:20px; padding:8px 13px; max-width:86%;">Masih, sampai jam 10 malam 😄</div>
+            <div class="bubble in" style="font-size:15px; line-height:20px; padding:8px 13px; max-width:86%;">Oke, besok aku coba!</div>
           </div>
-          <div style="font-size:24px; font-weight:800; text-align:center; margin-top:30px;">Ngobrol langsung 1:1</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
+        </div>
+        <div style="padding:0 16px; min-height:140px;">
+          <div style="font-size:28px; line-height:36px; font-weight:800;">Ngobrol langsung 1:1</div>
+          <div style="font-size:15px; line-height:20px; color:var(--on-surface-variant); margin-top:8px;">
             Lihat postingan menarik? Kirim pesan ke penulisnya. Postingannya ikut terlampir di chat.
           </div>
         </div>
-        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+        <div style="display:flex; gap:6px; justify-content:center; align-items:center; height:42px;">
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
           <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
           <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
         </div>
-        <div style="padding-bottom:28px;">
-          <span class="btn filled" style="width:100%; height:48px;">Mulai</span>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Mulai</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -1798,7 +1805,7 @@
       <p>Chat 1:1 dimulai dari tombol kirim-pesan di post; postingannya ikut terlampir
         (<i>embedded_post_snapshot</i>, docs/02 §Chat) · slide terakhir: "Lewati" hilang,
         CTA berubah jadi <b>Mulai</b> → Beranda.</p>
-      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720), tampilan compact-onboarding-agegate-paywall</span>
     </div>
   </article>
 
@@ -1857,23 +1864,30 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 24px;">
-        <div style="padding-top:84px;">
-          <span class="ms" style="font-size:40px; color:var(--primary);">cake</span>
-          <div style="font-size:25px; font-weight:800; margin-top:16px;">Verifikasi usia kamu</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:10px;">
-            NearYouID hanya untuk pengguna berusia 18 tahun ke atas. Masukkan tanggal lahir kamu untuk melanjutkan.
+      <header class="appbar center" style="position:relative;">
+        <span class="iconbtn" style="position:absolute; left:4px; color:var(--on-surface);"><span class="ms">arrow_back</span></span>
+        <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+          <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+          <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+          <path d="M64.2,73.7 L56.7,73.7"/>
+          <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="padding:16px 16px 0; font-size:24px; line-height:30px; font-weight:800;">Verifikasi usia kamu</div>
+        <div style="padding:8px 16px 12px; font-size:14px; line-height:20px; color:var(--on-surface-variant);">NearYouID hanya untuk pengguna berusia 18 tahun ke atas. Masukkan tanggal lahir kamu untuk melanjutkan.</div>
+        <div style="display:flex; align-items:center; gap:12px; min-height:60px; padding:8px 16px; border-bottom:1px solid var(--sc-highest);">
+          <div style="flex:1;">
+            <div style="font-size:13px; line-height:18px; color:var(--on-surface-variant);">Tanggal lahir</div>
+            <div style="font-size:16px; line-height:24px;">17 Agustus 1998</div>
           </div>
-          <div class="otf" style="margin:32px 0 0; display:flex; align-items:center;">
-            <span class="flabel" style="color:var(--primary); font-weight:600;">Tanggal lahir</span>
-            17 Agustus 1998
-            <span class="ms" style="margin-left:auto; font-size:22px; color:var(--on-surface-variant);">calendar_today</span>
-          </div>
-          <div class="support" style="padding:4px 16px 0;">Pilih tanggal lahir</div>
+          <span class="ms" style="color:var(--on-surface-variant);">expand_more</span>
         </div>
+        <div style="display:flex; align-items:center; min-height:60px; padding:8px 16px; border-bottom:1px solid var(--sc-highest); font-size:16px; line-height:24px; color:var(--on-surface-variant);">Kode undangan (opsional)</div>
         <div style="flex:1;"></div>
-        <div style="padding-bottom:28px;">
-          <span class="btn filled" style="width:100%; height:48px;">Lanjutkan</span>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Buat akun</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -1881,10 +1895,14 @@
     <div class="cap">
       <h3>14 · Gerbang usia</h3>
       <p>Copy persis string shipped (<i>age_gate_title</i>, <i>age_gate_explainer</i>,
-        <i>age_gate_dob_label</i>, <i>age_gate_dob_picker_cta</i>) · field tanggal membuka M3 DatePicker ·
-        di bawah 18 tahun → diblokir dengan <i>age_gate_under18_blocked</i> ("Platform ini hanya tersedia
-        untuk pengguna usia 18 tahun ke atas.").</p>
-      <span class="tag ada">Sudah ada di app (AgeGateScreen)</span>
+        <i>age_gate_dob_label</i>, <i>age_gate_dob_picker_cta</i> selama kosong, <i>cta_create_account</i>) ·
+        panah kembali = tombol kembali sistem: ke Masuk, dan sesi Google yang belum jadi akun dibuang; keduanya
+        menunggu selama akun sedang dibuat · baris tanggal membuka dialog yang mulai dari <b>daftar tahun</b>
+        (tanpa tahun terpilih, di bawah 18 ikut terlihat), lalu kalender M3; pensil = ketik tanggal · tanggal
+        ditulis lengkap, ke server tetap <i>YYYY-MM-DD</i> · pesan hasil tepat di atas tombol, isian tidak bergeser;
+        di bawah 18 tahun → <i>age_gate_under18_blocked</i> ("Platform ini hanya tersedia untuk pengguna usia 18
+        tahun ke atas.") · isinya bisa digulir, tombol tetap terlihat.</p>
+      <span class="tag ada">Sudah ada di app — AgeGateScreen, tampilan compact-onboarding-agegate-paywall</span>
     </div>
   </article>
 
@@ -2087,72 +2105,47 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar">
+      <header class="appbar page" style="border-bottom:0;">
         <span class="iconbtn lead"><span class="ms">close</span></span>
       </header>
-      <div class="content" style="padding:0 24px;">
-        <div style="display:flex; flex-direction:column; align-items:center;">
-          <span class="ms fill" style="font-size:44px; color:var(--premium);">workspace_premium</span>
-          <div style="font-size:24px; font-weight:800; margin-top:8px;">NearYouID <span style="color:var(--on-premium-container);">Premium</span></div>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <div style="flex:1; overflow:hidden;">
+          <div style="display:flex; flex-direction:column; align-items:center; padding:4px 16px 0; text-align:center;">
+            <span class="ms" style="font-size:44px; color:var(--primary);">workspace_premium</span>
+            <div style="font-size:28px; line-height:36px; font-weight:800; margin-top:8px;">NearYouID Premium</div>
+            <div style="font-size:15px; line-height:20px; color:var(--on-surface-variant); margin-top:4px;">Like, balas &amp; posting tanpa batas</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; padding:20px 16px 0;">
+          <div class="feat"><span class="ms fill">star</span>Post, balasan &amp; like tanpa batas</div>
+          <div class="feat"><span class="ms fill">star</span>Radius Sekitar 10/20/50/100 km</div>
+          <div class="feat"><span class="ms fill">star</span>Sembunyikan jarak (nama kota tetap tampil)</div>
+          <div class="feat"><span class="ms fill">star</span>Username kustom · 1× per 30 hari</div>
+          <div class="feat"><span class="ms fill">star</span>Pencarian postingan · edit post 30 menit</div>
+          <div class="feat"><span class="ms fill">star</span>Tanpa iklan · badge Premium</div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px; padding:20px 16px 16px;">
+          <div class="plan">
+            <span class="radio"></span>
+            <div class="mid"><div class="pn">Mingguan</div><div class="ps">Rp1.414/hari</div></div>
+            <div class="end"><div class="pn">Rp9.900</div></div>
+          </div>
+          <div class="plan sel">
+            <span class="radio"></span>
+            <div class="mid"><div class="pn">Bulanan</div><div class="ps hemat">Hemat 27%</div></div>
+            <div class="end"><div class="pn">Rp29.000</div><div class="ps strike">Rp39.600</div></div>
+          </div>
+          <div class="plan">
+            <span class="radio"></span>
+            <div class="mid"><div class="pn">Tahunan<span class="ptag">Paling hemat</span></div><div class="ps hemat">Hemat 28%</div></div>
+            <div class="end"><div class="pn">Rp249.000</div><div class="ps strike">Rp348.000</div></div>
+          </div>
+          </div>
+          <div style="height:48px; margin-top:-8px; display:flex; align-items:center; justify-content:center; font-size:14px; line-height:20px; font-weight:700; color:var(--primary);">Pulihkan pembelian</div>
         </div>
-        <div style="margin-top:16px;">
-          <div class="feat"><span class="ms">check_circle</span>Post, balasan &amp; like tanpa batas</div>
-          <div class="feat"><span class="ms">check_circle</span>Radius Sekitar 10–100 km</div>
-          <div class="feat"><span class="ms">check_circle</span>Sembunyikan jarak (nama kota tetap tampil)</div>
-          <div class="feat"><span class="ms">check_circle</span>Username kustom · 1× per 30 hari</div>
-          <div class="feat"><span class="ms">check_circle</span>Pencarian postingan · edit post 30 menit</div>
-          <div class="feat"><span class="ms">check_circle</span>Tanpa iklan · badge Premium</div>
-        </div>
-        <div class="ladder" style="margin-top:14px;">
-          <div class="lstep">
-            <span class="lmini lm-bronze"><span class="ms fill">workspace_premium</span></span>
-            <span class="ln">Perunggu</span><span class="lt">&lt;30 hr</span>
-          </div>
-          <div class="lstep">
-            <span class="lmini lm-silver"><span class="ms fill">workspace_premium</span></span>
-            <span class="ln">Perak</span><span class="lt">30 hr</span>
-          </div>
-          <div class="lstep">
-            <span class="lmini lm-gold" style="box-shadow:none;"><span class="ms fill">workspace_premium</span></span>
-            <span class="ln">Emas</span><span class="lt">90 hr</span>
-          </div>
-          <div class="lstep">
-            <span class="lmini lm-sapphire"><span class="ms fill">workspace_premium</span></span>
-            <span class="ln">Safir</span><span class="lt">180 hr</span>
-          </div>
-          <div class="lstep">
-            <span class="lmini lm-diamond"><span class="ms fill">workspace_premium</span></span>
-            <span class="ln">Berlian</span><span class="lt">365 hr</span>
-          </div>
-        </div>
-        <div style="font-size:11px; color:var(--on-surface-variant); text-align:center; margin-top:6px;">
-          Masa Premium akumulatif — badge naik tier seiring waktu
-        </div>
-        <div class="pcards">
-          <div class="pcard">
-            <div class="pl">Mingguan</div>
-            <div class="pp">Rp9.900</div>
-            <div class="ps">Rp1.414/hari</div>
-          </div>
-          <div class="pcard sel">
-            <div class="pl">Bulanan</div>
-            <div class="strike">Rp39.600</div>
-            <div class="pp">Rp29.000</div>
-            <div class="ps hemat">Hemat 27%</div>
-          </div>
-          <div class="pcard">
-            <span class="ptag">Paling hemat</span>
-            <div class="pl">Tahunan</div>
-            <div class="strike">Rp348.000</div>
-            <div class="pp">Rp249.000</div>
-            <div class="ps hemat">Hemat 28%</div>
-          </div>
-        </div>
-        <div style="margin-top:16px;">
-          <span class="btn filled" style="width:100%; height:48px;">Aktifkan Premium</span>
-        </div>
-        <div style="font-size:10.5px; color:var(--on-surface-variant); text-align:center; margin-top:10px; font-style:italic;">
-          Fitur Premium dapat berubah atau ditambahkan seiring waktu.
+        <div style="border-top:1px solid var(--sc-highest); padding:12px 16px 32px; text-align:center; font-size:13px; line-height:18px; color:var(--on-surface-variant);">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Aktifkan Premium</span>
+          <div style="margin-top:8px;">Rp29.000 per bulan, diperpanjang otomatis sampai kamu batalkan di Google Play.</div>
+          <div style="margin-top:4px;">Fitur Premium dapat berubah atau ditambahkan seiring waktu.</div>
         </div>
       </div>
       <div class="handle"></div>
@@ -2161,13 +2154,16 @@
       <h3>17 · Paywall Premium</h3>
       <p>Fitur = set Month-1 persis tabel docs/01 §Freemium Tiers — <b>tanpa upload gambar</b> (Month 6;
         disclosure wajib bulan 1–5, klausa ToS verbatim di footer) · harga = target docs/01
-        §Multi-Period Pricing (verifikasi Pre-Phase 1; tier harian di-drop karena Apple) · <b>harga
+        §Multi-Period Pricing (tier harian di-drop karena Apple); di app selalu dari toko · <b>harga
         coret = anchor turunan</b> (Bulanan vs 4× mingguan → hemat 27%; Tahunan vs 12× bulanan →
-        hemat 28%) menggantikan label per-hari di kartu diskon agar tidak tumpang tindih — Mingguan
-        tetap per-hari sebagai baseline · ladder tenure sebagai pitch retensi (poin opsional board)
-        · pembayaran via RevenueCat (Play Billing + StoreKit).</p>
-      <span class="tag ada">Sudah ada di app — PaywallScreen (#309), harga dari RevenueCat</span>
-      <span class="tag usulan">Usulan — ladder tenure</span>
+        hemat 28%), Mingguan memakai harga per hari tanpa sen · Bulanan terpilih di awal · tombol dan kalimat
+        <b>perpanjangan otomatis</b> selalu terlihat; kalimatnya mengikuti paket yang dipilih dan di iPhone menyebut
+        App Store (syarat langganan Google Play dan Apple) · pesan gagal dan “sedang diproses” tepat di atas tombol ·
+        harga gagal dimuat → “Tidak bisa terhubung” + Coba lagi (frame 26); belum dijual → “Premium belum tersedia” ·
+        <b>Pulihkan pembelian</b>: berhasil → seluruh halaman menjadi “Premium aktif lagi” + Lanjut; tidak ada, milik akun
+        lain, atau gagal → kalimatnya di tempat pesan gagal, tepat di atas tombol ·
+        pembayaran via RevenueCat (Play Billing + StoreKit).</p>
+      <span class="tag ada">Sudah ada di app — PaywallScreen (#309), tampilan compact-onboarding-agegate-paywall, paywall-restore-purchases</span>
     </div>
   </article>
 
@@ -2437,29 +2433,27 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <div class="content" style="display:flex; flex-direction:column; padding:0 24px;">
-        <div style="flex:1; padding-top:64px;">
-          <span class="ms" style="font-size:40px; color:var(--primary);">alternate_email</span>
-          <div style="font-size:25px; font-weight:800; margin-top:16px;">Username kamu: @kopi_senja</div>
-          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:10px;">
-            Kamu bisa mengubah username nanti dengan berlangganan Premium.
-          </div>
-          <div style="font-size:16px; font-weight:700; margin-top:32px;">Yang perlu kamu tahu</div>
-          <div style="display:flex; gap:14px; margin-top:16px;">
-            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">lock</span>
-            <div style="flex:1; font-size:14.5px; line-height:1.5;">Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi.</div>
-          </div>
-          <div style="display:flex; gap:14px; margin-top:16px;">
-            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">person</span>
-            <div style="flex:1; font-size:14.5px; line-height:1.5;">Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID</div>
-          </div>
-          <div style="display:flex; gap:14px; margin-top:16px;">
-            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">chat_bubble</span>
-            <div style="flex:1; font-size:14.5px; line-height:1.5;">Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi.</div>
-          </div>
+      <header class="appbar center"></header>
+      <div class="content" style="display:flex; flex-direction:column;">
+        <span class="ms" style="padding:16px 16px 0; font-size:40px; color:var(--primary);">alternate_email</span>
+        <div style="padding:12px 16px 0; font-size:24px; line-height:30px; font-weight:800;">Username kamu: @kopi_senja</div>
+        <div style="padding:8px 16px 0; font-size:15px; line-height:20px; color:var(--on-surface-variant);">Kamu bisa mengubah username nanti dengan berlangganan Premium.</div>
+        <div style="padding:28px 16px 0; font-size:17px; line-height:24px; font-weight:700;">Yang perlu kamu tahu</div>
+        <div style="display:flex; gap:14px; padding:16px 16px 0;">
+          <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">lock</span>
+          <div style="flex:1; font-size:15px; line-height:20px;">Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi.</div>
         </div>
-        <div style="padding-bottom:28px;">
-          <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
+        <div style="display:flex; gap:14px; padding:16px 16px 0;">
+          <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">person</span>
+          <div style="flex:1; font-size:15px; line-height:20px;">Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID</div>
+        </div>
+        <div style="display:flex; gap:14px; padding:16px 16px 0;">
+          <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">chat_bubble</span>
+          <div style="flex:1; font-size:15px; line-height:20px;">Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi.</div>
+        </div>
+        <div style="flex:1;"></div>
+        <div style="padding:16px 16px 40px;">
+          <span class="btn filled" style="width:100%; height:48px; border-radius:24px; font-weight:700;">Lanjut</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -2470,7 +2464,7 @@
         respons sign-up, hanya informasi: tidak ada kolom edit dan tidak ada tautan ke paywall (docs/03
         § Username Auto-Generate) · tiga penjelasan akun dan chat (docs/02 § Account Recovery, docs/06
         § Consent Flow) dipakai ulang di frame 24 · app ditutup sebelum selesai → kembali ke sini.</p>
-      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720), tampilan compact-onboarding-agegate-paywall</span>
     </div>
   </article>
 

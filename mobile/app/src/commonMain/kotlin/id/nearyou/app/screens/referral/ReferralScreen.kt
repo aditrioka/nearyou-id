@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import id.nearyou.app.ui.components.EndAlignedPair
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListStateButton
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
@@ -87,7 +87,7 @@ fun ReferralScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(Res.string.referral_title), onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (val state = uiState) {

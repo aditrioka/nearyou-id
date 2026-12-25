@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +42,7 @@ import id.nearyou.app.push.FcmTokenProvider
 import id.nearyou.app.push.NotificationContentPreference
 import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.ui.billing.rememberPremiumActivating
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.blocked_users_title
@@ -330,7 +330,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(Res.string.settings_title), onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier =

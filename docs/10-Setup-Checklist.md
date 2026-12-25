@@ -183,6 +183,7 @@ End-to-end verified 2026-04-26: Secret Manager credential → OAuth token via SA
   - 3 subscription products: `nearyou_premium_weekly` (P1W, `prod3298016d4e`) / `_monthly` (P1M, `prod6d6a34bb40`) / `_yearly` (P1Y, `prod89905b4ab5`)
   - ⚠️ Test Store product **prices** NOT settable via v2 API (PATCH /products → 405; create has no price field) — dashboard-only or default. Non-blocking for test purchases; revisit when #309 SDK wiring is testable.
 - [x] Webhook bearer secret + dashboard registration — **DONE 2026-06-15**. `staging-revenuecat-webhook-secret` v1 stored + Cloud Run SA granted + wired `REVENUECAT_WEBHOOK_SECRET` into `deploy-staging.yml` (PR #320, merged). RevenueCat dashboard webhook `nearyou-staging` registered → `/internal/revenuecat-webhook` (Bearer auth). **Verified end-to-end**: correct Bearer → 400 (auth passed, empty body rejected), wrong Bearer → 401. HMAC slot not minted (optional). Prod equivalents pending.
+- [ ] **Before the first purchase through a real store:** in every RevenueCat project, set Project settings → General → "Transferring purchases seen on multiple App User IDs" to **"Transfer if there are no active subscriptions"** (chosen 2026-12-25, #770). The default moves an active subscription to the account that restores or buys, and our server does not follow that move: the first account would stay Premium.
 - [x] Note: products (weekly/monthly/yearly) configured 2026-06-15. Pricing comes from RevenueCat **Offerings at runtime**, not docs/01 (those remain "target, verify Pre-Phase 1").
 
 **Notes**:
@@ -454,6 +455,7 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
   - Clause "Fitur Premium dapat berubah atau ditambahkan seiring waktu"
   - Age restriction 18+
   - Content policy
+- [ ] Publish both on `nearyou.id` and link them from the Premium page (#769); Pengaturan already opens `https://nearyou.id/kebijakan-privasi`
 - [ ] Appoint self sebagai DPO (Data Protection Officer)
 - [ ] Draft RoPA (Record of Processing Activities)
 - [ ] Siapkan template breach notification untuk PDP Agency (window 3x24 jam)
