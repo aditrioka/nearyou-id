@@ -23,6 +23,7 @@ None.
 ### Modified Capabilities
 
 - `admin-data-export-queue`: the delivered-via cell shows the in-app notification only, and no text of the page names email as a delivery channel.
+- `account-data-export`: the scenario that ends with "one delivery email was sent" names its missing condition, a stored email address. The behaviour does not change.
 
 ## Impact
 

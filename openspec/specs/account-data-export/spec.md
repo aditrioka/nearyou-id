@@ -102,7 +102,7 @@ An OIDC-authed internal endpoint `POST /internal/data-export-worker` (verified p
 - **THEN** the request is rejected (`401`/`403`) and no export is processed
 
 #### Scenario: Pending export is processed end-to-end
-- **WHEN** the worker runs with one `pending` request whose object storage + email are configured
+- **WHEN** the worker runs with one `pending` request whose object storage + email are configured and whose user has a stored email address
 - **THEN** the request ends `status='ready'` with a non-null `r2_object_key` and `download_expires_at ≈ NOW()+24h`, a `data_export_ready` notification row exists for the user, and one delivery email was sent
 
 #### Scenario: Concurrent invocations do not double-process
