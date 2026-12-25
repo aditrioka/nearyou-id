@@ -1055,7 +1055,9 @@ class ChatThreadScreenTest {
         }
     }
 
+    // Tall enough for all five messages: the list draws only what fits.
     @Test
+    @Config(qualifiers = "w360dp-h1200dp-mdpi")
     fun aScreenReaderHearsWhichMessagesAreTheReadersOwn() {
         installKoin(
             ChatThreadOutcome.Loaded(
