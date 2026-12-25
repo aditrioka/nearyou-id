@@ -210,8 +210,13 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    // Android throws when no app can open the address (no browser): the tap then does nothing.
-    val openUri: (String) -> Unit = { runCatching { uriHandler.openUri(it) } }
+    val openUri: (String) -> Unit = {
+        try {
+            uriHandler.openUri(it)
+        } catch (_: IllegalArgumentException) {
+            // Android: no app can open the address (no browser). The tap then does nothing.
+        }
+    }
     val comingSoonText = stringResource(Res.string.settings_coming_soon)
     // #517: after a confirmed purchase a Free read is the server tier lagging the webhook — the toggles'
     // upsell snackbar reads the activating notice instead of "Aktifkan Premium untuk…".
@@ -348,7 +353,7 @@ fun SettingsScreen(
 
             // mobile-data-export-entry — non-blocking ready banner when an export is ready to download. The
             // signed downloadUrl is held only transiently in UI state and handed to the platform open-URL
-            // affordance (the same LocalUriHandler path the legal row uses) — never persisted, never logged.
+            // affordance (the same LocalUriHandler path the legal rows use) — never persisted, never logged.
             (dataExportState as? DataExportUiState.Ready)?.let { ready ->
                 DataExportReadyBanner(
                     deadlineDate = localDateLabel(ready.downloadExpiresAt),

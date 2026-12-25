@@ -54,7 +54,7 @@ The date row SHALL show the chosen date as day, full Indonesian month name and y
 
 - "Ketentuan Layanan" SHALL open `https://nearyou.id/ketentuan-layanan` and "Kebijakan Privasi" SHALL open `https://nearyou.id/kebijakan-privasi`, outside the app. Opening one SHALL NOT lose the chosen date or the typed invite code while the app process is alive (after process death the page goes back to sign-in, as for any restored back stack). Colour SHALL NOT be the only sign that they are links.
 - Tapping the CTA is the acceptance. There is no checkbox, and the sentence SHALL NOT add a condition to the CTA.
-- Acceptance has no record of its own: the signup request carries no field for it, `users.created_at` is its time, and the version is the page in force at that time (each publication is tagged in git, `docs/10-Setup-Checklist.md` § 7). It is not a consent under UU PDP: processing that needs one asks for it separately.
+- Acceptance has no record of its own: the signup request carries no field for it, `users.created_at` is its time, and the version is the page in force at that time (each publication is recorded, `docs/10-Setup-Checklist.md` § 7). It is not a consent under UU PDP: processing that needs one asks for it separately.
 - An account that already exists SHALL NOT be asked at sign-in.
 
 #### Scenario: The sentence is there before an account can be made

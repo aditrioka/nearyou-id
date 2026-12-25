@@ -487,7 +487,10 @@ class SettingsScreenTest {
     // mobile-settings § "Each legal row opens its own page" and § "Without an app for the address the page stays".
     @Test
     fun legalRows_openTheTermsAndThePrivacyPolicy() {
-        installKoin()
+        val hideDistance = FakeHideDistanceRepository()
+        val privateProfile = FakePrivateProfileRepository()
+        val export = FakeDataExportFlow(statusOutcome = DataExportStatusOutcome.Ready("2026-07-01T00:00:00Z", "https://r2.example/signed"))
+        installKoin(hideDistance = hideDistance, privateProfile = privateProfile, dataExport = export)
         val opened = mutableListOf<String>()
         val recorder =
             object : UriHandler {
@@ -502,11 +505,18 @@ class SettingsScreenTest {
                     KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
                 }
             }
+            waitUntil { onAllNodesWithText(DATA_EXPORT_READY_OPEN).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(DATA_EXPORT_READY_OPEN).performScrollTo().performClick()
             onNodeWithText("Ketentuan Layanan").performScrollTo().performClick()
             onNodeWithText("Kebijakan Privasi").performScrollTo().performClick()
             onNodeWithText("Ketentuan & kebijakan privasi").assertDoesNotExist()
         }
-        assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
+        assertEquals(
+            listOf("https://r2.example/signed", "https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"),
+            opened,
+        )
+        assertEquals(emptyList(), hideDistance.setCalls + privateProfile.setCalls)
+        assertEquals(0, export.requestCount)
     }
 
     @Test

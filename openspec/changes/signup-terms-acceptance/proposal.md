@@ -8,7 +8,7 @@ The two pages exist as drafts in #773: `https://nearyou.id/ketentuan-layanan` an
 
 - **Age check page** (the only page that creates an account): directly above "Buat akun" stands "Dengan membuat akun, kamu menyetujui Ketentuan Layanan dan Kebijakan Privasi." Both names are links. Tapping the button is the acceptance; there is no checkbox.
 - **Pengaturan › Lainnya**: the row "Ketentuan & kebijakan privasi" becomes two rows, "Ketentuan Layanan" and "Kebijakan Privasi". Each opens its own page.
-- **Decision, no record on the server:** version and time of acceptance get no field of their own. An account can only be made with the button under the sentence, so `users.created_at` is the time, and the page as it stood at that time is the version; a git tag on each publication keeps that traceable. `design.md` D2 has the reasons and what would change this.
+- **Decision, no record on the server:** version and time of acceptance get no field of their own. An account can only be made with the button under the sentence, so `users.created_at` is the time, and the page as it stood at that time is the version; an annotated git tag and a kept copy at each publication keep that traceable. `design.md` D2 has the reasons and what would change this.
 - **Decision, accounts that already exist** are not asked. Production has no accounts yet; those on staging are test data.
 
 ## Capabilities

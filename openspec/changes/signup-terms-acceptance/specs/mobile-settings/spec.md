@@ -109,7 +109,7 @@ The "Tampilkan preview pesan chat di notifikasi" row (`docs/03` § "User Toggle 
 
 ### Requirement: The legal rows open the published pages
 
-Lainnya SHALL have one row for each legal page, "Ketentuan Layanan" (`legal_terms`) and "Kebijakan Privasi" (`legal_privacy_policy`), in that order and next to each other. They SHALL open `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi` via the platform's external-link mechanism; the addresses and the names are the ones the age check uses (`mobile-age-gate` § "Creating an account accepts the terms and the privacy policy"). The rows perform no backend call. When no app on the device can open an address, the tap SHALL do nothing and the page stays.
+Lainnya SHALL have one row for each legal page, "Ketentuan Layanan" (`legal_terms`) and "Kebijakan Privasi" (`legal_privacy_policy`), in that order and next to each other. They SHALL open `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi` via the platform's external-link mechanism; the addresses and the names are the ones the age check uses (`mobile-age-gate` § "Creating an account accepts the terms and the privacy policy"). The rows perform no backend call. When no app on the device can open an address, the tap SHALL do nothing and the page stays; the same holds for "Buka unduhan" in the data-export banner.
 
 #### Scenario: Each legal row opens its own page
 
@@ -120,5 +120,5 @@ Lainnya SHALL have one row for each legal page, "Ketentuan Layanan" (`legal_term
 #### Scenario: Without an app for the address the page stays
 
 - **GIVEN** an external-link handler that throws, as Android's does when no app can open the address
-- **WHEN** a legal row is activated
+- **WHEN** a legal row is activated, or "Buka unduhan" while an export is ready
 - **THEN** Pengaturan is still shown and the app does not close
