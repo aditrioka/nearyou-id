@@ -34,7 +34,7 @@ The date row SHALL show the chosen date as day, full Indonesian month name and y
 
 - **GIVEN** an 891 × 360 dp landscape window at font scale 2 with an outcome message
 - **WHEN** the user scrolls to the end
-- **THEN** the sentence about the terms and the CTA are fully displayed, and the message can be scrolled into view
+- **THEN** the message, the sentence about the terms and the CTA are fully displayed
 
 #### Scenario: A message does not move the rows
 
@@ -52,9 +52,9 @@ The date row SHALL show the chosen date as day, full Indonesian month name and y
 
 `AgeGateScreen` is the page that creates an account, and without an account nobody can write anything. Directly above the create-account CTA it SHALL show `stringResource(Res.string.age_gate_terms)`: "Dengan membuat akun, kamu menyetujui Ketentuan Layanan dan Kebijakan Privasi." The sentence SHALL be there from the first moment and in every state of the page, also after a refused or failed attempt.
 
-- "Ketentuan Layanan" SHALL open `https://nearyou.id/ketentuan-layanan` and "Kebijakan Privasi" SHALL open `https://nearyou.id/kebijakan-privasi`, outside the app. Opening one SHALL NOT lose the chosen date or the typed invite code. Colour SHALL NOT be the only sign that they are links.
+- "Ketentuan Layanan" SHALL open `https://nearyou.id/ketentuan-layanan` and "Kebijakan Privasi" SHALL open `https://nearyou.id/kebijakan-privasi`, outside the app. Opening one SHALL NOT lose the chosen date or the typed invite code while the app process is alive (after process death the page goes back to sign-in, as for any restored back stack). Colour SHALL NOT be the only sign that they are links.
 - Tapping the CTA is the acceptance. There is no checkbox, and the sentence SHALL NOT add a condition to the CTA.
-- Acceptance has no record of its own: the signup request carries no field for it, `users.created_at` is its time, and the version is the page in force at that time.
+- Acceptance has no record of its own: the signup request carries no field for it, `users.created_at` is its time, and the version is the page in force at that time (each publication is tagged in git, `docs/10-Setup-Checklist.md` § 7). It is not a consent under UU PDP: processing that needs one asks for it separately.
 - An account that already exists SHALL NOT be asked at sign-in.
 
 #### Scenario: The sentence is there before an account can be made
