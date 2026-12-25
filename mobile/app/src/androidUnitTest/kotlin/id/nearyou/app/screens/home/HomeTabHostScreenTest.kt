@@ -846,11 +846,17 @@ class HomeTabHostScreenTest {
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(FAB_POST).performClick()
             waitForIdle()
+            val closeButtonX = { onNodeWithTag(POST_CREATE_CLOSE_TAG).getUnclippedBoundsInRoot().left }
+            val atRest = closeButtonX()
             if (whileClosing) mainClock.autoAdvance = false
             onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
             if (whileClosing) {
-                mainClock.advanceTimeBy(100)
-                onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists("the home screen is already coming in")
+                for (frame in 1..10) {
+                    if (closeButtonX() > atRest) break
+                    mainClock.advanceTimeByFrame()
+                    waitForIdle()
+                }
+                assertTrue(closeButtonX() > atRest, "the composer is sliding away")
             } else {
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isEmpty() }
             }
