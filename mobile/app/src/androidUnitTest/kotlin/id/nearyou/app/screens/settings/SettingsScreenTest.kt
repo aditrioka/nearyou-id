@@ -434,7 +434,9 @@ class SettingsScreenTest {
                 val entry = rememberSaveableStateHolder()
                 if (shown) {
                     entry.SaveableStateProvider("settings") {
-                        KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+                        KoinContext {
+                            NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) }
+                        }
                     }
                 }
             }
