@@ -7,18 +7,18 @@ import kotlin.test.assertTrue
 
 /**
  * Pure-projection coverage of the edit editor (no Compose, no dispatcher): [isWithinEditWindow] (the
- * 30-minute affordance hint, incl. the clock-skew before-creation guard) and the [editPostUiState] submit
+ * 30-minute affordance hint, incl. a phone clock that runs behind the server) and the [editPostUiState] submit
  * gate (empty / blank / over-limit / in-flight), reusing the same 280-code-point cap as post creation.
  */
 class EditPostUiStateTest {
     @Test
-    fun isWithinEditWindow_trueInsideTheWindow_falseOutsideOrBeforeCreation() {
+    fun isWithinEditWindow_trueUntilTheWindowEnds_alsoWhenThePhoneClockIsBehind() {
         val created = 1_000_000L
         assertTrue(isWithinEditWindow(created, created), "exactly at creation is within")
         assertTrue(isWithinEditWindow(created, created + 5L * 60 * 1000), "5 min later is within")
         assertTrue(isWithinEditWindow(created, created + EDIT_WINDOW_MILLIS), "the 30-min boundary is within")
         assertFalse(isWithinEditWindow(created, created + EDIT_WINDOW_MILLIS + 1), "1 ms past 30 min is outside")
-        assertFalse(isWithinEditWindow(created, created - 1), "a 'now' before creation (clock skew) is outside")
+        assertTrue(isWithinEditWindow(created, created - 40_000), "a phone clock 40 s behind the server still offers Edit")
     }
 
     @Test
