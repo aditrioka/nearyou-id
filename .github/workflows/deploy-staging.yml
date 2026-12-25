@@ -212,7 +212,7 @@ jobs:
       # /admin or use an admin session. It is a slot and not an env var because this file and its run logs are public.
       # Turn it on or off, and break-glass: docs/07 § Secret Management Runbook → Admin IP allowlist.
       # REVENUECAT_SECRET_API_KEY (live below) is the server-side RevenueCat secret REST key for
-      # promotional grants. Never point it at staging-revenuecat-test-api-key: that slot holds the
+      # promotional grants and for the check behind an EXPIRATION webhook. Never point it at staging-revenuecat-test-api-key: that slot holds the
       # publishable mobile SDK key, not a server secret.
       - name: Deploy to Cloud Run
         run: |
