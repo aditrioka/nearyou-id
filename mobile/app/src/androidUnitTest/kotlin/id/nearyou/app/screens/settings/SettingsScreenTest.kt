@@ -2,6 +2,10 @@ package id.nearyou.app.screens.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -421,11 +425,19 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun confirmingDeletion_bringsTheRestoreBannerIntoView() {
+    fun confirmingDeletion_bringsTheRestoreBannerIntoView_once() {
         // "Hapus akun" is the last row, the banner the first thing on the screen.
         installKoin()
+        var shown by mutableStateOf(true)
         runComposeUiTest {
-            settingsWithThemeColors()
+            setContent {
+                val entry = rememberSaveableStateHolder()
+                if (shown) {
+                    entry.SaveableStateProvider("settings") {
+                        KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+                    }
+                }
+            }
             onNodeWithText(DELETE_ACCOUNT).performScrollTo()
             assertTrue(onNodeWithText("Akun").getUnclippedBoundsInRoot().top < 0.dp, "the top of the list is out of view")
             onNodeWithText(DELETE_ACCOUNT).performClick()
@@ -434,8 +446,13 @@ class SettingsScreenTest {
             onNodeWithText("Akun dijadwalkan dihapus.", substring = true).assertIsDisplayed()
             onNodeWithText("Batalkan").assertIsDisplayed()
 
-            // Once only: after that the list stays where the user scrolls it.
-            onNodeWithText(DELETE_ACCOUNT).performScrollTo().assertIsDisplayed()
+            // Back from another screen the list stands where the user left it.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            onNodeWithText(DELETE_ACCOUNT).assertIsDisplayed()
         }
     }
 

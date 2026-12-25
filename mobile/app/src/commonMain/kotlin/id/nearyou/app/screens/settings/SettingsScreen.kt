@@ -294,8 +294,12 @@ fun SettingsScreen(
     val scrollState = rememberScrollState()
     LaunchedEffect(deletionJustScheduled) {
         if (deletionJustScheduled) {
-            scrollState.animateScrollTo(0)
-            accountDeletionVm.consumeJustScheduled()
+            // finally: a finger on the list cancels the scroll, and a signal left behind would move the list later on.
+            try {
+                scrollState.animateScrollTo(0)
+            } finally {
+                accountDeletionVm.consumeJustScheduled()
+            }
         }
     }
     // Request / cancel failures surface a non-trapping snackbar (the cancel keeps its banner).
