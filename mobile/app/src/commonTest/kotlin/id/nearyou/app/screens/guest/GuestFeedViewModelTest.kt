@@ -33,6 +33,7 @@ class GuestFeedViewModelTest {
         val card = content.posts.single()
         assertEquals("Halo dari Global", card.content)
         assertEquals(2, card.replyCount)
+        assertEquals(12, card.likeCount)
         assertNull(card.distanceM)
         assertFalse(card.likedByViewer)
 

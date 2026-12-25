@@ -514,6 +514,7 @@ class SearchViewModelTest {
             createdAtIso = "2026-10-03T09:00:00Z",
             likedByViewer = true,
             replyCount = 4,
+            likeCount = 12,
             imageUrl = "https://img.example/$postId.jpg",
             authorIsPremium = true,
         )
@@ -547,6 +548,7 @@ class SearchViewModelTest {
                 createdAtIso = "2026-10-03T09:00:00Z",
                 likedByViewer = true,
                 replyCount = 4,
+                likeCount = 12,
                 authorUsername = "dewi.kuliner",
                 authorDisplayName = "Dewi Lestari",
                 imageUrl = "https://img.example/p1.jpg",
@@ -574,6 +576,7 @@ class SearchViewModelTest {
                 createdAtIso = "2026-10-03T09:00:00Z",
                 likedByViewer = false,
                 replyCount = 0,
+                likeCount = null,
                 authorUsername = hitP1.authorUsername,
                 authorDisplayName = hitP1.authorDisplayName,
                 imageUrl = null,

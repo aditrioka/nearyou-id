@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
@@ -38,6 +39,8 @@ class CloudflareImageStore(
     private val client: HttpClient =
         (if (engine != null) HttpClient(engine) else HttpClient(Apache5)).config {
             install(HttpTimeout) { requestTimeoutMillis = REQUEST_TIMEOUT_MS }
+            // Never a gzip answer: see VendorClientCompressedAnswerTest.
+            defaultRequest { header(HttpHeaders.AcceptEncoding, "identity") }
         }
 
     override fun isConfigured(): Boolean = true

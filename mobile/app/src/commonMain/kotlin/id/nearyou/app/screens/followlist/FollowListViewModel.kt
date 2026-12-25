@@ -66,6 +66,7 @@ class FollowListViewModel(
         /** Row userId → the optimistic `followedByViewer` of a toggle whose write is in flight. */
         val followInFlight: Map<String, Boolean> = emptyMap(),
         val message: ProfileMessage? = null,
+        val ownerName: String? = null,
     )
 
     private val state = MutableStateFlow(VmState())
@@ -86,6 +87,11 @@ class FollowListViewModel(
     init {
         // The deep-linked initial tab fetches immediately; the other tab fetches lazily on first reveal.
         onTabRevealed(initialTab)
+        // The bar's title. A failed read says nothing: the lists are what the user came for.
+        viewModelScope.launch {
+            val owner = profileFlow.loadProfile(userId)
+            if (owner is ProfileOutcome.Loaded) state.update { it.copy(ownerName = owner.profile.displayName) }
+        }
     }
 
     /** First-display lazy fetch: each tab loads its first page the first time it is shown (the initial tab
@@ -330,6 +336,7 @@ class FollowListViewModel(
             followingRefreshing = following.isRefreshing,
             followInFlight = followInFlight.keys,
             message = message,
+            ownerName = ownerName,
         )
 
     private fun TabState.project(): FollowListTabUiState =

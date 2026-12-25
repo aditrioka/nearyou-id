@@ -6,7 +6,7 @@ The mobile **Cari** (search) surface in `:mobile:app` — the consumer for the `
 ## Requirements
 ### Requirement: SearchScreen renders the Cari surface and is navigation-free
 
-The mobile app SHALL ship a composable `SearchScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/search/SearchScreen.kt`) that the app shell renders as the body of the **Cari** section. It SHALL be inset-free (`mobile-design-system` § "The app shell owns a single Scaffold and window insets"): no `Scaffold` and no back affordance. At its top it SHALL render (a) an M3 single-line search text field with a hint via `stringResource(Res.string.search_hint)` ("Cari postingan"); (b) a clear affordance (visible while the field is non-empty) that empties the field and returns the screen to the Idle state — or, for a viewer known Free, to the Premium gate (per the § "The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403" requirement). The field SHALL NOT take the focus by itself, so opening the section does not open the keyboard. Below the field, the screen SHALL render the username-suggestion block (per the § "Username suggestions render under the search field as the viewer types" requirement) above the result list / state surface, which fills the remaining space and maps to exactly one `SearchUiState` per the § "Screen state mapping" requirement.
+The mobile app SHALL ship a composable `SearchScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/search/SearchScreen.kt`) that the app shell renders as the body of the **Cari** section. It SHALL be inset-free (`mobile-design-system` § "The app shell owns a single Scaffold and window insets"): no `Scaffold` and no back affordance. At its top it SHALL render only the search field, as the bar of the section, with a 1 dp line below it: (a) the shared single-line `SearchField`, a 40 dp pill inside a 48 dp touch target that grows with the text size (so it is not placed in a `NearYouTopBar`, whose height is fixed), with a hint via `stringResource(Res.string.search_hint)` ("Cari postingan"); (b) a clear affordance (visible while the field is non-empty) that empties the field and returns the screen to the Idle state — or, for a viewer known Free, to the Premium gate (per the § "The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403" requirement). The field SHALL NOT take the focus by itself, so opening the section does not open the keyboard. Below the field, the screen SHALL render the username-suggestion block (per the § "Username suggestions render under the search field as the viewer types" requirement) above the result list / state surface, which fills the remaining space and maps to exactly one `SearchUiState` per the § "Screen state mapping" requirement.
 
 The section SHALL return as it was left: the query and the results stay with the ViewModel, and the result list keeps its scroll position (`mobile-home-tab-host` § "A section returns as it was left"). A tap on the Cari item while the section is open SHALL scroll the result list to its top. A new search SHALL start at the top.
 
@@ -38,6 +38,16 @@ The section SHALL return as it was left: the query and the results stay with the
 
 - **WHEN** the user opens the Cari section
 - **THEN** the search field is not focused
+
+#### Scenario: The search field is the top bar
+
+- **WHEN** the Cari section is shown at font scale 1.0
+- **THEN** the search field takes the first 48 dp of the section AND no title and no logo is shown
+
+#### Scenario: The text in the search field is whole at the largest text size
+
+- **WHEN** the Cari section is shown at font scale 2.0 and "kopi" is typed
+- **THEN** the field is at least as high as its text
 
 ### Requirement: Search fetch targets the canonical endpoint with q and offset parameters
 
@@ -137,12 +147,12 @@ The shared `Json` already sets `ignoreUnknownKeys` + `explicitNulls = false`. Th
 
 ### Requirement: Screen state mapping covers idle, loading, results, empty, error, gate, rate-limit, and disabled states
 
-`SearchScreen` state SHALL be modeled as a Compose-free `SearchUiState` (data class or sealed type) plus a pure projection `searchUiState(query: String, outcome: SearchOutcome?, isLoading: Boolean, isLoadingMore: Boolean, viewerKnownFree: Boolean, deletedPostIds: Set<String> = emptySet()): SearchUiState` — mirroring `mobile-global-timeline`'s `globalTimelineUiState(...)` — so the mapping is deterministically unit-testable in commonTest without composing the UI. `viewerKnownFree` is `true` only while the on-entry tier read has resolved the viewer as Free (per the § "The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403" requirement); it is `false` while the read is in flight, after a failed read, and for a Premium viewer. The projection MUST carry no PII (no `author_id`, no `rank`). The projection SHALL drop every hit whose `postId` is in `deletedPostIds` (the app-wide session-deleted set, `mobile-post-deletion`) without a re-query; a page emptied only by session deletions projects to **EmptyResults**. The screen SHALL render exactly one of these states, all copy via `stringResource`, following the `mobile-design-system` loading-state contract (never two simultaneous progress indicators):
+`SearchScreen` state SHALL be modeled as a Compose-free `SearchUiState` (data class or sealed type) plus a pure projection `searchUiState(query: String, outcome: SearchOutcome?, isLoading: Boolean, isLoadingMore: Boolean, viewerKnownFree: Boolean, deletedPostIds: Set<String> = emptySet()): SearchUiState` — mirroring `mobile-global-timeline`'s `globalTimelineUiState(...)` — so the mapping is deterministically unit-testable in commonTest without composing the UI. `viewerKnownFree` is `true` only while the on-entry tier read has resolved the viewer as Free (per the § "The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403" requirement); it is `false` while the read is in flight, after a failed read, and for a Premium viewer. The projection MUST carry no PII (no `author_id`, no `rank`). The projection SHALL drop every hit whose `postId` is in `deletedPostIds` (the app-wide session-deleted set, `mobile-post-deletion`) without a re-query; a page emptied only by session deletions projects to **EmptyResults**. The screen SHALL render exactly one of these states, all copy via `stringResource`, following the `mobile-design-system` loading-state contract (never two simultaneous progress indicators). Every state without results SHALL be drawn by the shared list-state kit (`mobile-design-system` § "List states share one centered look"), centered in the space below the search bar and the suggestion block, with an icon where the kit or the list below names one:
 
-- **Idle** (the post-trim query length is `< 2`, including the empty initial state, AND `viewerKnownFree = false`) → a directive prompt via `stringResource(Res.string.search_idle_prompt)`; no request is issued and no result/error surface is shown. With `viewerKnownFree = true` the same below-2 query projects to **PremiumGate** instead (the on-entry upsell); still no request is issued.
-- **Loading** (a first-page query in flight, no prior results) → a single loading indicator via `stringResource(Res.string.timeline_loading)`; the load-more affordance is NOT shown.
-- **Results** (`Results` with non-empty `hits`) → the search-result-card list; a "Lihat lebih banyak" load-more control is shown when `nextOffset != null` (per the § "Pagination" requirement).
-- **EmptyResults** (`Results` with empty `hits`) → a node with `stringResource(Res.string.search_empty_results)` formatted with the current query (the `docs/03-UX-Design.md:244` copy "Tidak ada hasil untuk '{query}'. Coba kata kunci lain.").
+- **Idle** (the post-trim query length is `< 2`, including the empty initial state, AND `viewerKnownFree = false`) → the search icon and a directive prompt via `stringResource(Res.string.search_idle_prompt)`; no request is issued and no result/error surface is shown. With `viewerKnownFree = true` the same below-2 query projects to **PremiumGate** instead (the on-entry upsell); still no request is issued.
+- **Loading** (a first-page query in flight, no prior results) → grey post rows without a spinner or a visible text (`mobile-design-system` § "Canonical list loading and refresh pattern"), with `stringResource(Res.string.timeline_loading)` for screen readers; the load-more affordance is NOT shown.
+- **Results** (`Results` with non-empty `hits`) → the list of result rows; a "Lihat lebih banyak" load-more control is shown when `nextOffset != null` (per the § "Pagination" requirement).
+- **EmptyResults** (`Results` with empty `hits`) → the search icon and a node with `stringResource(Res.string.search_empty_results)` formatted with the current query (the `docs/03-UX-Design.md` § Search UX copy "Tidak ada postingan untuk '{query}'. Coba kata kunci lain."). The copy names **posts**, because a matching user can be shown above it. The title holds the whole query, also one with an abbreviation such as "Jl. Sudirman".
 - **Error** (`NetworkError` or retryable `Error`) → a node with `stringResource(Res.string.signin_error_network)` AND a retry control labelled `stringResource(Res.string.cta_retry)` that re-issues the current query.
 - **PremiumGate** (`PremiumGate`, or a below-2 query with `viewerKnownFree = true`) → the Free-tier upsell panel (per the § "The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403" requirement).
 - **RateLimited** (`RateLimited`) → the rate-limit modal (per the § "Rate-limit modal" requirement).
@@ -164,7 +174,7 @@ An eligible query (post-trim length `2..100`) projects from its outcome exactly 
 #### Scenario: EmptyResults renders the query-formatted copy
 
 - **WHEN** the outcome is `Results` with empty `hits` and the query is `qwerty`
-- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.search_empty_results)` formatted with `qwerty` AND renders zero result cards
+- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.search_empty_results)` formatted with `qwerty` AND renders zero result rows
 
 #### Scenario: Error shows network copy and a retry control
 
@@ -231,19 +241,24 @@ When the current `Results` outcome carries a non-null `nextOffset`, `SearchScree
 
 ### Requirement: The search result card renders only API display fields and no PII
 
-`SearchScreen` result cards (a search-specific card composable; the shipped search wire carries NO city, distance, or like/reply state) SHALL render only: the author **display identity** (the letter avatar + `authorDisplayName` + the Premium badge for a hit whose `author_is_premium` is `true` + the `@authorUsername` handle, reusing the `mobile-post-card` avatar/identity sub-treatments so they cannot drift), the post `content`, and the `created_at` time label (the compact relative age per `mobile-design-system` § "Post and notification times render as relative ages", through the same shared `PostIdentityText` as the feed card). The card SHALL render NO engagement action row (no like/reply affordance — the wire returns no such state), NO city label, and NO distance. The `author_id` (a UUID) and the `rank` score MUST NOT be rendered in any UI node. Tokens, the `author_id`, the `rank`, and response bodies MUST NOT be logged: the shipped `HttpClientFactory` `LogLevel.HEADERS` already excludes response bodies, and this capability MUST NOT widen logging. The user-typed `q=<query>` travels in the request line, which `LogLevel.HEADERS` logs in debug builds, so the shared client masks its value there (`mobile-chat` § "The conversation list searches by person").
+`SearchScreen` results (a search-specific row composable; the shipped search wire carries NO city, distance, or like/reply state) SHALL look like the flat post row of the feeds (`mobile-post-card`): a 40 dp avatar beside the name line and the text, 12 dp padding at the sides and a 1 dp line below, without a card surface or a gap between rows. They SHALL render only: the author **display identity** (the letter avatar + `authorDisplayName` + the Premium badge for a hit whose `author_is_premium` is `true` + the `@authorUsername` handle, reusing the `mobile-post-card` avatar/identity sub-treatments so they cannot drift), the post `content`, and the `created_at` time label (the compact relative age per `mobile-design-system` § "Post and notification times render as relative ages", through the same shared `PostIdentityText` as the feed row). The row SHALL render NO engagement action row (no like/reply affordance — the wire returns no such state), NO city label, and NO distance. The `author_id` (a UUID) and the `rank` score MUST NOT be rendered in any UI node. Tokens, the `author_id`, the `rank`, and response bodies MUST NOT be logged: the shipped `HttpClientFactory` `LogLevel.HEADERS` already excludes response bodies, and this capability MUST NOT widen logging. The user-typed `q=<query>` travels in the request line, which `LogLevel.HEADERS` logs in debug builds, so the shared client masks its value there (`mobile-chat` § "The conversation list searches by person").
 
 #### Scenario: author_id and rank are not in the rendered tree while display identity is
 
 - **GIVEN** a search hit with `author_id = "11111111-1111-1111-1111-111111111111"`, `authorUsername = "dewi.kuliner"`, `authorDisplayName = "Dewi Lestari"`, `rank = 0.83`
-- **WHEN** the card is rendered
+- **WHEN** the row is rendered
 - **THEN** the rendered tree contains NO node whose text contains `"11111111-1111-1111-1111-111111111111"` AND NO node whose text contains `"0.83"` AND contains the "Dewi Lestari" display-name node and the "@dewi.kuliner" handle node AND renders no like/reply action row and no city/distance
 
 #### Scenario: Only a Premium author's result shows the badge
 
 - **GIVEN** a search response with one hit carrying `"author_is_premium": true` and one carrying `false`
 - **WHEN** the results render
-- **THEN** exactly one result card shows a node with the content description "Akun Premium", the first hit's
+- **THEN** exactly one result shows a node with the content description "Akun Premium", the first hit's
+
+#### Scenario: Result rows touch each other
+
+- **WHEN** two results render
+- **THEN** the top of the second row is the bottom of the first AND each is one tap target
 
 ### Requirement: The rate-limit state renders the docs/03 modal with a live countdown
 
@@ -322,8 +337,9 @@ The change SHALL ship: (1) a Robolectric `SearchScreenTest` (`mobile/app/src/and
 
 ### Requirement: The Premium gate renders the Free-tier upsell panel on entry for a known-Free viewer and reactively on 403
 
-While the search surface state is `PremiumGate` — either the reactive `403 premium_required` outcome, or the on-entry gate for a known-Free viewer described below — `SearchScreen` SHALL render a Free-tier upsell panel:
+While the search surface state is `PremiumGate` — either the reactive `403 premium_required` outcome, or the on-entry gate for a known-Free viewer described below — `SearchScreen` SHALL render a Free-tier upsell panel, drawn by the shared list-state kit and centered in the space below the search bar, which stays visible:
 
+- the Premium star icon in its circle
 - an explanatory body via `stringResource` (e.g. `search_premium_gate_body`) describing that search is a Premium feature
 - a primary CTA via `stringResource(Res.string.cta_activate_premium)` ("Aktifkan Premium", the shared key; there is no search-specific CTA key)
 
@@ -463,8 +479,8 @@ A search result card SHALL be tappable. The tap SHALL go to the `SearchViewModel
 
 The resolved destination SHALL be exposed as a nullable, consumed-once `pendingNavTarget: PostDetailTarget?` on the ViewModel's `uiState` (docs/11 §2.2 one-shot-as-state; NO `Channel`/`SharedFlow`; the `NotificationsViewModel` naming — `pendingNavTarget` / `onNavConsumed()` / a resolving id). `SearchScreen` SHALL invoke the hoisted `onOpenPost(target)` with it and then clear it via `onNavConsumed()`, so recomposition or a configuration change never navigates twice. `SearchScreen` SHALL remain navigation-free; the host (the `appEntryProvider` call site) pushes `PostDetailRoute` onto the root back stack through the SAME `PostDetailTarget` → `PostDetailRoute` mapping the Home feed card tap uses.
 
-- **Resolved** → the target carries the read's `postId`, `content`, `createdAtIso`, `authorUsername`, `authorDisplayName`, `cityName`, `likedByViewer`, `replyCount`, and `imageUrl`, with `distanceM = null` (search has no spatial origin and the by-id projection carries no coordinates).
-- **Unavailable** (any non-`200` incl. `404 post_not_found`, a transport failure, or a thrown read) → the target falls back to the hit's own fields (`postId`, `content`, `createdAtIso` = the hit's `createdAt`, `authorUsername`, `authorDisplayName`) with the documented defaults `cityName = ""`, `distanceM = null`, `likedByViewer = false`, `replyCount = 0`, `imageUrl = null`, so a tap is never stranded by a transient failure. In this fallback the like toggle's initial state and the header reply count MAY be cosmetically stale until the detail screen's authoritative `/likes/count` + `/replies` fetches resolve; the like endpoints are idempotent, so a stale-`false` initial state cannot corrupt server state.
+- **Resolved** → the target carries the read's `postId`, `content`, `createdAtIso`, `authorUsername`, `authorDisplayName`, `cityName`, `likedByViewer`, `likeCount`, `replyCount`, and `imageUrl`, with `distanceM = null` (search has no spatial origin and the by-id projection carries no coordinates).
+- **Unavailable** (any non-`200` incl. `404 post_not_found`, a transport failure, or a thrown read) → the target falls back to the hit's own fields (`postId`, `content`, `createdAtIso` = the hit's `createdAt`, `authorUsername`, `authorDisplayName`) with the documented defaults `cityName = ""`, `distanceM = null`, `likedByViewer = false`, `likeCount = null` (not known, so no number is shown), `replyCount = 0`, `imageUrl = null`, so a tap is never stranded by a transient failure. In this fallback the like toggle's initial state and the header reply count MAY be cosmetically stale until the detail screen's authoritative `/likes/count` + `/replies` fetches resolve; the like endpoints are idempotent, so a stale-`false` initial state cannot corrupt server state.
 
 The payload SHALL never carry `latitude`/`longitude` or the `author_id` UUID. This resolves GitHub issue [#255](https://github.com/aditrioka/nearyou-id/issues/255).
 
@@ -518,7 +534,7 @@ The payload SHALL never carry `latitude`/`longitude` or the `author_id` UUID. Th
 
 ### Requirement: Username suggestions render under the search field as the viewer types
 
-The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement), the viewer is not known Free and the post search is not showing RateLimited, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna") and followed by a divider. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect). The block SHALL take at most half of the content height below the top bar; rows that need more scroll inside the block, so the result surface (and its retry or upsell control) always keeps at least half.
+The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement), the viewer is not known Free and the post search is not showing RateLimited, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna"). The line below its last row separates it from the results. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect). The block SHALL take at most half of the content height below the top bar; rows that need more scroll inside the block, so the result surface (and its retry or upsell control) always keeps at least half.
 
 #### Scenario: Typing a username prefix shows suggestion rows
 

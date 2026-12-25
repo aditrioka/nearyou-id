@@ -94,6 +94,9 @@ class ConsentSettingsViewModel(
 
     fun setAds(value: Boolean) = state.update { it.copy(toggles = it.toggles.copy(adsPersonalization = value), touched = true) }
 
+    /** The screen took over the [ConsentOutcome.Success] message: cleared, so it shows once and the next save shows it again. */
+    fun onSuccessShown() = state.update { if (it.outcome == ConsentOutcome.Success) it.copy(outcome = null) else it }
+
     fun save() {
         if (state.value.inFlight) return
         state.update { it.copy(inFlight = true, touched = true) }
@@ -109,7 +112,9 @@ class ConsentSettingsViewModel(
                             if (r == ConsentOutcome.Success) reconciler.mirrorSubmitted(submitted, since = generation)
                         }
                     }
-                state.update { it.copy(outcome = result) }
+                // Cancelled: an earlier visit's save still holds the repository's lock, so this one sent nothing. The user
+                // must hear that it was not saved.
+                state.update { it.copy(outcome = if (result == ConsentOutcome.Cancelled) ConsentOutcome.RetryableError else result) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } finally {

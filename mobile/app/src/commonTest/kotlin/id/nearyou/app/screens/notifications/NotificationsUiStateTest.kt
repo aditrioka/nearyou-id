@@ -158,6 +158,11 @@ class NotificationsUiStateTest {
         assertEquals("bob_x", rows.getValue("blank").actorName)
         assertNull(rows.getValue("allBlank").actorName, "blank username is not a name either")
         assertNull(rows.getValue("none").actorName, "no identity (system / masked actor) → generic copy")
+        assertEquals(
+            listOf("bob_x", "bob_x", null, null),
+            listOf("both", "blank", "none", "allBlank").map { rows.getValue(it).actorUsername },
+            "the handle picks the avatar's color",
+        )
     }
 
     @Test

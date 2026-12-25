@@ -55,6 +55,9 @@ class FakePostDetailFlow(
     var likeCountCount: Int = 0
         private set
 
+    /** When set, [likeCount] suspends on it, so a test can tap like before the count arrives. */
+    var likeCountGate: CompletableDeferred<Unit>? = null
+
     var lastToggleCurrentlyLiked: Boolean? = null
         private set
 
@@ -112,6 +115,7 @@ class FakePostDetailFlow(
 
     override suspend fun likeCount(postId: String): LikeCountOutcome {
         likeCountCount++
+        likeCountGate?.await()
         return likeCountOutcome
     }
 

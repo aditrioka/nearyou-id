@@ -1,17 +1,17 @@
 package id.nearyou.app.screens.chat
 
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -31,11 +30,14 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.app.ui.timeline.resource
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_new_message
 import id.nearyou.resources.generated.resources.chat_new_message_empty
+import id.nearyou.resources.generated.resources.ic_person_add_filled
 import id.nearyou.resources.generated.resources.loading
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -89,10 +91,12 @@ fun NewMessageScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(Res.string.chat_new_message)) },
-                navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(NEW_MESSAGE_BACK_TAG)) },
-            )
+            Column {
+                NearYouTopBar(
+                    navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(NEW_MESSAGE_BACK_TAG)) },
+                ) { TopBarTitle(stringResource(Res.string.chat_new_message)) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -106,16 +110,16 @@ fun NewMessageScreen(
                 NewMessageUiState.Loading ->
                     ListLoadingState(message = stringResource(Res.string.loading), testTag = NEW_MESSAGE_LIST_TAG)
                 NewMessageUiState.Empty ->
-                    ListCenteredMessageState(message = stringResource(Res.string.chat_new_message_empty), testTag = NEW_MESSAGE_LIST_TAG)
+                    ListCenteredMessageState(
+                        message = stringResource(Res.string.chat_new_message_empty),
+                        testTag = NEW_MESSAGE_LIST_TAG,
+                        icon = Res.drawable.ic_person_add_filled,
+                    )
                 NewMessageUiState.Error -> ListErrorState(onRetry = viewModel::reload, testTag = NEW_MESSAGE_LIST_TAG)
                 is NewMessageUiState.Content -> {
                     val listState = rememberLazyListState()
                     LoadMoreOnScrollEnd(listState = listState, onLoadMore = viewModel::onLoadMore)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().testTag(NEW_MESSAGE_LIST_TAG),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                    ) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag(NEW_MESSAGE_LIST_TAG)) {
                         items(items = state.people, key = { it.userId }, contentType = { "person" }) { person ->
                             UserRow(
                                 displayName = person.displayName,
