@@ -222,7 +222,7 @@ Copy and formatting rules:
 
 **Not relative ages.** These keep their own helpers:
 - the chat time contracts: the conversation-list trail `relativeDayTimeLabel` (frame 2: "09.12" / "Kemarin" / "Sel"), the thread day chips `relativeDayLabel` and the bubble times `localTimeLabel` (frame 5);
-- absolute deadlines and history dates via `localDateLabel`: account-deletion restore-by, data-export download-by, the privacy-flip excerpt, and the "Riwayat edit" version rows;
+- absolute deadlines and history dates via `localDateLabel`: account-deletion restore-by, data-export download-by, the privacy-flip excerpt, and the "Riwayat edit" version rows. It reads "{d} {Mon} {yyyy}" in the device's time zone ("5 Mei 2026"), always with the year; the chat contracts above use it for a day older than their named days;
 - the profile "Gabung {bulan} {tahun}" join date.
 
 #### Scenario: Under a minute and a future instant read as just now
@@ -254,6 +254,12 @@ Copy and formatting rules:
 - **GIVEN** `now = 2026-12-12T05:00:00Z` and zone `Asia/Jakarta`
 - **WHEN** `relativeAge` is evaluated for `2026-12-05T05:00:00Z` and for `2025-06-11T05:00:00Z`
 - **THEN** it returns the date 5 DECEMBER with no year, and the date 11 JUNE 2025 respectively
+
+#### Scenario: An absolute date reads in Indonesian, never as ISO
+
+- **GIVEN** the device zone is `Asia/Jakarta`
+- **WHEN** `localDateLabel` renders `2026-05-05T05:00:00Z` in a conversation row, a thread day chip or a "Riwayat edit" row
+- **THEN** it reads "5 Mei 2026" AND no "2026-05-05" is shown
 
 #### Scenario: A value that is not a full instant has no relative age
 

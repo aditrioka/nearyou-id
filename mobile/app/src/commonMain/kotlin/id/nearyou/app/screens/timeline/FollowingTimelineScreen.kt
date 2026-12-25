@@ -15,6 +15,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -109,11 +110,22 @@ fun FollowingTimelineScreen(
     // timeline-card-block-kebab: the shared block seam (the SAME BlockSubmitter singleton the
     // profile/post-detail surfaces use).
     val blockSubmitter = koinInject<BlockSubmitter>()
+    val postChanges = koinInject<PostChanges>()
     // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no send action.
     val koin = getKoin()
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     val viewModel =
-        viewModel { FollowingTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, chatFlow) }
+        viewModel {
+            FollowingTimelineViewModel(
+                flow,
+                likeFlow,
+                reportSubmitter,
+                selfUserIdProvider,
+                blockSubmitter,
+                postChanges,
+                chatFlow,
+            )
+        }
     // The single screen state — the followingTimelineUiState projection now lives in the VM (docs/11 §2.2),
     // collected here instead of re-derived in the composable.
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

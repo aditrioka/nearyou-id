@@ -80,6 +80,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
@@ -116,7 +117,6 @@ import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
-import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.app.ui.components.localTimeLabel
 import id.nearyou.resources.theme.NearYouColorScheme
 import kotlinx.coroutines.CompletableDeferred
@@ -271,6 +271,7 @@ class ChatThreadScreenTest {
                     }
                     single<PostEditFlow> { postEdits }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     single<NotificationPermissionController> { notificationController }
                     single<NotificationPromptOneShot> { promptOneShot }
                     single { fakeFcmTokenRegistrar(pushTokens) }
@@ -889,7 +890,7 @@ class ChatThreadScreenTest {
             // Just above the anchored row: the new day's chip (m40..m21, chip(m21), m20..m1, chip(m1)).
             onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX + 1)
             waitForIdle()
-            onNodeWithText(localDateLabel(day2)).assertExists()
+            onNodeWithText("2 Jun 2026").assertExists()
         }
     }
 
@@ -1015,7 +1016,7 @@ class ChatThreadScreenTest {
             setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}, clock = clock) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("BARU").fetchSemanticsNodes().isNotEmpty() }
             assertEquals(
-                listOf(localDateLabel(older), "Kemarin", "Hari ini"),
+                listOf("31 Mei 2026", "Kemarin", "Hari ini"),
                 onAllNodesWithTag(CHAT_THREAD_DAY_CHIP_TAG, useUnmergedTree = true).texts(),
             )
             assertEquals(

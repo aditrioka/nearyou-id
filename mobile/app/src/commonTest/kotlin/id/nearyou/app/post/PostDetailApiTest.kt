@@ -2,6 +2,8 @@ package id.nearyou.app.post
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -73,9 +75,12 @@ class PostDetailApiTest {
 
     private fun replyApi(handler: MockRequestHandler) = ReplyApiClient(client(handler))
 
-    private fun repo(handler: MockRequestHandler): PostDetailRepository {
+    private fun repo(
+        postChanges: PostChanges = PostChanges(),
+        handler: MockRequestHandler,
+    ): PostDetailRepository {
         val c = client(handler)
-        return PostDetailRepository(LikeApiClient(c), ReplyApiClient(c))
+        return PostDetailRepository(LikeApiClient(c), ReplyApiClient(c), postChanges)
     }
 
     // ---- LikeApiClient ----
@@ -347,6 +352,22 @@ class PostDetailApiTest {
             val r = repo { respond("", HttpStatusCode.NoContent) }
             assertEquals(LikeOutcome.Liked, r.toggleLike(POST_ID, currentlyLiked = false))
             assertEquals(LikeOutcome.Unliked, r.toggleLike(POST_ID, currentlyLiked = true))
+        }
+
+    @Test
+    fun `repo toggleLike records only a confirmed like for the feeds`() =
+        runTest {
+            val postChanges = PostChanges()
+            repo(postChanges) { respond("", HttpStatusCode.InternalServerError) }.toggleLike(POST_ID, currentlyLiked = false)
+            assertEquals(emptyList(), postChanges.changes.value)
+
+            val r = repo(postChanges) { respond("", HttpStatusCode.NoContent) }
+            r.toggleLike(POST_ID, currentlyLiked = false)
+            r.toggleLike(POST_ID, currentlyLiked = true)
+            assertEquals(
+                listOf(PostChange(POST_ID, likedByViewer = true), PostChange(POST_ID, likedByViewer = false)),
+                postChanges.changes.value,
+            )
         }
 
     @Test

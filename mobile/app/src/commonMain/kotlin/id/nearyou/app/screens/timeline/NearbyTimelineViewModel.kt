@@ -7,6 +7,7 @@ import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -21,6 +22,7 @@ import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.ui.timeline.InlineLikeController
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.PostChangeController
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineBlockController
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -31,6 +33,7 @@ import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.app.ui.timeline.afterLikeChange
+import id.nearyou.app.ui.timeline.likeCountAfter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +80,7 @@ class NearbyTimelineViewModel(
     reportSubmitter: ReportSubmitter,
     blockSubmitter: BlockSubmitter,
     postDeleteRepository: PostDeleteRepository,
+    postChanges: PostChanges,
     // premium-entitlement-lifecycle: the client-confirmed purchase (PremiumEntitlementSession). Effective tier
     // = self-profile isPremium OR this, so a buyer returning from the paywall (pushed atop this HomeRoute-scoped
     // VM) unlocks the Premium radii without a cold start; the radius_premium_only 403 still backstops.
@@ -139,6 +143,28 @@ class NearbyTimelineViewModel(
             onPostGone = ::reload,
         )
 
+    // What happened to a loaded post on another screen (a like, a reply, an edit), applied to the retained rows.
+    private val postChangeController =
+        PostChangeController<NearbyPostDto>(
+            postChanges = postChanges,
+            scope = viewModelScope,
+            idOf = { it.id },
+            applyChange = { post, change ->
+                post.copy(
+                    content = change.content ?: post.content,
+                    editedAt = change.editedAt ?: post.editedAt,
+                    likedByViewer = change.likedByViewer ?: post.likedByViewer,
+                    likeCount = change.likeCountAfter(post.likeCount, post.likedByViewer),
+                    replyCount = change.replyCount ?: post.replyCount,
+                )
+            },
+            readPosts = { (_outcome.value as? NearbyTimelineOutcome.Loaded)?.posts },
+            writePosts = { posts ->
+                val current = _outcome.value
+                if (current is NearbyTimelineOutcome.Loaded) _outcome.value = current.copy(posts = posts)
+            },
+        )
+
     /** Non-null while the Free like-cap dialog should be shown (one-shot state, docs/11 § 2.2). */
     val likeCapRetryAfterSeconds: StateFlow<Long?> = likeController.capRetryAfterSeconds
 
@@ -158,10 +184,11 @@ class NearbyTimelineViewModel(
                     LoadMorePage.Failure
                 } else {
                     val radiusM = _selectedRadiusM.value
+                    val mark = postChangeController.mark()
                     when (val result = flow.loadMore(cursor, anchor, radiusM)) {
                         is NearbyFetchResult.Loaded ->
                             (result.outcome as? NearbyTimelineOutcome.Loaded)
-                                ?.let { LoadMorePage.Success(it.posts, it.nextCursor) }
+                                ?.let { LoadMorePage.Success(postChangeController.since(mark, it.posts), it.nextCursor) }
                                 ?: LoadMorePage.Failure
                         // The radius_premium_only backstop on a load-more (#518): revert + upsell, then a page-1
                         // reload at 20 km. reload() resets this controller's generation, so the Failure below is
@@ -421,7 +448,10 @@ class NearbyTimelineViewModel(
             // screen keeps rendering Content). The initial load keeps isInitialLoad = true (skeleton).
             if (!initial) _isRefreshing.value = true
             try {
-                _outcome.value = fetchFirstPage()
+                val mark = postChangeController.mark()
+                val page = fetchFirstPage()
+                _outcome.value =
+                    if (page is NearbyTimelineOutcome.Loaded) page.copy(posts = postChangeController.since(mark, page.posts)) else page
             } catch (cancellation: CancellationException) {
                 // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
                 throw cancellation

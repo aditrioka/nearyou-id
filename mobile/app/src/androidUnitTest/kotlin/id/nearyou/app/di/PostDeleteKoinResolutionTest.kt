@@ -8,6 +8,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.infra.admob.AdProvider
 import id.nearyou.app.location.FakeLocationPermissionController
@@ -41,7 +42,7 @@ class PostDeleteKoinResolutionTest {
     }
 
     @Test
-    fun mobileModule_bindsPostDeleteRepositoryAsASingle() {
+    fun mobileModule_bindsPostDeleteRepository_andPostChanges_asSingles() {
         val stubPlatform =
             module {
                 single<TokenStore> { InMemoryTokenStore() }
@@ -54,5 +55,6 @@ class PostDeleteKoinResolutionTest {
         val koin = startKoin { modules(mobileModule, stubPlatform) }.koin
 
         assertSame(koin.get<PostDeleteRepository>(), koin.get<PostDeleteRepository>(), "one shared delete seam")
+        assertSame(koin.get<PostChanges>(), koin.get<PostChanges>(), "one record of post changes, for the same reason")
     }
 }

@@ -2,6 +2,8 @@ package id.nearyou.app.post
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -25,6 +27,7 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
 class PostEditRepositoryTest {
     private fun repository(
         diagnosticLog: (Int, String?) -> Unit = { _, _ -> },
+        postChanges: PostChanges = PostChanges(),
         handler: MockRequestHandler,
     ): PostEditRepository {
         val httpClient =
@@ -40,9 +43,23 @@ class PostEditRepositoryTest {
         return PostEditRepository(
             editApiClient = PostEditApiClient(httpClient),
             singlePostApiClient = SinglePostApiClient(httpClient),
+            postChanges = postChanges,
             diagnosticLog = diagnosticLog,
         )
     }
+
+    @Test
+    fun `only a saved edit is recorded for the feeds`() =
+        runTest {
+            val postChanges = PostChanges()
+            repository(postChanges = postChanges) { respond("", HttpStatusCode.InternalServerError) }.editPost("p1", "isi baru")
+            assertEquals(emptyList(), postChanges.changes.value)
+
+            repository(postChanges = postChanges) {
+                respond("""{"id":"p1","content":"isi baru"}""", HttpStatusCode.OK, JSON_HEADERS)
+            }.editPost("p1", "isi baru")
+            assertEquals(listOf(PostChange("p1", content = "isi baru")), postChanges.changes.value)
+        }
 
     @Test
     fun `200 maps to Success carrying the updated content`() =

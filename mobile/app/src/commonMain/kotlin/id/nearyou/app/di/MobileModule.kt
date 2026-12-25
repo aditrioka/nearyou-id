@@ -53,6 +53,7 @@ import id.nearyou.app.data.guest.GuestApiClient
 import id.nearyou.app.data.guest.GuestFeedFlow
 import id.nearyou.app.data.guest.GuestFeedRepository
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.ProfileEditApiClient
 import id.nearyou.app.data.profile.ProfileEditFlow
@@ -396,6 +397,7 @@ val mobileModule =
             PostEditRepository(
                 get(),
                 get(),
+                get(),
                 diagnosticLog = { status, errorCode -> sink.log("edit_post_error: status=$status code=$errorCode") },
             )
         }
@@ -493,6 +495,7 @@ val mobileModule =
             PostDetailRepository(
                 get(),
                 get(),
+                get(),
                 diagnosticLog = { status, errorCode -> sink.log("post_detail_error: status=$status code=$errorCode") },
             )
         }
@@ -538,6 +541,9 @@ val mobileModule =
             val sink = get<DiagnosticSink>()
             PostDeleteRepository(get<HttpClient>(), diagnosticLog = { status: Int -> sink.log("post_delete_error: status=$status") })
         }
+
+        // The one record of likes, replies and edits that the Beranda feeds apply to their loaded rows (docs/11 §2.3).
+        single { PostChanges() }
 
         // mobile-profile — the profile surface graph (read + follow/block/report). Reuses the shared
         // HttpClient (Bearer via the Auth plugin; NO X-Session-Id — none of these endpoints are

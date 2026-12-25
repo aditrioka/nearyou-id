@@ -84,7 +84,6 @@ import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
 import id.nearyou.app.ui.components.SEARCH_CLEAR_TAG
 import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
-import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.app.ui.components.localTimeLabel
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
@@ -415,7 +414,7 @@ class ConversationListScreenTest {
                     Instant.parse(thisWeek).toLocalDateTime(TimeZone.currentSystemDefault()).dayOfWeek.isoDayNumber - 1,
                 ]
             assertEquals(
-                listOf(localTimeLabel(today), "Kemarin", weekday, localDateLabel(older)),
+                listOf(localTimeLabel(today), "Kemarin", weekday, "4 Mei 2026"),
                 onAllNodesWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
                     node.config[SemanticsProperties.Text].joinToString("") { it.text }
                 },

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.profile.SelfIdentity
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -122,6 +123,7 @@ class PostDetailViewModelTest {
                 reportSubmitter,
                 blockSubmitter,
                 deleteBackend.repository,
+                PostChanges(),
                 profileFlow,
                 selfProfileCache,
             )

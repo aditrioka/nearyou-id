@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteOutcome
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfIdentity
@@ -82,6 +84,7 @@ class PostDetailViewModel(
     private val reportSubmitter: ReportSubmitter,
     private val blockSubmitter: BlockSubmitter,
     private val postDeleteRepository: PostDeleteRepository,
+    private val postChanges: PostChanges,
     private val profileFlow: ProfileFlow,
     private val selfProfileCache: SelfProfileCache,
 ) : ViewModel() {
@@ -148,6 +151,10 @@ class PostDetailViewModel(
                 imageUrl = route.imageUrl,
             ),
         )
+
+    // The reply count the server is known to have, for the feeds: no optimistic delete in it, unlike the shown count.
+    // Null while unknown: an entry without a like count (a chat card, a search fallback) carries placeholder counts.
+    private var confirmedReplyCount: Int? = route.replyCount.takeIf { route.likeCount != null }
 
     private val loadMoreController =
         LoadMoreController<ReplyDto>(
@@ -233,9 +240,13 @@ class PostDetailViewModel(
      *  image that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
     fun refreshPost() {
         val before = state.value
+        val changesBefore = postChanges.changes.value.size
         viewModelScope.launch {
             when (val refresh = editFlow.refreshPost(postId)) {
-                is PostRefreshOutcome.Loaded ->
+                is PostRefreshOutcome.Loaded -> {
+                    val repliesFresh =
+                        before.replyWritesSent == before.replyWritesAnswered &&
+                            state.value.replyWritesSent == before.replyWritesSent
                     state.update {
                         // A toggle in flight, or one tapped after this read started, outranks the read's value.
                         val followFresh = !it.followInFlight && it.followVersion == before.followVersion
@@ -243,8 +254,6 @@ class PostDetailViewModel(
                         // a like tapped on the feed card may still be on its way to the server.
                         val takesLikeState = route.likeCount == null && !it.likeTouched
                         val liked = if (takesLikeState) refresh.likedByViewer ?: it.liked else it.liked
-                        val repliesFresh =
-                            before.replyWritesSent == before.replyWritesAnswered && it.replyWritesSent == before.replyWritesSent
                         it.copy(
                             content = refresh.content,
                             editedAtIso = refresh.editedAt,
@@ -259,9 +268,43 @@ class PostDetailViewModel(
                             imageUrl = refresh.imageUrl ?: it.imageUrl,
                         )
                     }
+                    val writtenMeanwhile = postChanges.changes.value.drop(changesBefore).filter { it.postId == postId }
+                    recordFreshPost(refresh, writtenMeanwhile, repliesFresh)
+                }
                 PostRefreshOutcome.Unavailable -> Unit
             }
         }
+    }
+
+    /** Tells the feeds what the server said, not what this screen shows: its like state may be an older one. A part
+     *  that was written while the read ran is left out, since the answer may not hold it. */
+    private fun recordFreshPost(
+        refresh: PostRefreshOutcome.Loaded,
+        writtenMeanwhile: List<PostChange>,
+        repliesFresh: Boolean,
+    ) {
+        val likeFresh = writtenMeanwhile.none { it.likedByViewer != null }
+        val contentFresh = writtenMeanwhile.none { it.content != null }
+        val freshReplyCount = refresh.replyCount?.takeIf { repliesFresh }
+        if (freshReplyCount != null) confirmedReplyCount = freshReplyCount
+        postChanges.record(
+            PostChange(
+                postId = postId,
+                content = refresh.content.takeIf { contentFresh },
+                editedAt = refresh.editedAt.takeIf { contentFresh },
+                likedByViewer = refresh.likedByViewer.takeIf { likeFresh },
+                likeCount = refresh.likeCount.takeIf { likeFresh },
+                replyCount = freshReplyCount,
+            ),
+        )
+    }
+
+    /** One reply write the server confirmed: +1 for a reply, -1 for a delete. Called inside the write, so the feeds
+     *  learn of it also when this screen was closed meanwhile. */
+    private fun recordReplyWrite(delta: Int) {
+        val count = ((confirmedReplyCount ?: return) + delta).coerceAtLeast(0)
+        confirmedReplyCount = count
+        postChanges.record(PostChange(postId, replyCount = count))
     }
 
     // ---- header follow toggle (post-detail-follow-and-self-avatar) ----
@@ -393,7 +436,12 @@ class PostDetailViewModel(
         if (!replyComposerUiState(content, state.value.replyInFlight).submitEnabled) return
         state.update { it.copy(replyInFlight = true, replyWritesSent = it.replyWritesSent + 1) }
         viewModelScope.launch {
-            val outcome = withContext(NonCancellable) { flow.postReply(postId, content) }
+            val outcome =
+                withContext(NonCancellable) {
+                    flow.postReply(postId, content).also {
+                        if (it is ReplyPostOutcome.Success) recordReplyWrite(1)
+                    }
+                }
             state.update { it.copy(replyWritesAnswered = it.replyWritesAnswered + 1) }
             when (outcome) {
                 is ReplyPostOutcome.Success -> {
@@ -479,7 +527,12 @@ class PostDetailViewModel(
             )
         }
         viewModelScope.launch {
-            val outcome = withContext(NonCancellable) { flow.deleteReply(postId, replyId) }
+            val outcome =
+                withContext(NonCancellable) {
+                    flow.deleteReply(postId, replyId).also {
+                        if (it == ReplyDeleteOutcome.Deleted) recordReplyWrite(-1)
+                    }
+                }
             state.update { it.copy(replyWritesAnswered = it.replyWritesAnswered + 1) }
             if (outcome == ReplyDeleteOutcome.NetworkError) {
                 state.update { s ->

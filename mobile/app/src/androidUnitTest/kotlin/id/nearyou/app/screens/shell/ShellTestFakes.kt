@@ -8,6 +8,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
@@ -68,6 +69,7 @@ internal class ShellTestFakes(
             single<ReportSubmitter> { FakeReportSubmitter() }
             single<BlockSubmitter> { FakeBlockSubmitter() }
             single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+            single { PostChanges() }
             single<NotificationsFlow> { notifications }
             // The Pesan section's list and the shell's Pesan badge.
             single<ConversationsFlow> { conversations }

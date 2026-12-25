@@ -7,6 +7,7 @@ import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -17,6 +18,7 @@ import id.nearyou.app.timeline.GlobalTimelineOutcome
 import id.nearyou.app.ui.timeline.InlineLikeController
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.PostChangeController
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineBlockController
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -27,6 +29,7 @@ import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.app.ui.timeline.afterLikeChange
+import id.nearyou.app.ui.timeline.likeCountAfter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +69,7 @@ class GlobalTimelineViewModel(
     private val selfUserIdProvider: SelfUserIdProvider,
     blockSubmitter: BlockSubmitter,
     postDeleteRepository: PostDeleteRepository,
+    postChanges: PostChanges,
     // mobile-post-card-send-message: null when no ChatFlow is bound (fail-safe) → no card send action.
     chatFlow: ChatFlow? = null,
 ) : ViewModel() {
@@ -108,6 +112,28 @@ class GlobalTimelineViewModel(
             onPostGone = ::reload,
         )
 
+    // What happened to a loaded post on another screen (a like, a reply, an edit), applied to the retained rows.
+    private val postChangeController =
+        PostChangeController<GlobalPostDto>(
+            postChanges = postChanges,
+            scope = viewModelScope,
+            idOf = { it.id },
+            applyChange = { post, change ->
+                post.copy(
+                    content = change.content ?: post.content,
+                    editedAt = change.editedAt ?: post.editedAt,
+                    likedByViewer = change.likedByViewer ?: post.likedByViewer,
+                    likeCount = change.likeCountAfter(post.likeCount, post.likedByViewer),
+                    replyCount = change.replyCount ?: post.replyCount,
+                )
+            },
+            readPosts = { (_outcome.value as? GlobalTimelineOutcome.Loaded)?.posts },
+            writePosts = { posts ->
+                val current = _outcome.value
+                if (current is GlobalTimelineOutcome.Loaded) _outcome.value = current.copy(posts = posts)
+            },
+        )
+
     /** Non-null while the Free like-cap dialog should be shown (one-shot state, docs/11 § 2.2). */
     val likeCapRetryAfterSeconds: StateFlow<Long?> = likeController.capRetryAfterSeconds
 
@@ -122,8 +148,10 @@ class GlobalTimelineViewModel(
             currentCursor = { (_outcome.value as? GlobalTimelineOutcome.Loaded)?.nextCursor },
             canLoadMore = { !initialLoad.value && !_isRefreshing.value },
             fetchPage = { cursor ->
+                val mark = postChangeController.mark()
                 when (val outcome = flow.loadMore(cursor)) {
-                    is GlobalTimelineOutcome.Loaded -> LoadMorePage.Success(outcome.posts, outcome.nextCursor)
+                    is GlobalTimelineOutcome.Loaded ->
+                        LoadMorePage.Success(postChangeController.since(mark, outcome.posts), outcome.nextCursor)
                     else -> LoadMorePage.Failure
                 }
             },
@@ -357,7 +385,10 @@ class GlobalTimelineViewModel(
         viewModelScope.launch {
             if (!initial) _isRefreshing.value = true
             try {
-                _outcome.value = flow.loadFirstPage()
+                val mark = postChangeController.mark()
+                val page = flow.loadFirstPage()
+                _outcome.value =
+                    if (page is GlobalTimelineOutcome.Loaded) page.copy(posts = postChangeController.since(mark, page.posts)) else page
             } catch (cancellation: CancellationException) {
                 // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
                 throw cancellation

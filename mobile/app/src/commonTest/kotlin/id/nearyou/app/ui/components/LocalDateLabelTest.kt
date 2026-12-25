@@ -1,5 +1,6 @@
 package id.nearyou.app.ui.components
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
@@ -8,7 +9,7 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 
 /**
- * Unit coverage of [localDateLabel] (#507), [localTimeLabel] and [localDaysAgo] (#286). The zone is always
+ * Unit coverage of [localDate] (#507), [localTimeLabel] and [localDaysAgo] (#286). The zone is always
  * injected, so every case is deterministic regardless of the test host's time zone (CI runs in UTC, the
  * operator's machine in WIB).
  */
@@ -17,26 +18,26 @@ class LocalDateLabelTest {
 
     @Test
     fun `an instant past WIB midnight renders the next WIB day and not the UTC day`() {
-        assertEquals("2026-10-28", localDateLabel("2026-10-27T18:30:00Z", wib))
-        assertEquals("2026-10-27", localDateLabel("2026-10-27T18:30:00Z", TimeZone.UTC))
+        assertEquals(LocalDate.parse("2026-10-28"), localDate("2026-10-27T18:30:00Z", wib))
+        assertEquals(LocalDate.parse("2026-10-27"), localDate("2026-10-27T18:30:00Z", TimeZone.UTC))
     }
 
     @Test
     fun `the WIB day flips exactly at 17h UTC`() {
-        assertEquals("2026-10-27", localDateLabel("2026-10-27T16:59:59.999999Z", wib))
-        assertEquals("2026-10-28", localDateLabel("2026-10-27T17:00:00Z", wib))
+        assertEquals(LocalDate.parse("2026-10-27"), localDate("2026-10-27T16:59:59.999999Z", wib))
+        assertEquals(LocalDate.parse("2026-10-28"), localDate("2026-10-27T17:00:00Z", wib))
     }
 
     @Test
     fun `an offset instant is converted to the zone instead of cut at T`() {
-        assertEquals("2026-07-01", localDateLabel("2026-07-01T23:59:59.999+07:00", wib))
-        assertEquals("2026-06-30", localDateLabel("2026-07-01T00:30:00+07:00", TimeZone.UTC))
+        assertEquals(LocalDate.parse("2026-07-01"), localDate("2026-07-01T23:59:59.999+07:00", wib))
+        assertEquals(LocalDate.parse("2026-06-30"), localDate("2026-07-01T00:30:00+07:00", TimeZone.UTC))
     }
 
     @Test
-    fun `a bare date or empty string is returned unchanged`() {
-        assertEquals("2026-07-01", localDateLabel("2026-07-01", wib))
-        assertEquals("", localDateLabel("", wib))
+    fun `a bare date or empty string is not an instant`() {
+        assertNull(localDate("2026-07-01", wib))
+        assertNull(localDate("", wib))
     }
 
     // #286: the chat bubble / conversation-row clock time, "HH.mm" in the zone.

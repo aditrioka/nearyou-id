@@ -36,6 +36,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfileEditFlow
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
@@ -128,6 +129,7 @@ class EditProfileScreenTest {
                     single<NotificationsFlow> { FakeNotificationsFlow() }
                     single { fakeFcmTokenRegistrar() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     // profile-post-tabs: ProfileRoute("self-id") composes the profile's Postingan list.
                     single<ProfilePostsFlow> { FakeProfilePostsFlow() }
                 },
