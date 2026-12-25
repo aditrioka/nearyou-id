@@ -47,6 +47,7 @@ private fun GuestPostDto.toCardModel() =
         createdAt = createdAt,
         likedByViewer = false,
         replyCount = replyCount,
+        likeCount = likeCount,
         editedAt = editedAt,
     )
 

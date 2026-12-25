@@ -30,5 +30,6 @@ fun fakeGuestPost(
         cityName = "Jakarta",
         createdAt = "2026-12-01T10:00:00Z",
         replyCount = 2,
+        likeCount = 12,
         authorIsPremium = authorIsPremium,
     )

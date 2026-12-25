@@ -19,7 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * DTO, NOT from any spec's snake_case JSON example (the casing-drift trap that bit Nearby):
  *  - bare camelCase (no `@SerialName`): `id`, `authorUserId`, `authorUsername`, `authorDisplayName`,
  *    `content`, `createdAt`;
- *  - `@SerialName` snake_case for exactly three: `city_name`, `liked_by_viewer`, `reply_count`.
+ *  - `@SerialName` snake_case for exactly four: `city_name`, `liked_by_viewer`, `reply_count`, `like_count`.
  *
  * There are NO coordinates and NO distance on this surface (`timeline-display-only-location`; no
  * `DistanceRenderer`). `authorUserId` is a UUID and MUST NOT be rendered (PII discipline).
@@ -40,6 +40,8 @@ data class GlobalPostDto(
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // post-likes: the public like count. Null = the server did not send it (an older one), so "not known", never 0.
+    @SerialName("like_count") val likeCount: Int? = null,
     // image-attached-posts (D4): the public image delivery URL, BARE camelCase on the wire (the
     // TimelineRoutes.kt mixed-case precedent — NOT snake_case). The backend OMITS it (explicitNulls=false)
     // for a text-only post, so it decodes to null. NOT a raw coordinate — safe to carry/render.

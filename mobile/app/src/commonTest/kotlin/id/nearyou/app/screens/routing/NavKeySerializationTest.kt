@@ -225,6 +225,18 @@ class NavKeySerializationTest {
         assertEquals("p1", decoded.postId)
     }
 
+    /** mobile-post-detail § "A payload predating likeCount still decodes" (flat-post-screens). */
+    @Test
+    fun postDetailRoute_likeCount_roundTrips_andAnOldPayloadDecodesToNull() {
+        val original = samplePostDetailRoute(distanceM = null).copy(likeCount = 12)
+        val encoded = json.encodeToString(navKeySerializer, original)
+        assertEquals(original, json.decodeFromString(navKeySerializer, encoded))
+
+        val legacy = encoded.replace(""","likeCount":12""", "")
+        assertFalse(legacy.contains("likeCount"), "the legacy payload carries no likeCount key: $legacy")
+        assertEquals(null, (json.decodeFromString(navKeySerializer, legacy) as PostDetailRoute).likeCount)
+    }
+
     /** The image-bearing variant survives the round-trip with the URL intact. */
     @Test
     fun postDetailRoute_imageVariant_roundTripsWithTheUrl() {

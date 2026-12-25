@@ -1107,6 +1107,7 @@ class ProfileScreenTest {
             assertEquals("l1", opened?.postId)
             assertEquals("LIKED_POST", opened?.content)
             assertEquals("Medan", opened?.cityName)
+            assertEquals(12, opened?.likeCount)
             assertNull(opened?.distanceM)
         }
 

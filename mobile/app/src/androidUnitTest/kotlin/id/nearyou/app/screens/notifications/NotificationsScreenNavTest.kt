@@ -73,6 +73,7 @@ class NotificationsScreenNavTest {
                 createdAtIso = "2026-05-31T10:00:00Z",
                 likedByViewer = true,
                 replyCount = 5,
+                likeCount = 12,
                 imageUrl = null,
                 authorIsPremium = false,
             ),

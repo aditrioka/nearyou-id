@@ -23,6 +23,7 @@ data class GlobalTimelinePost(
     val createdAt: String,
     val likedByViewer: Boolean,
     val replyCount: Int,
+    val likeCount: Int?,
     // image-attached-posts: the public image delivery URL (null = text-only). NOT PII (coordinate-free).
     val imageUrl: String?,
     // timeline-card-edited-badge: the most recent edit (ISO-8601), null = never edited. NOT PII.
@@ -40,6 +41,7 @@ internal fun GlobalPostDto.toUi(): GlobalTimelinePost =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )
