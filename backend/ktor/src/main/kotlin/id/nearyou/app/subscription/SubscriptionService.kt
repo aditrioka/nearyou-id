@@ -2,6 +2,10 @@ package id.nearyou.app.subscription
 
 import id.nearyou.app.account.emitPrivacyFlipWarning
 import id.nearyou.app.account.holdPrivacyWindow
+import id.nearyou.app.infra.revenuecatapi.EntitlementAnswer
+import id.nearyou.app.infra.revenuecatapi.NoOpReferralEntitlementGranter
+import id.nearyou.app.infra.revenuecatapi.PREMIUM_ENTITLEMENT_ID
+import id.nearyou.app.infra.revenuecatapi.ReferralEntitlementGranter
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationDispatcher
 import id.nearyou.data.repository.NotificationType
@@ -14,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -32,7 +37,8 @@ import javax.sql.DataSource
  * Paid events + promotional grants. A grant (Premium given through the RevenueCat API by the
  * referral-grant-worker or the admin panel) arrives as a `NON_RENEWING_PURCHASE` from the
  * `PROMOTIONAL` store, records a `source = 'referral'` event and activates Premium; unknown
- * event types are benign no-ops that record nothing. On `EXPIRATION` the handler also schedules the 72h
+ * event types are benign no-ops that record nothing. An `EXPIRATION` ends Premium only when RevenueCat confirms
+ * that no other period is active; it is asked before the transaction. The handler then also schedules the 72h
  * privacy flip for private profiles (idempotent COALESCE) + emits a
  * `privacy_flip_warning` (while a deletion is pending it extends the window
  * instead and stays silent); purchase/renewal clear any pending flip on
@@ -49,6 +55,7 @@ class SubscriptionService(
     private val clock: () -> Instant = Instant::now,
     // Pool-bounded JDBC dispatcher (docs/11 §3.2); production passes DbDispatchers.db.
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val revenueCat: ReferralEntitlementGranter = NoOpReferralEntitlementGranter,
 ) {
     /** Domain event built by the route after auth + envelope validation. */
     data class IncomingEvent(
@@ -75,7 +82,10 @@ class SubscriptionService(
         data object Ignored : Result
     }
 
+    /** Throws when an `EXPIRATION` cannot be confirmed or the write fails; the route answers 500 and RevenueCat sends it again. */
     suspend fun process(event: IncomingEvent): Result {
+        // Only for an EXPIRATION: the user's events before RevenueCat was asked.
+        var eventsWhenAsked: Int? = null
         val transition =
             when (event.type.uppercase()) {
                 // Re-activation clears any pending privacy flip (re-subscribe cancels the downgrade).
@@ -91,17 +101,26 @@ class SubscriptionService(
                         billingIssueBody(),
                         PrivacyFlipAction.NONE,
                     )
-                // Any EXPIRATION is terminal regardless of expiration_reason
-                // (docs/01 § Payment Stack: "only EXPIRATION flips to free"). It also
-                // schedules the 72h privacy flip for private profiles (privacy-flip-worker).
-                "EXPIRATION" ->
-                    Transition(
-                        "expiration",
-                        STATUS_FREE,
-                        NotificationType.SUBSCRIPTION_EXPIRED,
-                        EMPTY_BODY,
-                        PrivacyFlipAction.SCHEDULE_IF_PRIVATE,
-                    )
+                "EXPIRATION" -> {
+                    eventsWhenAsked =
+                        withContext(dbDispatcher) {
+                            dataSource.connection.use { repository.countStatusEvents(it, event.userId) }
+                        }
+                    if (hasAnotherPeriod(event)) {
+                        // Same as a renewal: it also repairs an account that was set to Free too early.
+                        Transition("expiration", STATUS_PREMIUM_ACTIVE, null, EMPTY_BODY, PrivacyFlipAction.CLEAR)
+                    } else {
+                        // Terminal regardless of expiration_reason (docs/01 § Payment Stack). It also
+                        // schedules the 72h privacy flip for private profiles (privacy-flip-worker).
+                        Transition(
+                            "expiration",
+                            STATUS_FREE,
+                            NotificationType.SUBSCRIPTION_EXPIRED,
+                            EMPTY_BODY,
+                            PrivacyFlipAction.SCHEDULE_IF_PRIVATE,
+                        )
+                    }
+                }
                 // CANCELLATION keeps the user premium until the period ends — no status
                 // change, and it neither schedules nor clears a privacy flip.
                 "CANCELLATION" -> Transition("cancellation", null, null, EMPTY_BODY, PrivacyFlipAction.NONE)
@@ -154,6 +173,10 @@ class SubscriptionService(
                                 conn.rollback()
                                 Result.Duplicate
                             } else {
+                                // applyStatus holds the user's row, so no other event can slip in after this count.
+                                if (eventsWhenAsked?.let { it + 1 != repository.countStatusEvents(conn, event.userId) } == true) {
+                                    unconfirmed(event, "another_event_meanwhile")
+                                }
                                 transition.notificationType?.let { type ->
                                     notifications.emit(
                                         conn = conn,
@@ -209,6 +232,40 @@ class SubscriptionService(
         // EXPIRATION dispatches two (subscription_expired + privacy_flip_warning).
         emittedIds.forEach(dispatcher::dispatch)
         return result
+    }
+
+    /**
+     * RevenueCat sends one `EXPIRATION` per period, and a user can have several at once (a paid plan and a grant,
+     * two grants). Only RevenueCat knows whether another one is active: `subscription_events` marks no refund and
+     * no revoked grant. Throws when it gives no usable answer, so that the event is sent again.
+     */
+    private suspend fun hasAnotherPeriod(event: IncomingEvent): Boolean =
+        when (val answer = revenueCat.readEntitlement(event.userId.toString(), PREMIUM_ENTITLEMENT_ID)) {
+            EntitlementAnswer.Ended -> false
+            EntitlementAnswer.NotConfigured -> {
+                log.warn("event=revenuecat_not_configured rc_event_id={}", event.revenuecatEventId)
+                false
+            }
+            is EntitlementAnswer.Active -> {
+                // RevenueCat updates the customer apart from the event. An answer from before the end names this period.
+                // Without a purchase moment there is nothing to compare.
+                val endedPeriod = event.entitlementStart?.truncatedTo(ChronoUnit.SECONDS)
+                if (endedPeriod == null || answer.purchasedAt == endedPeriod) {
+                    unconfirmed(event, "ended_period_still_active")
+                }
+                log.info("event=revenuecat_premium_continues user_id={} rc_event_id={}", event.userId, event.revenuecatEventId)
+                true
+            }
+            is EntitlementAnswer.Failed -> unconfirmed(event, answer.reason)
+        }
+
+    private fun unconfirmed(
+        event: IncomingEvent,
+        reason: String,
+    ): Nothing {
+        // No user id: error lines go to Sentry (backend-error-reporting).
+        log.error("event=revenuecat_premium_unconfirmed rc_event_id={} reason={}", event.revenuecatEventId, reason)
+        error("RevenueCat did not confirm that Premium ended")
     }
 
     private fun ignored(event: IncomingEvent): Result {
