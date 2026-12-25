@@ -10,7 +10,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.app.ui.components.UserRow
@@ -98,7 +98,7 @@ fun NewMessageScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = isRefreshing,

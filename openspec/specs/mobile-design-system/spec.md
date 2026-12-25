@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`mobile-design-system` is the cross-cutting Material 3 substrate contract for `:mobile:app` — the durable, screen-agnostic rules every authenticated screen inherits so that atomic per-screen changes stay visually and architecturally sound instead of each reinventing (and drifting on) its own layout, loading, icon, and copy conventions. It governs: single-`Scaffold` window-inset ownership (the app shell owns the only inset-applying `Scaffold`, running edge-to-edge; all section/feed/screen content is inset-free; the guest home is a second shell under the same rule, never composed together with the first), the Material 3 icon set as the canonical navigation/action/card affordance (bundled vector drawables, not placeholder dots), the one 48 dp top bar component, how bottom sheets open and close, readable bottom-bar icons and tab labels in both states, the canonical list loading/refresh pattern (initial-load skeleton vs. refresh-over-retained-content, never two progress indicators), the shared list pieces (flat rows with a thin line, the compact user row, and one look for empty, failed and read-limit states, centered between the tabs and the bottom bar), relative-age time labels for post, reply and notification times (`relativeAgeLabel` since `mobile-relative-age-timestamps`: a compact "5 mnt" / "2 j" / "Kemarin" / "3 hr" / date form and a sentence "5 menit lalu" form, re-read once a minute while visible), and the single-language Bahasa Indonesia rule. Future screen capabilities (profile, following feed, chat, search, settings) MODIFY-by-consuming these requirements rather than re-deriving them; the human-readable companion is `docs/03-UX-Design.md` § "Material 3 Design System / Foundation".
+`mobile-design-system` is the cross-cutting Material 3 substrate contract for `:mobile:app` — the durable, screen-agnostic rules every authenticated screen inherits so that atomic per-screen changes stay visually and architecturally sound instead of each reinventing (and drifting on) its own layout, loading, icon, and copy conventions. It governs: single-`Scaffold` window-inset ownership (the app shell owns the only inset-applying `Scaffold`, running edge-to-edge; all section/feed/screen content is inset-free; the guest home is a second shell under the same rule, never composed together with the first), the Material 3 icon set as the canonical navigation/action/card affordance (bundled vector drawables, not placeholder dots), the one 48 dp top bar component, how bottom sheets open and close, readable bottom-bar icons and tab labels in both states, the canonical list loading/refresh pattern (initial-load skeleton vs. refresh-over-retained-content, never two progress indicators), the shared list pieces (flat rows with a thin line, the compact user row, and one look for empty, failed and read-limit states, centered between the tabs and the bottom bar), the one snackbar host that TalkBack and VoiceOver announce, relative-age time labels for post, reply and notification times (`relativeAgeLabel` since `mobile-relative-age-timestamps`: a compact "5 mnt" / "2 j" / "Kemarin" / "3 hr" / date form and a sentence "5 menit lalu" form, re-read once a minute while visible), and the single-language Bahasa Indonesia rule. Future screen capabilities (profile, following feed, chat, search, settings) MODIFY-by-consuming these requirements rather than re-deriving them; the human-readable companion is `docs/03-UX-Design.md` § "Material 3 Design System / Foundation".
 ## Requirements
 ### Requirement: The app shell owns a single Scaffold and window insets
 
@@ -412,4 +412,39 @@ A small text action beside other content (Ikuti / Mengikuti, Edit Profil, Simpan
 
 - **WHEN** a pill button is shown at font scale 1.0
 - **THEN** it is 36 dp high AND its touch target is at least 48 dp high
+
+### Requirement: Every snackbar is announced by TalkBack and VoiceOver
+
+Every snackbar in `:mobile:app` SHALL be shown by the shared `NearYouSnackbarHost` (`ui/components/NearYouSnackbarHost.kt`). The host SHALL wrap the Material 3 `SnackbarHost` and draw the Material 3 `Snackbar` in its default look. The message text itself SHALL be a polite live region, because Compose for iOS announces a live region only when the node has a label of its own, and the box on which Material sets one has none. A message SHALL be spoken once each time it is shown.
+
+When the shown snackbar has an action label or a close button, the host SHALL draw them, and a tap SHALL perform the action or dismiss the snackbar.
+
+No other file of `:mobile:app` SHALL use the Material 3 `SnackbarHost` or `Snackbar` directly, nor `BottomSheetScaffold`, which brings that host by default.
+
+#### Scenario: The message text is the live region
+
+- **WHEN** a snackbar with "Pilihan tersimpan" is shown by the shared host
+- **THEN** the text node "Pilihan tersimpan" is visible AND is itself a polite live region, not only a box around it
+
+#### Scenario: The look is Material's
+
+- **WHEN** the same message with an action and a close button is shown once by the shared host and once by the Material host with its default snackbar
+- **THEN** both draw the same pixels
+
+#### Scenario: An action and a close button still work
+
+- **GIVEN** a snackbar with the action "Coba lagi" and a close button
+- **WHEN** the user taps "Coba lagi", or on a second showing the close button
+- **THEN** `showSnackbar` returns `ActionPerformed`, and `Dismissed` for the second
+
+#### Scenario: No screen uses the Material host
+
+- **WHEN** the main source sets of `:mobile:app` are scanned without their comments
+- **THEN** only `NearYouSnackbarHost.kt` names the Material 3 `SnackbarHost`, `Snackbar` or `BottomSheetScaffold`
+
+#### Scenario: TalkBack speaks a message once
+
+- **GIVEN** TalkBack is on
+- **WHEN** a snackbar is shown, and then another one
+- **THEN** TalkBack speaks each message once
 

@@ -135,6 +135,7 @@ This is the shape the code actually has (2026-10-03 audit § 1: 60 of the files 
 - **Bars come from `ui/components/`** (registered by `compact-shell-bars`): `NearYouTopBar` with `TopBarTitle` or `TopBarLogo` for every top bar, `SectionBar` for the bottom bar, and `HidingBars` with `rememberHidingBars()` for bars that make room while a feed is read. A list takes part through `PostFeedList` and `LocalHidingBars`; no screen connects its own nested scroll for this. Existing Material top bars move over in the change that restyles their screen.
 - **Small text actions are `PillButton`** (registered by `compact-profile-and-search`): 36 dp at normal text size, growing with the text, with a 48 dp target; filled for the one main action, outlined otherwise. Users: `FollowToggle`, "Edit Profil", "Simpan" in Edit Profil and in Edit postingan, "Posting".
 - **Sheets and dialogs are the Material 3 components**: `AlertDialog` for a decision or a cap (frame 18), and for a short contextual panel (frames 9, 22 and 25) `NearYouBottomSheet`, which is `ModalBottomSheet` with the app's timing. User: the radius sheet; the guest login wall and the other plain sheets move to it when their look is next changed.
+- **Snackbars are shown by `NearYouSnackbarHost`** (registered by `announce-snackbars`): Material's host and look, with the live region on the message text. Material puts it on a box without a label, and Compose for iOS then announces nothing. `SnackbarHostSourceGuardTest` fails on a direct use of Material's `SnackbarHost`, `Snackbar` or `BottomSheetScaffold`. Any other text that appears by itself and must be announced needs its live region on the text too.
 - Admin-panel counterpart of this rule: § 3.6.
 
 ## 3. Backend architecture contract (`:backend:ktor` + `:infra:*`)
@@ -191,7 +192,7 @@ This is the shape the code actually has (2026-10-03 audit § 1: 60 of the files 
 
 ### Pattern Registry (anti-patchwork mechanism)
 
-The canonical pattern per concern is the one in this doc (state §2.2, nav §2.3, data §2.6, backend layering §3.1, UI substrate → `mobile-design-system` spec). **A change that wants a DIFFERENT pattern for a listed concern MUST amend this doc in the same PR with the rationale — no silent second patterns.** Reviewers treat an unexplained pattern fork as a blocking finding. This is the enforcement seam that prevents "component added later doesn't fit the skeleton built earlier".
+The canonical pattern per concern is the one in this doc (state §2.2, nav §2.3, data §2.6, backend layering §3.1, UI substrate → `mobile-design-system` spec, with its shared components in §2.1 and §2.8, such as the one snackbar host). **A change that wants a DIFFERENT pattern for a listed concern MUST amend this doc in the same PR with the rationale — no silent second patterns.** Reviewers treat an unexplained pattern fork as a blocking finding. This is the enforcement seam that prevents "component added later doesn't fit the skeleton built earlier".
 
 ## 5. Definition of Done (every product change)
 

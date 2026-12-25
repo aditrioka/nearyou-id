@@ -13,7 +13,8 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * The close affordance of a full-screen dialog surface (the M3 `TopAppBar` `navigationIcon` slot): the
  * `ic_action_clear` ✕ glyph, described "Tutup" (`cta_close`), in an M3 [IconButton]. One shared composable for
- * the post composer, Edit Profil, and the paywall (docs/11 § 4 rule of three, #623). It takes the ambient
+ * the post composer, Edit Profil, and the paywall (docs/11 § 4 rule of three, #623), and the close button that
+ * [NearYouSnackbarHost] draws when a snackbar asks for one. It takes the ambient
  * content color, like its sibling [BackNavigationIcon]. The host passes its own test tag through [modifier].
  */
 @Composable
