@@ -342,19 +342,19 @@ class AgeGateScreenTest {
     @Test
     @Config(qualifiers = "w360dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeText_keepsTheHeadlineWhole_inTheCalendarAndWhenTyping() {
+    fun largeText_keepsTheHeadlineWhole_inEveryView() {
         installKoin()
         runComposeUiTest {
             show(fontScale = 2f)
-            val openAnotherView =
+            val views =
                 listOf(
+                    { onNodeWithTag(DOB_YEARS_TAG).assertIsDisplayed() },
                     { onNodeWithText("1998").performClick() },
                     { onNodeWithContentDescription("Ketik tanggal").performClick() },
                 )
-            openAnotherView.forEach { open ->
+            views.forEach { open ->
                 onNodeWithText(DOB_LABEL).performClick()
                 open()
-                onNodeWithTag(DOB_YEARS_TAG).assertDoesNotExist()
                 val results = mutableListOf<TextLayoutResult>()
                 onNodeWithText("Tanggal yang dipilih", useUnmergedTree = true)
                     .assertIsDisplayed()

@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.nearyou.resources.generated.resources.Res
@@ -122,7 +123,14 @@ internal fun DobPickerDialog(
         } else {
             val body = MaterialTheme.typography.bodyLarge
             val size = with(LocalDensity.current) { minOf(body.fontSize.toDp(), MAX_CALENDAR_TEXT).toSp() }
-            MaterialTheme(typography = MaterialTheme.typography.copy(bodyLarge = body.copy(fontSize = size, letterSpacing = 0.sp))) {
+            val inCalendar =
+                if (state.displayMode == DisplayMode.Picker) {
+                    // The font's own line height: a taller line pushes the number down in the circle of a chosen day or year.
+                    body.copy(fontSize = size, lineHeight = TextUnit.Unspecified, letterSpacing = 0.sp)
+                } else {
+                    body
+                }
+            MaterialTheme(typography = MaterialTheme.typography.copy(bodyLarge = inCalendar)) {
                 DatePicker(
                     state = state,
                     // At large text the header takes room from the calendar, which would cut off its first and last week.
