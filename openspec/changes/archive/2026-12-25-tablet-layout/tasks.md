@@ -28,7 +28,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 5. Gates
 
-- [ ] 5.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
+- [x] 5.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
 - [x] 5.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
 
 ## 6. Verification (after PRs #759, #761 and #762 are on `main`)
