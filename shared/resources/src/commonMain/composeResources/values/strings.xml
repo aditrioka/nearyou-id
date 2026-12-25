@@ -155,6 +155,10 @@
     <string name="post_edit_title">Edit postingan</string>
     <string name="post_edit_content_placeholder">Ubah isi postingan…</string>
     <string name="cta_save_edit">Simpan</string>
+    <!-- confirm-discard-post-edit: the question before a changed text is lost. Its buttons are the composer's
+         (post_create_discard_confirm / post_create_discard_keep). -->
+    <string name="post_edit_discard_title">Buang perubahan ini?</string>
+    <string name="post_edit_discard_body">Perubahanmu belum disimpan dan akan hilang.</string>
     <string name="post_edit_edited_label" formatted="true">Diedit %1$s</string>
     <string name="post_edit_history_title">Riwayat edit</string>
     <string name="post_edit_history_empty">Belum ada riwayat edit.</string>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -14,32 +15,101 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_create_char_counter
+import id.nearyou.resources.generated.resources.post_create_discard_confirm
+import id.nearyou.resources.generated.resources.post_create_discard_keep
 import id.nearyou.resources.theme.rowMeta
 import id.nearyou.resources.theme.rowSmall
+import id.nearyou.resources.theme.topBarTitle
 import id.nearyou.resources.theme.writingText
 import org.jetbrains.compose.resources.stringResource
 
 /*
  * What the composer, the editor and the reply field share (flat-post-screens, mockup frames 6 and 7).
  */
+
+/**
+ * Leaves a writing screen, and while [asksFirst] asks before the text is lost, as long as it [isTopEntry] of the back
+ * stack. Returns what the ✕ calls; system back and the back gesture do the same. On the dialog, back and a tap outside
+ * keep the text.
+ */
+@Composable
+internal fun leaveAskingFirst(
+    asksFirst: Boolean,
+    isTopEntry: Boolean,
+    title: String,
+    body: String,
+    dialogTag: String,
+    onLeave: () -> Unit,
+): () -> Unit {
+    // Not saveable: after a rotation the text is still there and the question can be asked again.
+    var asking by remember { mutableStateOf(false) }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = isTopEntry && asksFirst,
+        onBackCompleted = { asking = true },
+    )
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            modifier = Modifier.testTag(dialogTag),
+            title = { Text(text = title, style = MaterialTheme.typography.topBarTitle) },
+            text = { Text(text = body) },
+            confirmButton = {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            asking = false
+                            onLeave()
+                        },
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(text = stringResource(Res.string.post_create_discard_confirm), fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = { asking = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(text = stringResource(Res.string.post_create_discard_keep), fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+        )
+    }
+    // Not the top one: this screen is already sliding away, so there is nothing to ask.
+    return { if (asksFirst && isTopEntry) asking = true else onLeave() }
+}
 
 /** Blue while it works, Material's grey while it does not (the default would be a pale blue). */
 @Composable
