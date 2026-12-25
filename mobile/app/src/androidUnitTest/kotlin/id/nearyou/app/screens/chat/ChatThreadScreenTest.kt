@@ -1064,6 +1064,8 @@ class ChatThreadScreenTest {
                     dto("m2", sender = VIEWER, content = "TIGA", createdAt = "2026-06-01T09:13:00Z"),
                     embedDto("m3", postId = "p1", content = "KIRIMANKU", createdAt = "2026-06-01T09:14:00Z").copy(senderId = VIEWER),
                     dto("m4", sender = VIEWER, content = null, createdAt = "2026-06-01T09:15:00Z", redactedAt = "2026-06-01T09:16:00Z"),
+                    embedDto("m5", postId = "p2", content = "LAMA", createdAt = "2026-06-01T09:17:00Z")
+                        .copy(senderId = VIEWER, embeddedPostId = null),
                 ),
                 null,
             ),
@@ -1076,7 +1078,8 @@ class ChatThreadScreenTest {
             assertEquals("Laporkan", partner.getOrNull(SemanticsActions.OnLongClick)?.label)
             val own = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Pesan kamu")
             onNodeWithText("TIGA").assert(own)
-            onNodeWithTag(EMBEDDED_POST_CARD_TAG).assert(own)
+            onNodeWithText("KIRIMANKU").assert(own)
+            onNodeWithText("Post ini sudah dihapus").assert(own)
             onNodeWithTag(CHAT_THREAD_REDACTED_TAG).assert(own)
         }
     }

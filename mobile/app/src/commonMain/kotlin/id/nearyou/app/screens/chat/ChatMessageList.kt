@@ -163,8 +163,9 @@ private fun MessageBubble(
     val bubbleColor = if (ownBubble) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val onBubbleColor = if (ownBubble) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     // The side and the color say who wrote a message; a screen reader hears it from each part of an own bubble.
+    // Merged, because the card of a deleted post is no button and its texts would be read without the state.
     val ownLabel = stringResource(Res.string.chat_message_own)
-    val author = if (row.isOwn) Modifier.semantics { stateDescription = ownLabel } else Modifier
+    val author = if (row.isOwn) Modifier.semantics(mergeDescendants = true) { stateDescription = ownLabel } else Modifier
     val tail = if (endsGroup) 5.dp else 18.dp
     val bubbleShape =
         RoundedCornerShape(

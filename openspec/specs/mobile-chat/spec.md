@@ -1436,7 +1436,7 @@ A pure function SHALL decide whether a message is the last of its group from the
 
 A redacted message SHALL count like any other. A bubble SHALL be at most 76% of the list's width.
 
-The side and the color of a bubble alone SHALL NOT say who wrote it. For a screen reader the text, the placeholder and the shared-post card of an own message SHALL carry the state "Pesan kamu" (`chat_message_own`), and the partner's messages carry none. The long press on a partner's message SHALL be named "Laporkan" (`profile_report_action`).
+The side and the color of a bubble alone SHALL NOT say who wrote it. For a screen reader the text, the placeholder and the shared-post card of an own message SHALL carry the state "Pesan kamu" (`chat_message_own`), and the partner's messages carry none. The long press on a partner's message that is not redacted SHALL be named "Laporkan" (`profile_report_action`).
 
 #### Scenario: Two messages in a row share one time
 - **GIVEN** partner messages at 09.10 and 09.12, then an own message at 09.13
