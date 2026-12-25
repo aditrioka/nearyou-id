@@ -2,6 +2,8 @@ package id.nearyou.app.screens.paywall
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -92,6 +94,8 @@ private const val PURCHASE_ERROR = "Pembayaran gagal. Coba lagi."
 private const val NETWORK_ERROR = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
 private const val RESTORE = "Pulihkan pembelian"
+private const val TERMS = "Ketentuan Layanan"
+private const val PRIVACY = "Kebijakan Privasi"
 private const val RESTORED = "Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini."
 private const val CONTINUE = "Lanjut"
 private const val NOTHING = "Tidak ada langganan Premium aktif di akun Google Play kamu."
@@ -167,8 +171,7 @@ class PaywallScreenTest {
             onNodeWithTag(PAYWALL_UNCONFIGURED_TAG).assertExists()
             onNodeWithText(UNAVAILABLE_TITLE).assertExists()
             // No purchasable price card / CTA in the fail-soft state.
-            onAllNodesWithText(PRICE_MONTHLY).assertCountEquals(0)
-            onAllNodesWithText(RESTORE).assertCountEquals(0)
+            for (gone in listOf(PRICE_MONTHLY, RESTORE, TERMS, PRIVACY)) onNodeWithText(gone).assertDoesNotExist()
         }
     }
 
@@ -285,10 +288,18 @@ class PaywallScreenTest {
 
     private fun ComposeUiTest.show(
         fontScale: Float = 1f,
+        onOpenUri: (String) -> Unit = {},
         onPurchaseComplete: () -> Unit = {},
     ) {
+        val uriHandler =
+            object : UriHandler {
+                override fun openUri(uri: String) = onOpenUri(uri)
+            }
         setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                LocalUriHandler provides uriHandler,
+            ) {
                 KoinContext {
                     NearYouTheme {
                         PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}, onPurchaseComplete = onPurchaseComplete)
@@ -312,7 +323,7 @@ class PaywallScreenTest {
             onNodeWithText(RESTORE).performScrollTo().performClick()
             awaitText(RESTORED)
             onNodeWithTag(PAYWALL_CTA_TAG).assertDoesNotExist()
-            for (gone in listOf(CTA, RESTORE, PRICE_MONTHLY, DISCLOSURE)) onNodeWithText(gone).assertDoesNotExist()
+            for (gone in listOf(CTA, RESTORE, TERMS, PRIVACY, PRICE_MONTHLY, DISCLOSURE)) onNodeWithText(gone).assertDoesNotExist()
             onAllNodesWithText("diperpanjang", substring = true).assertCountEquals(0)
             assertAnnounced(RESTORED)
             assertTrue(session.purchaseConfirmed.value)
@@ -385,30 +396,66 @@ class PaywallScreenTest {
         }
     }
 
-    // mobile-paywall § "No link without a page": no terms or privacy page is published yet (#769).
+    // mobile-paywall § "Each link opens its own page".
     @Test
-    fun noLinkToLegalPagesThatDoNotExist() {
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun eachLegalLink_opensItsOwnPage() {
         installKoin()
+        val opened = mutableListOf<String>()
         runComposeUiTest {
-            show()
-            for (term in listOf("ketentuan", "syarat", "privasi")) {
-                onAllNodesWithText(term, substring = true, ignoreCase = true).assertCountEquals(0)
-            }
+            show(onOpenUri = { opened += it })
+            onNodeWithText(TERMS).performScrollTo().performClick()
+            onNodeWithText(PRIVACY).performScrollTo().performClick()
+            assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
+            onNodeWithText(PRICE_MONTHLY).assertExists()
         }
     }
 
-    // mobile-paywall § "The button can be reached with large text".
+    // mobile-paywall § "No app can open the address": Android's handler throws then.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun withoutAnAppForWebAddresses_aLegalLinkDoesNothing() {
+        installKoin()
+        runComposeUiTest {
+            show(onOpenUri = { throw IllegalArgumentException("Can't open $it.") })
+            onNodeWithText(TERMS).performScrollTo().performClick()
+            onNodeWithText(PRIVACY).performScrollTo().performClick()
+            onNodeWithText(PRICE_MONTHLY).assertExists()
+        }
+    }
+
+    // mobile-paywall § "The links stay while a payment is pending".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun whileAPaymentIsPending_theLegalLinksStay() {
+        installKoin(purchaseResult = PurchaseResult.Pending)
+        runComposeUiTest {
+            show()
+            onNodeWithTag(PAYWALL_CTA_TAG).performClick()
+            awaitText(PENDING)
+            onNodeWithText(RESTORE).assertDoesNotExist()
+            onNodeWithText(TERMS).performScrollTo().assertIsDisplayed()
+            onNodeWithText(PRIVACY).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    // mobile-paywall § "The button can be reached with large text" and "The links can be reached with large text".
     @Test
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeText_theRestoreButtonCanBeReached() {
+    fun largeText_theRestoreButtonAndTheLegalLinksCanBeReached() {
         installKoin()
         runComposeUiTest {
             show(fontScale = 2f)
-            onNodeWithText(RESTORE).performScrollTo()
-            assertWhollyShown(RESTORE)
-            val height = onNodeWithTag(PAYWALL_RESTORE_TAG).getUnclippedBoundsInRoot().let { it.bottom - it.top }
-            assertTrue(height.value >= 48f, "touch target of $height")
+            for (text in listOf(RESTORE, TERMS, PRIVACY)) {
+                onNodeWithText(text).performScrollTo()
+                assertWhollyShown(text)
+                val height = onNodeWithText(text).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+                assertTrue(height.value >= 48f, "touch target of $height for $text")
+            }
         }
     }
 
@@ -481,6 +528,8 @@ class PaywallScreenTest {
             onNodeWithText(UNAVAILABLE_TITLE).assertDoesNotExist()
             onNodeWithTag(PAYWALL_CTA_TAG).assertDoesNotExist()
             onNodeWithTag("paywall_card_monthly").assertDoesNotExist()
+            onNodeWithText(TERMS).assertDoesNotExist()
+            onNodeWithText(PRIVACY).assertDoesNotExist()
             onAllNodesWithText("diperpanjang", substring = true).assertCountEquals(0)
 
             fake.setOfferings(loadedOfferings())
@@ -575,6 +624,47 @@ class PaywallScreenTest {
             awaitText(NOTHING)
             waitForIdle()
             assertWhollyShown(NOTHING)
+        }
+    }
+
+    // mobile-paywall § "The links can be reached with large text", landscape.
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inALowWindow_theLegalLinksCanBeReached() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            assertLegalLinksInAPageThatScrollsAsAWhole()
+        }
+    }
+
+    // The same on a narrow phone, where a price moves below its plan and the second link below the first: the page must
+    // count those rows, or the footer covers the end of the content.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextWhileAPaymentIsPending_theLegalLinksCanBeReached() {
+        installKoin(purchaseResult = PurchaseResult.Pending)
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithTag(PAYWALL_CTA_TAG).performClick()
+            awaitText(PENDING)
+            assertLegalLinksInAPageThatScrollsAsAWhole()
+        }
+    }
+
+    /** Moves only the scroll of the whole page: `performScrollTo` would move the content's own and hide a cut-off link. */
+    private fun ComposeUiTest.assertLegalLinksInAPageThatScrollsAsAWhole() {
+        val window = onRoot().getUnclippedBoundsInRoot().bottom
+        for (text in listOf(TERMS, PRIVACY)) {
+            val link = onNodeWithText(text).getUnclippedBoundsInRoot()
+            assertTrue((link.bottom - link.top).value >= 48f, "$text is too low to tap")
+            onAllNodes(hasScrollAction()).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) {
+                it(0f, (link.bottom - window).value + 1f) // mdpi: 1 px is 1 dp
+            }
+            waitForIdle()
+            assertWhollyShown(text)
         }
     }
 

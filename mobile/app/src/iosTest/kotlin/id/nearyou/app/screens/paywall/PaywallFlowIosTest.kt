@@ -1,5 +1,8 @@
 package id.nearyou.app.screens.paywall
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +36,8 @@ private const val UNAVAILABLE_TITLE = "Premium belum tersedia"
 private const val SUBHEAD_CHAT_CAP = "Kirim pesan tanpa batas" // cap-upsell-parity: paywall_subhead_chat_cap
 private const val SUBHEAD_TIMELINE_CAP = "Baca timeline tanpa batas" // #516: paywall_subhead_timeline_cap
 private const val RESTORE = "Pulihkan pembelian"
+private const val TERMS = "Ketentuan Layanan"
+private const val PRIVACY = "Kebijakan Privasi"
 private const val PENDING = "Pembayaran sedang diproses. Premium aktif setelah pembayaran dikonfirmasi."
 
 /**
@@ -145,6 +150,30 @@ class PaywallFlowIosTest {
         }
     }
 
+    // mobile-paywall § "Each link opens its own page".
+    @Test
+    fun eachLegalLink_opensItsOwnPage() {
+        installKoin(loadedOfferings())
+        val opened = mutableListOf<String>()
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides recorder) {
+                    KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(TERMS).performScrollTo().performClick()
+            onNodeWithText(PRIVACY).performScrollTo().performClick()
+        }
+        assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
+    }
+
     private fun loadedOfferings(): OfferingsResult.Loaded =
         OfferingsResult.Loaded(
             listOf(
@@ -189,6 +218,9 @@ class PaywallFlowIosTest {
             onNodeWithText(UNAVAILABLE_TITLE).assertExists()
             // mobile-paywall § "An iOS build without a key offers no restore".
             onNodeWithText(RESTORE).assertDoesNotExist()
+            // mobile-paywall § "Nothing to buy, no links".
+            onNodeWithText(TERMS).assertDoesNotExist()
+            onNodeWithText(PRIVACY).assertDoesNotExist()
         }
     }
 
