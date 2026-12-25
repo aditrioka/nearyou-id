@@ -54,6 +54,7 @@ class PostEditRepository(
                     likeCount = result.post.likeCount,
                     replyCount = result.post.replyCount,
                     imageUrl = result.post.imageUrl,
+                    cityName = result.post.cityName,
                 )
             // Graceful degradation: a non-200 OR transport failure both leave post-detail on its nav payload.
             SinglePostApiResult.Unavailable -> PostRefreshOutcome.Unavailable

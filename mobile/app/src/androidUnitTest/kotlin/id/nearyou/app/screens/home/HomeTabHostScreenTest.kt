@@ -90,6 +90,7 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.post.POST_CONTENT_FIELD_TAG
+import id.nearyou.app.screens.post.POST_CREATE_CLOSE_TAG
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -199,6 +200,7 @@ class HomeTabHostScreenTest {
         isPremium: Boolean = false,
         // Holds the self read back, so the tier stays unknown.
         tierGate: CompletableDeferred<Unit>? = null,
+        createPostFlow: CreatePostFlow = FakeCreatePostFlow(),
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         nearbyFake = FakeNearbyTimelineFlow(nearbyOutcome)
@@ -219,7 +221,7 @@ class HomeTabHostScreenTest {
                     }
                     // The FAB appends PostCreationRoute, whose screen injects the CreatePostFlow seam plus
                     // (image-attached-posts) the image-attach + Premium-gate seams.
-                    single<CreatePostFlow> { FakeCreatePostFlow() }
+                    single<CreatePostFlow> { createPostFlow }
                     single<ImagePicker> { FakeImagePicker() }
                     single<ImageUploader> { FakeImageUploadRepository() }
                     single<ProfileFlow> { FakeProfileFlow(selfProfile(isPremium = isPremium)).apply { loadGate = tierGate } }
@@ -821,6 +823,55 @@ class HomeTabHostScreenTest {
             // The Global tab-tap animation may or may not compose the Following page in passing (0 or 1 loads),
             // but a post must never add a Following re-fetch on top of that.
             assertTrue(followingFake.loadInvocationCount <= 1, "Following is never refreshed by a post")
+        }
+    }
+
+    // mobile-post-creation § "A post that arrives after the composer closed refreshes the feeds".
+    @Test
+    fun aPostThatArrivesAfterTheComposerClosed_reFetchesTheFeedOnce() = aLatePostReFetchesTheFeedOnce(whileClosing = false)
+
+    // § "A post that arrives while the composer slides away refreshes the feeds": its screen reads no state any more, and
+    // its ViewModel is not cleared yet.
+    @Test
+    fun aPostThatArrivesWhileTheComposerCloses_reFetchesTheFeedOnce() = aLatePostReFetchesTheFeedOnce(whileClosing = true)
+
+    private fun aLatePostReFetchesTheFeedOnce(whileClosing: Boolean) {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(createPostFlow = FakeCreatePostFlow(gate = gate))
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithContentDescription(FAB_POST).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithText(FAB_POST).performClick()
+            waitForIdle()
+            val closeButtonX = { onNodeWithTag(POST_CREATE_CLOSE_TAG).getUnclippedBoundsInRoot().left }
+            val atRest = closeButtonX()
+            if (whileClosing) mainClock.autoAdvance = false
+            onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            if (whileClosing) {
+                for (frame in 1..10) {
+                    if (closeButtonX() > atRest) break
+                    mainClock.advanceTimeByFrame()
+                    waitForIdle()
+                }
+                assertTrue(closeButtonX() > atRest, "the composer is sliding away")
+            } else {
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isEmpty() }
+            }
+            waitForIdle()
+            assertEquals(1, nearbyFake.loadInvocationCount, "nothing has arrived yet")
+
+            gate.complete(Unit)
+            waitForIdle()
+            if (whileClosing) {
+                onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists("the answer came before the composer was gone")
+                mainClock.autoAdvance = true
+            }
+            waitUntil(timeoutMillis = 5_000) { nearbyFake.loadInvocationCount == 2 }
+            waitForIdle()
+            assertEquals(2, nearbyFake.loadInvocationCount)
         }
     }
 

@@ -129,8 +129,8 @@ The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/comm
 
 The screen's outbound requests are:
 
-- the like (`/like`, `/likes/count`) and reply (`/replies`) sub-resources, including the own-reply `DELETE /replies/{reply_id}`;
-- the resume-time single-post **freshness read** (`mobile-post-editing`). It refreshes the displayed content and the author's Premium flag (§ "The post header shows the Premium badge next to a Premium author's name"), brings the like state, both counts and the image (§ "The freshness read brings the like state, the counts and the image"), and resolves `editedAt` / `isAuthor` / `authorUserId` / `followedByViewer`. It is issued by `PostDetailViewModel`, and a failure degrades silently to the payload;
+- the like (`/like`) and reply (`/replies`) sub-resources, including the own-reply `DELETE /replies/{reply_id}`;
+- the resume-time single-post **freshness read** (`mobile-post-editing`). It refreshes the displayed content and the author's Premium flag (§ "The post header shows the Premium badge next to a Premium author's name"), brings the like state, both counts and the image (§ "The freshness read brings the like state, the counts and the image") and a missing city (§ "The freshness read brings a missing city"), and resolves `editedAt` / `isAuthor` / `authorUserId` / `followedByViewer`. It is issued by `PostDetailViewModel`, and a failure degrades silently to the payload;
 - the header follow toggle's `POST` / `DELETE /api/v1/follows/{authorUserId}`, issued only on a tap (§ "Post header shows a follow toggle on another author's post");
 - at most one self-identity read, `GET /api/v1/users/{selfUserId}`, issued only when the session's self-identity cache has no entry for the signed-in user (§ "Reply composer leads with the viewer's own avatar").
 
@@ -147,7 +147,7 @@ As of `post-detail-tap-to-profile`, the identity row IS a tap target once the si
 
 - **GIVEN** a Ktor `MockEngine` capturing all outbound requests, wired into the composed `PostDetailScreen`
 - **WHEN** the screen loads and renders its header
-- **THEN** the header paints from the route payload without waiting on any single-post GET; the captured post-scoped requests are limited to `/like`, `/likes/count`, `/replies`, and the resume-time freshness read `GET /api/v1/posts/{id}` (`mobile-post-editing`) — the follow toggle and the self-identity read are not post-scoped and do not delay the header
+- **THEN** the header paints from the route payload without waiting on any single-post GET; the captured post-scoped requests are limited to `/like`, `/replies`, and the resume-time freshness read `GET /api/v1/posts/{id}` (`mobile-post-editing`) — the follow toggle and the self-identity read are not post-scoped and do not delay the header
 
 #### Scenario: Header renders the author display identity from the payload
 
@@ -197,10 +197,7 @@ A `RateLimited` like SHALL surface the Free like-cap upsell as the shared `Daily
 - "Tutup" / scrim / back / the countdown auto-dismiss SHALL clear the rate-limited state.
 - "Aktifkan Premium" SHALL clear it AND invoke the screen's hoisted `onActivatePremium(PaywallEntry.LIKE_CAP)`, which `appEntryProvider` wires to push `PaywallRoute(LIKE_CAP)` onto the root back stack. The screen stays navigation-free.
 
-The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL also fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`), with two limits:
-
-- The answer SHALL be shown only while no number is known and the viewer has not pressed like. It comes without a like state, so it may be older than the viewer's like. A known number is corrected by the freshness read (§ "The freshness read brings the like state, the counts and the image").
-- A failed fetch SHALL keep the number it has; without one, no number is shown and the toggle stays functional.
+The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. After that only the freshness read brings it (§ "The freshness read brings the like state, the counts and the image"). The screen SHALL NOT ask for the count in a request of its own (`GET /api/v1/posts/{post_id}/likes/count`), because the freshness read already carries the same number, together with the like state it belongs to. Without a known number no number is shown, and the toggle stays functional.
 
 A flip SHALL change the number by one, and the revert of a failed toggle SHALL change it back, also when a count arrived in between.
 
@@ -230,27 +227,21 @@ A flip SHALL change the number by one, and the revert of a failed toggle SHALL c
 
 #### Scenario: The card's like count is there on the first paint
 
-- **GIVEN** a route payload with `likeCount = 12` AND a count fetch that has not answered yet
+- **GIVEN** a route payload with `likeCount = 12` AND a freshness read that has not answered yet
 - **WHEN** the detail surface renders
 - **THEN** the like affordance shows "12" and is announced as "Suka, 12 suka"
 
-#### Scenario: The fetched like count fills in a missing number
+#### Scenario: The like count needs no request of its own
 
-- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count`
-- **WHEN** the screen loads without a `likeCount` in the route payload, and again with `likeCount = 12`
-- **THEN** the like affordance shows "42" in the first AND "12" in the second, until the freshness read answers
+- **GIVEN** a `MockEngine` that captures every request
+- **WHEN** the screen loads, with and without a `likeCount` in the route payload
+- **THEN** no request goes to `/api/v1/posts/{post_id}/likes/count`
 
-#### Scenario: A failed count fetch keeps what is known
+#### Scenario: The like works without a known count
 
-- **GIVEN** a count fetch that fails
+- **GIVEN** a freshness read that fails
 - **WHEN** the screen loads with `likeCount = 12`, and again with `likeCount = null`
 - **THEN** the first shows "12" AND the second shows no number AND the like toggle works in both
-
-#### Scenario: A late count does not undo the tap
-
-- **GIVEN** a route payload with `likeCount = 12`, not liked, AND a count fetch in flight
-- **WHEN** the viewer taps like and the fetch then answers 12
-- **THEN** the like affordance shows "13"
 
 #### Scenario: A count that arrives during a failing tap leaves the right number
 
@@ -451,7 +442,7 @@ Replies can only be written on post-detail, so this is the Free reply cap's sole
 
 ### Requirement: Every fetch outcome maps to exactly one sealed member with no generic fallthrough
 
-Each post-detail operation SHALL map every HTTP status + transport-failure type to exactly one member of its sealed outcome type. The operations are: like toggle, reply post, replies list, like count, and — as of `post-detail-vm-reply-delete-restyle` — own-reply delete. The mapping is keyed on the HTTP **status code** (and the parsed `error.code` only where the backend distinguishes by code), with no generic "load failed" / "submit failed" wildcard branch.
+Each post-detail operation SHALL map every HTTP status + transport-failure type to exactly one member of its sealed outcome type. The operations are: like toggle, reply post, replies list, and — as of `post-detail-vm-reply-delete-restyle` — own-reply delete. The mapping is keyed on the HTTP **status code** (and the parsed `error.code` only where the backend distinguishes by code), with no generic "load failed" / "submit failed" wildcard branch.
 
 The reply delete maps `204` → `ReplyDeleteOutcome.Deleted` and every other status + transport failure → the single retryable `ReplyDeleteOutcome.NetworkError`. The backend route never emits `403` / `404` / `429` by contract (`post-replies` § "DELETE replies — author-only soft-delete, idempotent 204"; § "DELETE … is NOT rate-limited"), so no member is invented for them.
 
@@ -459,7 +450,7 @@ HTTP `401` SHALL be delegated to the shipped `Auth` `refreshTokens` (terminal 40
 
 #### Scenario: Each operation enumerates its statuses with no wildcard
 
-- **WHEN** inspecting the repository's result mapping for the like, reply-post, replies-list, like-count, and reply-delete operations
+- **WHEN** inspecting the repository's result mapping for the like, reply-post, replies-list, and reply-delete operations
 - **THEN** each maps its happy status (`204`/`201`/`200`/`204`) and its failure statuses to exactly one sealed member with NO `else`/wildcard emitting a generic copy (the like / reply-post operations map `429`, `404`, and `5xx`/IO distinctly; the delete maps every non-`204` to its single retryable member, per the backend contract); `401` is delegated to the `Auth` plugin (not mapped)
 
 #### Scenario: CancellationException is rethrown
@@ -543,7 +534,7 @@ The session `selfUserId` itself is NOT projected. `PostDetailUiState` carries on
 
 ### Requirement: Test coverage for the screen, projection, wire, and iOS flow
 
-The change SHALL ship: (1) a Robolectric `PostDetailScreenTest` (`mobile/app/src/androidUnitTest/...`) covering the header render (no PII / no coordinates), the replies list states, the like toggle (optimistic + 429 upsell + count), and the reply composer (counter, 280-disable, 201 local-append, 429 upsell, error banners) via a `FakePostDetailFlow` — ADDED to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) commonTest tests for the pure `PostDetailUiState` projection, the reply code-point counter, and the `PostDetailRoute` serialized round-trip; (3) MockEngine-backed ApiClient/Repository tests verifying the like POST/DELETE→204 mapping, the `GET /likes/count` parse, the reply POST `201`→`ReplyDto` parse against the shipped snake_case wire, the camelCase `nextCursor` negative-guard, the replies-list parse + retained-not-consumed cursor, and each status→outcome; (4) an iosTest flow test mirroring `NearbyTimelineFlowIosTest`.
+The change SHALL ship: (1) a Robolectric `PostDetailScreenTest` (`mobile/app/src/androidUnitTest/...`) covering the header render (no PII / no coordinates), the replies list states, the like toggle (optimistic + 429 upsell + count), and the reply composer (counter, 280-disable, 201 local-append, 429 upsell, error banners) via a `FakePostDetailFlow` — ADDED to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) commonTest tests for the pure `PostDetailUiState` projection, the reply code-point counter, and the `PostDetailRoute` serialized round-trip; (3) MockEngine-backed ApiClient/Repository tests verifying the like POST/DELETE→204 mapping, the reply POST `201`→`ReplyDto` parse against the shipped snake_case wire, the camelCase `nextCursor` negative-guard, the replies-list parse + retained-not-consumed cursor, and each status→outcome; (4) an iosTest flow test mirroring `NearbyTimelineFlowIosTest`.
 
 #### Scenario: Test classes exist and are discoverable
 
@@ -824,7 +815,7 @@ Replies cursor load-more is **no longer deferred** — it is implemented per the
 
 ### Requirement: PostDetailViewModel owns all post-detail work with cancel-safe writes
 
-Every post-detail network operation SHALL be launched by `PostDetailViewModel` (`viewModelScope`). This covers the like toggle, the like-count read, the reply POST, the own-reply DELETE, the resume-time single-post freshness read, the session self-id read (`SelfUserIdProvider`), the replies first page, the replies load-more, report submission, block submission and the own-post DELETE (`mobile-post-deletion`). `PostDetailScreen` and its split-out composable files SHALL NOT launch any of them from a composition scope: no `rememberCoroutineScope()`-launched repository call, and no `LaunchedEffect` whose body calls a repository / flow.
+Every post-detail network operation SHALL be launched by `PostDetailViewModel` (`viewModelScope`). This covers the like toggle, the reply POST, the own-reply DELETE, the resume-time single-post freshness read, the session self-id read (`SelfUserIdProvider`), the replies first page, the replies load-more, report submission, block submission and the own-post DELETE (`mobile-post-deletion`). `PostDetailScreen` and its split-out composable files SHALL NOT launch any of them from a composition scope: no `rememberCoroutineScope()`-launched repository call, and no `LaunchedEffect` whose body calls a repository / flow.
 
 One exception remains: the `mobile-post-editing` "Riwayat edit" overlay (`EditHistorySheet.kt`, its own file and capability) still loads the edit history from its own composition. Moving it into a ViewModel is tracked by [#576](https://github.com/aditrioka/nearyou-id/issues/576).
 
@@ -1323,4 +1314,20 @@ A failed read, and a key that an older server does not send, SHALL keep the curr
 - **GIVEN** a detail that shows a filled heart with 13, 3 replies and an image
 - **WHEN** the freshness read fails, or answers without these four keys
 - **THEN** the detail still shows them AND no error state is rendered
+
+### Requirement: The freshness read brings a missing city
+
+A search result whose by-id read failed (`mobile-search`) opens without a city (`cityName = ""`). When the freshness read answers with a `city_name` that is not empty, the header SHALL show it ("dari <kota>"), without a further request. A failed read, and an answer without a city, SHALL keep the city that is shown.
+
+#### Scenario: A post opened without its city gets it from the read
+
+- **GIVEN** a route payload with `cityName = ""`
+- **WHEN** the freshness read answers with the city "Bandung"
+- **THEN** the header shows "dari Bandung"
+
+#### Scenario: A known city stays
+
+- **GIVEN** a detail that shows the city "Bandung"
+- **WHEN** the freshness read fails, or answers without a city or with an empty one
+- **THEN** the header still shows "Bandung"
 

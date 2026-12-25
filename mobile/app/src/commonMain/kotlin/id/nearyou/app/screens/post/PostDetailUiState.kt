@@ -89,6 +89,8 @@ sealed interface RepliesUiState {
  */
 data class PostDetailUiState(
     val content: String,
+    // The route's city first, then the freshness read's. Empty: not known.
+    val cityName: String = "",
     val editedAtIso: String? = null,
     val isAuthor: Boolean = false,
     val authorUserId: String? = null,

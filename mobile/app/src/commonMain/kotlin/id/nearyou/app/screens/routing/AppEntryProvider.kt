@@ -288,11 +288,10 @@ fun appEntryProvider(
             PostCreationScreen(
                 // The app bar ✕ (#574) leaves without a post: a plain pop, no feed-reload signal.
                 onClose = { backStack.close(PostCreationRoute) },
-                // Raise the post-created signal BEFORE popping, so the HomeRoute entry sees it as it re-enters.
-                onPostCreated = {
-                    postCreated.value = true
-                    backStack.close(PostCreationRoute)
-                },
+                // Comes BEFORE the pop below, so the HomeRoute entry sees the signal as it re-enters, and also when the
+                // composer was closed while the post was on its way.
+                onPosted = { postCreated.value = true },
+                onPostCreated = { backStack.close(PostCreationRoute) },
                 // The composer's two gates name their entry: IMAGE_ATTACH (a Free viewer tapping attach,
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
                 // composer holds no back-stack reference.

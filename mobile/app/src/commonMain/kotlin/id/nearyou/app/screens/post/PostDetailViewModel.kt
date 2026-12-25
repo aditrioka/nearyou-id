@@ -14,7 +14,6 @@ import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
-import id.nearyou.app.post.LikeCountOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
 import id.nearyou.app.post.PostEditFlow
@@ -46,7 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * The NavEntry-scoped state holder for the whole post-detail surface (docs/11 § 2.2), resolved via
  * `viewModel { PostDetailViewModel(route, …) }` keyed to the `PostDetailRoute` entry. As of
  * `post-detail-vm-reply-delete-restyle` it owns EVERY post-detail network operation — the replies list +
- * cursor paging (via the shared [LoadMoreController]), the like toggle + like count, the reply POST, the
+ * cursor paging (via the shared [LoadMoreController]), the like toggle, the reply POST, the
  * own-reply DELETE, the resume-time freshness read ([refreshPost]), the session self-id read, and the
  * report / block submissions — and exposes ONE [uiState] (`stateIn(WhileSubscribed)`) over a single private
  * [VmState] (the `ProfileViewModel` shape). Nothing launches from the composable any more.
@@ -92,6 +91,7 @@ class PostDetailViewModel(
 
     private data class VmState(
         val content: String,
+        val cityName: String,
         val editedAtIso: String? = null,
         val isAuthor: Boolean = false,
         // The post author's UUID from the freshness read — the block target + profile nav arg only.
@@ -143,6 +143,7 @@ class PostDetailViewModel(
         MutableStateFlow(
             VmState(
                 content = route.content,
+                cityName = route.cityName,
                 authorIsPremium = route.authorIsPremium,
                 liked = route.likedByViewer,
                 likeCount = route.likeCount,
@@ -204,12 +205,6 @@ class PostDetailViewModel(
 
     init {
         loadReplies()
-        // Supplies a like count that is not known yet. A known one is corrected by the freshness read, whose count
-        // comes with its like state; this one could be older than the viewer's like.
-        viewModelScope.launch {
-            val count = (flow.likeCount(postId) as? LikeCountOutcome.Available)?.count?.toInt() ?: return@launch
-            state.update { if (it.likeTouched || it.likeCount != null) it else it.copy(likeCount = count) }
-        }
         // A text this screen does not show yet: a save that ended after the editor was closed. "Diedit" comes with a new
         // read, of this screen or of another open one for the same post. A read of its own holds what is already shown.
         viewModelScope.launch {
@@ -249,9 +244,9 @@ class PostDetailViewModel(
     // ---- freshness read (mobile-post-editing) ----
 
     /** The single-post freshness read, on every `ON_RESUME` (the screen forwards it, incl. the return from the
-     *  editor) and after a save that ended later: freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
-     *  gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts and the
-     *  image that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
+     *  editor) and after a save that ended later: freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor`
+     *  (the Edit gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts, the
+     *  image and the city that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
     fun refreshPost() {
         val before = state.value
         val changesBefore = postChanges.changes.value.size
@@ -273,6 +268,7 @@ class PostDetailViewModel(
                         val liked = if (takesLikeState) refresh.likedByViewer ?: it.liked else it.liked
                         it.copy(
                             content = if (contentFresh) refresh.content else it.content,
+                            cityName = refresh.cityName?.ifEmpty { null } ?: it.cityName,
                             editedAtIso = if (contentFresh) refresh.editedAt else it.editedAtIso,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
@@ -727,6 +723,7 @@ class PostDetailViewModel(
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
+            cityName = cityName,
             editedAtIso = editedAtIso,
             isAuthor = isAuthor,
             authorUserId = authorUserId,

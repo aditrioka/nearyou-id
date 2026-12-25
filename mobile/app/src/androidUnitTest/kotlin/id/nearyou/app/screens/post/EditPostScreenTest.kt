@@ -1,25 +1,38 @@
 package id.nearyou.app.screens.post
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
@@ -50,6 +63,8 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
@@ -110,6 +125,68 @@ class EditPostScreenTest {
             onNodeWithText("Edit postingan").assertExists() // post_edit_title
             val counter = onNodeWithText("8/280").getUnclippedBoundsInRoot()
             assertTrue(counter.top >= field.bottom, "the counter $counter stands in the bar below the field $field")
+        }
+    }
+
+    // mobile-post-editing § "The text field has the cursor when the editor opens".
+    @Test
+    fun theField_hasTheFocusAndTheCursorBehindTheText_andTheScreenSaysItsName() {
+        installKoin(FakePostEditFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { EditPostScreen(route = route(), onBack = {}, onPostEdited = {}) } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodes(hasTestTag(EDIT_POST_FIELD_TAG) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Edit postingan")).assertExists()
+            onNodeWithTag(EDIT_POST_FIELD_TAG).performTextInput(" baru")
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal baru")
+        }
+    }
+
+    // mobile-post-editing § "A screen reader says the name of the editor first".
+    @Test
+    fun withAScreenReader_theFieldTakesTheFocusAfterTheNameOfTheScreen() {
+        val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        shadowOf(accessibility).setTouchExplorationEnabled(true)
+        installKoin(FakePostEditFlow())
+        runComposeUiTest {
+            mainClock.autoAdvance = false
+            setContent { KoinContext { NearYouTheme { EditPostScreen(route = route(), onBack = {}, onPostEdited = {}) } } }
+            mainClock.advanceTimeBy(900)
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertIsNotFocused()
+            mainClock.advanceTimeBy(300)
+            onNodeWithTag(EDIT_POST_FIELD_TAG).assertIsFocused()
+        }
+    }
+
+    // The text can come back from outside, for example a cleared field: the same text typed again is still a change.
+    @Test
+    fun plainField_tellsOfEveryChangedText_andNotOfAMovedCursor() {
+        var value by mutableStateOf("halo")
+        val told = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                NearYouTheme {
+                    PlainTextField(
+                        value = value,
+                        onValueChange = {
+                            told += it
+                            value = it
+                        },
+                        placeholder = "Tulis",
+                        modifier = Modifier.testTag("field"),
+                    )
+                }
+            }
+            onNodeWithTag("field").performTextInputSelection(TextRange(0))
+            waitForIdle()
+            assertEquals(emptyList(), told)
+            onNodeWithTag("field").performTextInput("a")
+            assertEquals(listOf("ahalo"), told)
+            runOnIdle { value = "" }
+            waitForIdle()
+            onNodeWithTag("field").performTextInput("ahalo")
+            assertEquals(listOf("ahalo", "ahalo"), told)
         }
     }
 

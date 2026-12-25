@@ -34,11 +34,12 @@ data class SinglePostDto(
     // content-author-premium: ABSENT (an older backend) decodes to null, and the header keeps the badge it has.
     val authorIsPremium: Boolean? = null,
     // shared-post-detail-state: ABSENT decodes to null, and post-detail keeps what it shows. An absent image is also
-    // how a text-only post looks.
+    // how a text-only post looks, and an empty city how a post without one looks.
     @SerialName("liked_by_viewer") val likedByViewer: Boolean? = null,
     @SerialName("like_count") val likeCount: Int? = null,
     @SerialName("reply_count") val replyCount: Int? = null,
     val imageUrl: String? = null,
+    @SerialName("city_name") val cityName: String? = null,
 )
 
 /**

@@ -23,16 +23,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -53,7 +48,6 @@ import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.post.CreatePostFlow
 import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.ProfileFlow
-import id.nearyou.app.screens.onboarding.announcePage
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.CloseNavigationIcon
@@ -161,16 +155,19 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * client is introduced; the backend stays the authority on the `image_upload_enabled` flag (a
  * `FeatureDisabled` upload outcome renders the "not available yet" state).
  *
- * On `Success` the composer invokes [onPostCreated], wired by
- * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
- * `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕)
- * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds.
+ * On `Success` the composer first calls [onPosted], wired by
+ * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal, and then
+ * [onPostCreated], wired to `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕) is
+ * wired to the same pop: leaving without a post never reloads the feeds. Closing while a post is on its way does not
+ * stop it, and [onPosted] still raises the signal when it arrives.
  */
 @Composable
 fun PostCreationScreen(
     onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // Every post that arrives, also after the composer closed.
+    onPosted: () -> Unit = {},
     // Whether the composer is the last entry of the root back stack: system back belongs to the paywall over it first.
     isTopEntry: Boolean = true,
 ) {
@@ -189,10 +186,12 @@ fun PostCreationScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uiState = state.form
 
+    // The host (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the
+    // composer itself stays feed-agnostic and emits no feed signal.
+    SideEffect { viewModel.onPosted = onPosted }
+
     // Navigate from an effect (never mutate the back stack during composition). On Success the
-    // composer pops back to the home surface (via onPostCreated → backStack.close). The host
-    // (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the composer
-    // itself stays feed-agnostic and emits no feed signal.
+    // composer pops back to the home surface (via onPostCreated → backStack.close).
     LaunchedEffect(state.outcome) {
         if (state.outcome is PostCreationOutcome.Success) {
             onPostCreated()
@@ -258,19 +257,8 @@ fun PostCreationScreen(
             onLeave = onClose,
         )
 
-    val focusRequester = remember { FocusRequester() }
     val title = stringResource(Res.string.post_create_title)
-    // Once per composer: coming back from the paywall or a rotation does not open the keyboard again.
-    var focused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // The bar shows no title, so the screen says its name: Android by paneTitle, iOS by this call.
-        announcePage(title)
-        if (focused) return@LaunchedEffect
-        focused = true
-        // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
-        withFrameNanos {}
-        focusRequester.requestFocus()
-    }
+    val focusRequester = rememberWritingFocus(title)
 
     Scaffold(
         modifier = Modifier.semantics { paneTitle = title },
