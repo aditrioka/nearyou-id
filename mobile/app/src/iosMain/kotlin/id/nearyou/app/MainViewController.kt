@@ -23,12 +23,5 @@ fun MainViewController(): platform.UIKit.UIViewController {
     // mobile-push-message-handling (task 6.1): the notification-tap delegate feeds the shared
     // resolver's nav signal. Idempotent + inert without operator Firebase/APNs config.
     installPushTapDelegate()
-    val token = platform.Foundation.NSProcessInfo.processInfo.environment["NY_TOKEN"] as? String
-    if (token != null) {
-        val koin = org.koin.mp.KoinPlatformTools.defaultContext().get()
-        kotlinx.coroutines.runBlocking {
-            koin.get<id.nearyou.app.auth.TokenStore>().write(id.nearyou.app.auth.TokenPair(token, token, 4_102_444_800_000L))
-        }
-    }
     return ComposeUIViewController { App() }
 }
