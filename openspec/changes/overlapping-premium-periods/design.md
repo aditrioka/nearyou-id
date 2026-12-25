@@ -26,11 +26,13 @@ What staging showed on 2026-12-25 (test accounts):
 
 **D3. No usable answer fails the webhook.** A refused, late or unreadable answer throws, nothing is written, and the route answers 500 like for every other failure. RevenueCat repeats a failed delivery five times within about 80 minutes. If all fail, the account keeps its status, and the log has one `event=revenuecat_premium_unconfirmed` error per try. Setting Free on a guess is the worse error: it can make a private profile public.
 
-**D4. An answer that still shows the ended period is not usable.** RevenueCat sends the event and updates the customer itself, so the two could be read in the wrong order. The answer names the period behind the entitlement by its purchase date, and the event has the same moment in `purchased_at_ms`. When both are equal to the second (RevenueCat cuts its dates to seconds), the answer is older than the event, and D3 applies.
+**D4. An answer that still shows the ended period is not usable.** RevenueCat sends the event and updates the customer itself, so the two could be read in the wrong order. The answer names the period behind the entitlement by its purchase date, and the event has the same moment in `purchased_at_ms`. When both are equal to the second (RevenueCat cuts its dates to seconds), the answer is older than the event, and D3 applies. An event without `purchased_at_ms` cannot be compared, so D3 applies too when the entitlement is active.
 
 **D5. Still active means `premium_active` and a cleared countdown.** This is what a `RENEWAL` does. It also repairs an account that an earlier `EXPIRATION` set to Free by mistake. A paid plan in its grace period also counts as active; if a grant ends during it, the account leaves `premium_billing_retry` early. Access is the same in both states, and the next event of the paid plan sets the right one.
 
 **D6. RevenueCat's clock decides.** "Active" compares the end dates with `request_date_ms` of the same answer. An entitlement without an end date never ends.
+
+**D7. An answer is good only while no other event changes the account.** The user's `subscription_events` rows are counted before the question and again under the row lock of the write. If another row was added meanwhile, D3 applies. Without this, two periods that end together can leave the account Premium for good (the first answer says "active through the second"), and a purchase can be undone. `CANCELLATION` rows do not count: a refund and a revoke send one in the same second, and it changes no status.
 
 **Layers (`docs/12`)**: backend only. Admin and mobile read `subscription_status`, whose values do not change.
 
@@ -38,9 +40,13 @@ What staging showed on 2026-12-25 (test accounts):
 
 ## Risks / Trade-offs
 
-- [A purchase is processed between the answer "ended" and the write] → the account becomes Free although it just bought. The gap is the time of one database call; today it is unlimited, because a late `EXPIRATION` always ends Premium. The next `RENEWAL` repairs it. Accepted.
-- [RevenueCat is down for longer than 80 minutes] → the account stays Premium until someone reads the error log. Accepted; a daily check would close it.
+- [RevenueCat is down for longer than 80 minutes, or refuses the API key] → every account whose plan ends in that time stays Premium until someone reads the error log, and no later event ends it. This is the price of D3. A refused key shows as `reason=status=401` on the first event; `docs/10` says so at the key. Accepted; a daily check would close it.
+- [Two grants made in the same second] → when the first ends, D4 cannot tell the second one from an old answer. Every delivery fails, the `expiration` row is missing, and the account correctly stays Premium. Accepted.
+- [The event is for a user the backend does not know, and RevenueCat does not answer] → 500 instead of 200 until it answers.
 - [A repeated delivery of an event that is already recorded fails when RevenueCat does not answer] → nothing is written, and the next try answers `duplicate`.
+- [An expired subscription moved to another account before its `EXPIRATION` arrives (#770)] → the account that the event names is asked, and it has no active entitlement, so the outcome is the same as today. If the event names the new owner and that account has Premium of its own, it now keeps it.
+- [A grant ends during the grace period of a paid plan] → if RevenueCat's entitlement then still names the grant, the answer is "ended" and the account becomes Free during the grace period, as today. Not seen on staging.
+- [Two periods end at the same moment] → D7 sends one of the two events through a second delivery, and each writes its own `subscription_expired` notice, as today.
 - [Not proven on staging] → a refund, and an answer in the same second as the webhook. The refund is tested with the documented behaviour (access ends at once), the second is what D4 covers. The answers above were read with the app's SDK key; the server uses its secret key on the same endpoint.
 
 ## Migration Plan

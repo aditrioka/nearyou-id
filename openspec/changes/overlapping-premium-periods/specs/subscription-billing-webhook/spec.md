@@ -6,11 +6,11 @@ An `EXPIRATION` event reports the end of one Premium period, and a user can have
 
 - **The entitlement has ended.** The backend SHALL set `users.subscription_status = 'free'`, write a `subscription_expired` notification for the user and record an `expiration` event. This holds **regardless of the event's `expiration_reason`** (a `BILLING_ERROR` lapse, a voluntary lapse, a refund and a revoked grant alike); the reason MUST NOT gate the downgrade and is NOT persisted (`subscription_events` carries no reason column per `docs/05`).
 - **The entitlement is still active through another period.** The backend SHALL record the `expiration` event, set `users.subscription_status = 'premium_active'` and clear `users.privacy_flip_scheduled_at`, in one transaction. It MUST NOT write a `subscription_expired` or a `privacy_flip_warning` notification.
-- **There is no usable answer**: the request fails, is refused, takes longer than 10 seconds or cannot be read, or the answer still shows the period that the event reports as ended (same purchase moment, to the second). The backend MUST NOT write anything. It SHALL log an error and answer the webhook with a `5xx` status, so that RevenueCat sends the event again.
+- **There is no usable answer**: the request fails, is refused, takes longer than 10 seconds or cannot be read, or the answer is older than the event. It is older when it still shows the period that the event reports as ended (same purchase moment, to the second), when it shows an active entitlement and the event has no purchase moment to compare, or when another event of the same user, other than a `CANCELLATION`, was recorded after the question was sent. The backend MUST NOT write anything. It SHALL log an error without the user's id and answer the webhook with a `5xx` status, so that RevenueCat sends the event again. This also applies to an event that is already recorded and to one for an unknown user: they get their `200` once RevenueCat answers. If every delivery fails, the account keeps its status; no later event corrects it.
 
 The entitlement is active when it has no end date, or when its end date or the end of its grace period is later than the time of the answer. An answer without a `premium` entitlement means that it has ended.
 
-When no RevenueCat API key is configured, the backend SHALL treat every `EXPIRATION` as the end of Premium. Such an environment cannot make promotional grants either.
+When no RevenueCat API key is configured, the backend SHALL treat every `EXPIRATION` as the end of Premium. Such an environment cannot make promotional grants either. It SHALL log a warning.
 
 Idempotency follows the event-ingestion contract: a re-delivered `EXPIRATION` whose `revenuecat_event_id` is already recorded changes nothing, whatever the answer is.
 
@@ -33,7 +33,7 @@ Idempotency follows the event-ingestion contract: a re-delivered `EXPIRATION` wh
 
 #### Scenario: Both periods have ended
 - **WHEN** the `EXPIRATION` of the last active period is processed
-- **THEN** `subscription_status` becomes `free` AND one `subscription_expired` notification is written
+- **THEN** `subscription_status` becomes `free` AND that event writes one `subscription_expired` notification
 
 #### Scenario: A refund during a grant keeps the grant
 - **WHEN** a paid plan is refunded, its `EXPIRATION` arrives, and a promotional grant is still active
@@ -54,8 +54,16 @@ Idempotency follows the event-ingestion contract: a re-delivered `EXPIRATION` wh
 - **WHEN** an `EXPIRATION` is delivered AND the answer shows the entitlement as active through the period with the same purchase moment as the event
 - **THEN** the response status is `5xx` AND nothing is written
 
+#### Scenario: Another event is recorded while RevenueCat is asked
+- **WHEN** an `EXPIRATION` is delivered AND another event of the same user that is not a `CANCELLATION` is recorded between the question to RevenueCat and the write
+- **THEN** the response status is `5xx` AND the `EXPIRATION` changes nothing AND the next delivery is decided by a new answer
+
+#### Scenario: The cancellation of a refund arrives together with the expiration
+- **WHEN** a `CANCELLATION` of the same user is recorded while RevenueCat is asked about the `EXPIRATION`
+- **THEN** the `EXPIRATION` is processed normally
+
 #### Scenario: A repeated expiration while Premium stays on
-- **WHEN** an `EXPIRATION` that is already recorded is delivered again
+- **WHEN** an `EXPIRATION` that is already recorded is delivered again AND RevenueCat answers
 - **THEN** the response status is `200` indicating a duplicate AND there is still one `expiration` row AND the status is unchanged
 
 #### Scenario: No API key is configured
@@ -104,7 +112,7 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 
 #### Scenario: Cancellation neither schedules nor clears a privacy flip
 - **WHEN** an authenticated `CANCELLATION` event is processed for a user (whose `subscription_status` stays `premium_active`)
-- **THEN** `users.privacy_flip_scheduled_at` is left unchanged — only an `EXPIRATION` schedules and only an `INITIAL_PURCHASE`/`RENEWAL` clears; a cancellation touches the column in neither direction (a private user keeps any pending deadline, a user with none stays NULL)
+- **THEN** `users.privacy_flip_scheduled_at` is left unchanged — only an `EXPIRATION` that ends Premium schedules, and only an event that leaves Premium active clears; a cancellation touches the column in neither direction (a private user keeps any pending deadline, a user with none stays NULL)
 
 #### Scenario: Expiration for a deleted account schedules nothing
 - **WHEN** an authenticated `EXPIRATION` event is processed for a deleted account with `private_profile_opt_in = TRUE`

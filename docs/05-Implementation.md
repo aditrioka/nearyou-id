@@ -1570,9 +1570,9 @@ CREATE INDEX subscription_events_source_idx ON subscription_events(source, event
 
 MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')`.
 
-### RevenueCat Webhook — DESIGN
+### RevenueCat Webhook
 
-> **Status: DESIGN** (as of 2026-05-07). `POST /internal/revenuecat-webhook` is not mounted; secret slots `revenuecat-webhook-secret` + `revenuecat-webhook-hmac-secret` are reserved. Future proposal will define auth layers (Bearer + HMAC + IP allowlist), idempotency via `subscription_events.revenuecat_event_id` UNIQUE, and the event-handler dispatch table.
+> **Status: shipped** (`POST /internal/revenuecat-webhook`). Authentication, idempotency and what each event does: `openspec/specs/subscription-billing-webhook/spec.md`.
 
 ---
 
