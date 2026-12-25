@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
@@ -38,6 +40,7 @@ import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.app.ui.components.localTimeLabel
 import id.nearyou.app.ui.components.relativeDayLabel
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.chat_message_own
 import id.nearyou.resources.generated.resources.chat_message_read
 import id.nearyou.resources.generated.resources.chat_message_redacted
 import id.nearyou.resources.generated.resources.ic_done_all
@@ -159,6 +162,9 @@ private fun MessageBubble(
     val ownBubble = row.isOwn && !row.isRedacted
     val bubbleColor = if (ownBubble) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val onBubbleColor = if (ownBubble) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    // The side and the color say who wrote a message; a screen reader hears it from each part of an own bubble.
+    val ownLabel = stringResource(Res.string.chat_message_own)
+    val author = if (row.isOwn) Modifier.semantics { stateDescription = ownLabel } else Modifier
     val tail = if (endsGroup) 5.dp else 18.dp
     val bubbleShape =
         RoundedCornerShape(
@@ -185,6 +191,7 @@ private fun MessageBubble(
                     if (row.isReportable) {
                         Modifier.combinedClickable(
                             onClick = {},
+                            onLongClickLabel = stringResource(Res.string.profile_report_action),
                             onLongClick = { menuExpanded = true },
                         )
                     } else {
@@ -199,7 +206,7 @@ private fun MessageBubble(
                             text = stringResource(Res.string.chat_message_redacted),
                             style = MaterialTheme.typography.rowText,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag(CHAT_THREAD_REDACTED_TAG),
+                            modifier = author.testTag(CHAT_THREAD_REDACTED_TAG),
                         )
                     } else {
                         // chat-embedded-posts: the shared-post context card (embed-only or content+embed), drawn
@@ -213,6 +220,7 @@ private fun MessageBubble(
                                 isDeleted = row.embeddedPostId == null,
                                 editedSinceShared = row.editedSinceShared,
                                 onTap = { row.embeddedPostId?.let { id -> onOpenSharedPost(id, snapshot) } },
+                                modifier = author,
                             )
                         }
                         if (!row.content.isNullOrEmpty()) {
@@ -220,7 +228,7 @@ private fun MessageBubble(
                                 text = row.content,
                                 style = MaterialTheme.typography.rowText,
                                 color = onBubbleColor,
-                                modifier = if (row.embeddedPostSnapshot == null) Modifier else Modifier.padding(top = 8.dp),
+                                modifier = if (row.embeddedPostSnapshot == null) author else author.padding(top = 8.dp),
                             )
                         }
                     }

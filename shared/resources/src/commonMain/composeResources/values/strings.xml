@@ -558,6 +558,8 @@
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>
     <string name="chat_send">Kirim pesan</string>
     <string name="chat_message_redacted">Pesan ini telah dihapus</string>
+    <!-- What a screen reader hears on each own message; the partner's messages say nothing extra. -->
+    <string name="chat_message_own">Pesan kamu</string>
     <!-- chat-read-receipts: the content description of the done_all tick on an own message the partner has read. -->
     <string name="chat_message_read">Dibaca</string>
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>

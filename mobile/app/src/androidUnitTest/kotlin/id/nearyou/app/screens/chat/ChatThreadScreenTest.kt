@@ -1056,6 +1056,32 @@ class ChatThreadScreenTest {
     }
 
     @Test
+    fun aScreenReaderHearsWhichMessagesAreTheReadersOwn() {
+        installKoin(
+            ChatThreadOutcome.Loaded(
+                listOf(
+                    dto("m1", content = "SATU", createdAt = "2026-06-01T09:10:00Z"),
+                    dto("m2", sender = VIEWER, content = "TIGA", createdAt = "2026-06-01T09:13:00Z"),
+                    embedDto("m3", postId = "p1", content = "KIRIMANKU", createdAt = "2026-06-01T09:14:00Z").copy(senderId = VIEWER),
+                    dto("m4", sender = VIEWER, content = null, createdAt = "2026-06-01T09:15:00Z", redactedAt = "2026-06-01T09:16:00Z"),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("TIGA").fetchSemanticsNodes().isNotEmpty() }
+            val partner = onNodeWithText("SATU").fetchSemanticsNode().config
+            assertEquals(null, partner.getOrNull(SemanticsProperties.StateDescription))
+            assertEquals("Laporkan", partner.getOrNull(SemanticsActions.OnLongClick)?.label)
+            val own = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Pesan kamu")
+            onNodeWithText("TIGA").assert(own)
+            onNodeWithTag(EMBEDDED_POST_CARD_TAG).assert(own)
+            onNodeWithTag(CHAT_THREAD_REDACTED_TAG).assert(own)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h640dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aLongMessage_leavesRoomOnTheOtherSide() {
