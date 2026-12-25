@@ -231,6 +231,23 @@ class ConversationPanesTest {
         }
 
     @Test
+    fun aScreenReader_readsTheSideBar_thenTheList_thenTheConversation() =
+        onPesan {
+            tap(CONVERSATION_ROW_TAG, 0)
+
+            /** What is read as one: the outermost group around a node. */
+            fun group(tag: String) =
+                generateSequence(onNodeWithTag(tag).fetchSemanticsNode()) { it.parent }
+                    .last { it.config.getOrNull(SemanticsProperties.IsTraversalGroup) == true }
+
+            fun sides(tag: String) = group(tag).boundsInRoot.let { it.left to it.right }
+            assertEquals(0f to 80f, sides(SIDE_BAR_BUTTON_TAG))
+            assertEquals(-1f, group(SIDE_BAR_BUTTON_TAG).config.getOrNull(SemanticsProperties.TraversalIndex))
+            assertEquals(80f to 480f, sides(CONVERSATION_LIST_TAG))
+            assertEquals(481f to 1280f, sides(CHAT_THREAD_INPUT_TAG))
+        }
+
+    @Test
     fun theOpenRow_changesNothing_andKeepsWhatWasTyped() =
         onPesan {
             tap(CONVERSATION_ROW_TAG, 0)

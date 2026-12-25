@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.SideBarWidth
 import id.nearyou.app.ui.components.TopBarLogo
@@ -56,9 +59,16 @@ internal fun SideBar(
 ) {
     val writesMessage = selected == Section.Pesan
     Row(
-        modifier.width(
-            SideBarWidth,
-        ).fillMaxHeight().background(MaterialTheme.colorScheme.surface).statusBarsPadding().testTag(SIDE_BAR_TAG),
+        modifier
+            .width(SideBarWidth)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+            // One group and before the page: a screen reader goes by position and would mix the items into the page.
+            .semantics {
+                isTraversalGroup = true
+                traversalIndex = -1f
+            }.testTag(SIDE_BAR_TAG),
     ) {
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight().navigationBarsPadding().padding(top = 4.dp, bottom = 16.dp),

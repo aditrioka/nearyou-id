@@ -6,6 +6,7 @@ In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one
 
 - **Open.** A tap on a row SHALL open the conversation in the right column and keep the list in place. With a conversation open, a tap on another row SHALL replace it: the root back stack never holds two threads one above the other through the list. A tap on the row of the open conversation SHALL change nothing.
 - **Marked row.** The row of the open conversation SHALL have a tinted background and be marked as selected for a screen reader.
+- **Reading order.** A screen reader SHALL read each column as one group, the list first.
 - **Nothing open.** The right column SHALL show a short text (`chat_pane_empty`) with an icon, centered.
 - **Close.** The thread SHALL show no back button there. System back SHALL close the conversation, and a second one follows the section rule (Beranda).
 - **New message.** A person picked in "Pesan baru" SHALL open in the right column, in place of the conversation that was open.
@@ -20,6 +21,11 @@ A thread that was opened from another place (a post, a profile, a notification w
 - **THEN** the list is 400 dp wide and the right column shows the text of `chat_pane_empty`
 - **WHEN** the first row is tapped
 - **THEN** the thread is shown at the right without a back button AND the list is still shown AND its first row is marked as selected
+
+#### Scenario: A screen reader reads the columns one after the other
+
+- **GIVEN** a conversation open beside the list
+- **THEN** a screen reader reads the side bar, then the whole list, then the whole conversation
 
 #### Scenario: Another row replaces the conversation
 

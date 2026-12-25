@@ -12,6 +12,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -70,10 +72,11 @@ internal data class ConversationPanesScene(
     override val previousEntries: List<NavEntry<NavKey>> = if (thread == null) emptyList() else listOf(shell)
     override val content: @Composable () -> Unit = {
         CompositionLocalProvider(LocalConversationPanes provides true) {
+            // Each pane is one group: a screen reader goes by position and would read a row of the list, then a message.
             Row {
-                Box(Modifier.width(ListWidth)) { shell.Content() }
+                Box(Modifier.width(ListWidth).semantics { isTraversalGroup = true }) { shell.Content() }
                 VerticalDivider(Modifier.statusBarsPadding(), color = MaterialTheme.colorScheme.surfaceContainerHighest)
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).semantics { isTraversalGroup = true }) {
                     thread?.Content() ?: ListCenteredMessageState(
                         message = stringResource(Res.string.chat_pane_empty),
                         testTag = CONVERSATION_PANE_EMPTY_TAG,

@@ -8,6 +8,7 @@ In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one
 - **Content**, from top to bottom: the brand logo (as in the logo bar), the five sections in the order of the bottom bar, and at the bottom one round button. Each item is at least 48 dp in both directions, with the same glyphs, badges, names and roles for a screen reader as in the bottom bar.
 - **Button.** The composer button (`cta_post`); while the Pesan section is selected, the new-message button (`chat_new_message`). A tap SHALL NOT open a second copy of a page that is already on top.
 - **Selected section.** The section below the open page stays selected.
+- **Reading order.** A screen reader SHALL read the side bar as one group, before the page.
 
 A tap on a section SHALL close every page over the shell and show that section. When a page is open, a tap on the selected section SHALL only close the page, and the section is as it was left. Without an open page it SHALL scroll the list to the top, as the bottom bar does.
 
