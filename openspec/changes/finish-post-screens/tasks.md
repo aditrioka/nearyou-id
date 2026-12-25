@@ -22,5 +22,5 @@
 
 ## 5. Verification
 
-- [ ] 5.1 On Android with a local backend and invented accounts: the focus and the keyboard in the editor, light and dark; the composer closed while a post is on its way, and the feed after it; the editor closed while a save is on its way; a search result whose read failed gets its city; the server log shows no `/likes/count`. TalkBack: the name of the editor and the question about unsaved changes.
+- [x] 5.1 On Android with a local backend and invented accounts: the focus and the keyboard in the editor, light and dark; the composer closed while a post is on its way, and the feed after it; the editor closed while a save is on its way; a search result whose read failed gets its city; the server log shows no `/likes/count`. TalkBack: the name of the editor and the question about unsaved changes.
 - [x] 5.2 Independent review of the diff, findings applied.
