@@ -67,7 +67,7 @@ sealed interface SearchUiState {
         val isLoadingMore: Boolean,
     ) : SearchUiState
 
-    /** `Results` with empty hits → "Tidak ada hasil untuk '{query}'…" (the query is carried for formatting). */
+    /** `Results` with empty hits → "Tidak ada postingan untuk '{query}'…" (the query is carried for formatting). */
     data class EmptyResults(val query: String) : SearchUiState
 
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */

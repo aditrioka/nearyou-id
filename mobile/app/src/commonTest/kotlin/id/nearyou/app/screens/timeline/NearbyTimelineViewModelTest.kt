@@ -189,6 +189,7 @@ class NearbyTimelineViewModelTest {
 
         viewModel.toggleLike("p1", currentlyLiked = false)
         assertTrue(viewModel.likedOf("p1"), "the like flip lands in the retained Loaded outcome")
+        assertEquals(13, (viewModel.outcome.value as NearbyTimelineOutcome.Loaded).posts.single().likeCount, "the count follows the like")
         assertEquals("p1" to false, likeFlow.invocations.single(), "the like direction is currentlyLiked = false")
 
         likeFlow.outcome = LikeOutcome.Unliked
@@ -214,6 +215,7 @@ class NearbyTimelineViewModelTest {
         viewModel.toggleLike("p1", currentlyLiked = false)
 
         assertFalse(viewModel.likedOf("p1"), "the optimistic flip is reverted on the 429")
+        assertEquals(12, (viewModel.outcome.value as NearbyTimelineOutcome.Loaded).posts.single().likeCount, "and so is the count")
         assertEquals(51540L, viewModel.likeCapRetryAfterSeconds.value, "the one-shot cap state carries Retry-After")
         viewModel.onLikeCapDialogDismissed()
         assertNull(viewModel.likeCapRetryAfterSeconds.value, "dismiss clears the one-shot state")

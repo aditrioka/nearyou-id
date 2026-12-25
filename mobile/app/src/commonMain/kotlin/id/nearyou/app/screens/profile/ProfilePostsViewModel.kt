@@ -26,6 +26,7 @@ import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
+import id.nearyou.app.ui.timeline.afterLikeChange
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,7 +100,9 @@ class ProfilePostsViewModel(
             likeFlow = likeFlow,
             scope = viewModelScope,
             idOf = { it.id },
-            setLiked = { post, liked -> post.copy(likedByViewer = liked) },
+            setLiked = { post, liked ->
+                post.copy(likedByViewer = liked, likeCount = post.likeCount.afterLikeChange(post.likedByViewer, liked))
+            },
             readPosts = { loadedPosts },
             writePosts = ::writePosts,
             onPostGone = ::reload,

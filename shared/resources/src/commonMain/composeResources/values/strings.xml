@@ -101,12 +101,16 @@
          how far a location is moved. -->
     <string name="post_create_location_chip">Lokasi saat ini</string>
     <string name="post_create_privacy_note">Lokasi kamu disamarkan sebelum tampil ke pengguna lain</string>
+    <!-- flat-post-screens: the question before a draft is lost (✕, back, the back gesture). -->
+    <string name="post_create_discard_title">Buang postingan ini?</string>
+    <string name="post_create_discard_body">Tulisanmu belum diposting dan akan hilang.</string>
+    <string name="post_create_discard_confirm">Buang</string>
+    <string name="post_create_discard_keep">Lanjut menulis</string>
     <!-- image-attached-posts (Phase 6, mockup frame 6 image button): the Premium image-attach affordance,
          the in-composer preview + remove control, the upload-in-progress state, and the user message for
          EACH of the 9 ImageUploadOutcome members (Success carries no message — it shows the thumbnail).
          Derived Bahasa Indonesia copy consistent with the composer register; FLAGGED FOR UX REVIEW.
          post_image_alt (the rendered alt-text, Phase 3) is reused for the preview — not duplicated here. -->
-    <string name="post_create_attach_image">Tambah gambar</string>
     <string name="post_create_attach_image_cd">Tambah gambar ke postingan</string>
     <string name="post_create_image_uploading">Mengunggah gambar…</string>
     <string name="post_create_image_remove_cd">Hapus gambar</string>
@@ -157,10 +161,9 @@
     <string name="consent_skip">Lewati untuk sekarang</string>
     <!-- mobile-home-tab-host + mobile-global-timeline. `timeline_global_title` ("Seluruh Indonesia"),
          `timeline_following_placeholder`, and `cta_see_global` ("Lihat Global") are SPEC-CANONICAL —
-         byte-identical to openspec/changes/mobile-home-tab-host/specs (tasks.md 2.1 / docs/03-UX-Design.md
-         § Empty State + docs/02-Product.md § Global Timeline). The tab labels keep the product's canonical
-         "Nearby / Following / Global" names (docs/02-Product.md § Timeline Features) so the CTA + placeholder
-         that reference "Nearby"/"Global" point at visibly-matching tab labels. The 3 icon content
+         byte-identical to openspec/specs/mobile-following-timeline (docs/03-UX-Design.md
+         § Empty State + docs/02-Product.md § Global Timeline). The CTA and the placeholder name the feeds as
+         their tabs do ("Sekitar", "Global"). The 3 icon content
          descriptions are derived a11y copy (descriptive, not label duplicates) — FLAGGED FOR UX REVIEW. The
          Global empty-skeleton + error/retry states reuse timeline_loading / signin_error_network / cta_retry
          (declared above) — no new keys (avoids a verbatim timeline_loading duplicate). -->
@@ -175,7 +178,7 @@
     <string name="tab_following_icon_description">Postingan dari yang kamu ikuti</string>
     <string name="tab_global_icon_description">Postingan dari seluruh Indonesia</string>
     <string name="timeline_global_title">Seluruh Indonesia</string>
-    <string name="timeline_following_placeholder">Kamu belum mengikuti siapa pun. Lihat Nearby atau Global dulu.</string>
+    <string name="timeline_following_placeholder">Kamu belum mengikuti siapa pun. Lihat Sekitar atau Global dulu.</string>
     <string name="cta_see_global">Lihat Global</string>
 
     <!-- mobile-bottom-nav-sections-and-notifications. Bottom-nav SECTION labels (Beranda / Notifikasi /
@@ -278,7 +281,6 @@
          error state REUSES `signin_error_network` + `cta_retry` (all declared above) — no new keys. -->
     <string name="post_detail_posted_from" formatted="true">Diposting dari %1$s, %2$s</string>
     <string name="post_detail_posted_from_no_city" formatted="true">Diposting %1$s</string>
-    <string name="post_detail_like_count" formatted="true">%1$d suka</string>
     <string name="post_detail_likes_cap_upsell" formatted="true">Kamu sudah menggunakan 10 like hari ini. Upgrade ke Premium untuk like tanpa batas, atau tunggu reset dalam %1$s.</string>
     <string name="post_detail_replies_empty">Belum ada balasan. Jadilah yang pertama.</string>
     <string name="post_detail_reply_placeholder">Tulis balasan…</string>
@@ -426,7 +428,6 @@
          Counts are static (lists deferred). Report categories mirror docs/03-UX-Design.md § Report UX;
          block copy mirrors docs/03 § Block User UX. The neutral follow-TargetGone / generic-failure copy
          is direction-less (the constant 404 carries no cause). -->
-    <string name="profile_premium_badge">Premium</string>
     <string name="profile_premium_badge_icon_description">Akun Premium</string>
     <string name="profile_follow">Ikuti</string>
     <string name="profile_unfollow">Mengikuti</string>
@@ -593,7 +594,7 @@
          destination — Phase 4 billing; follow-up issue). -->
     <string name="search_hint">Cari postingan</string>
     <string name="search_idle_prompt">Cari postingan atau pengguna.</string>
-    <string name="search_empty_results" formatted="true">Tidak ada hasil untuk '%1$s'. Coba kata kunci lain.</string>
+    <string name="search_empty_results" formatted="true">Tidak ada postingan untuk '%1$s'. Coba kata kunci lain.</string>
     <string name="search_premium_gate_body">Pencarian hanya untuk pengguna Premium. Aktifkan Premium untuk mencari postingan dan pengguna di seluruh Indonesia.</string>
     <!-- The gate's primary CTA reuses cta_activate_premium ("Aktifkan Premium", declared for the
          cap-upsell dialog) — same copy, no duplicate-value key. -->
@@ -607,10 +608,9 @@
     <string name="search_clear_cd">Hapus pencarian</string>
     <!-- mobile-follow-lists: the tabbed follower/following member-list surface, reached by tapping the
          profile's follower/following counts. The not-found state REUSES profile_not_found; the error +
-         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_close (the
+         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_back (the
          ProfileScreen overlay precedent) — no new keys for those. profile_followers_open_cd /
          profile_following_open_cd are the tappable-count content descriptions on ProfileScreen. -->
-    <string name="follow_list_title">Koneksi</string>
     <string name="follow_list_tab_followers">Pengikut</string>
     <string name="follow_list_tab_following">Mengikuti</string>
     <string name="follow_list_empty_followers">Belum ada pengikut</string>

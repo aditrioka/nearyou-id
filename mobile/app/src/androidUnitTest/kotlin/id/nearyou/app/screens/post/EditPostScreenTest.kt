@@ -1,15 +1,20 @@
 package id.nearyou.app.screens.post
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.billing.PremiumEntitlementSession
@@ -25,6 +30,7 @@ import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_TAG
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +45,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val CTA_CANCEL = "Batal" // cta_cancel
 
@@ -84,8 +91,29 @@ class EditPostScreenTest {
         installKoin(FakePostEditFlow())
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { EditPostScreen(route = route(), onBack = {}, onPostEdited = {}) } } }
-            onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal")
+            val field = onNodeWithTag(EDIT_POST_FIELD_TAG).assertTextEquals("isi awal").getUnclippedBoundsInRoot()
             onNodeWithTag(EDIT_POST_SAVE_TAG).assertIsEnabled()
+            onNodeWithText("Edit postingan").assertExists() // post_edit_title
+            val counter = onNodeWithText("8/280").getUnclippedBoundsInRoot()
+            assertTrue(counter.top >= field.bottom, "the counter $counter stands in the bar below the field $field")
+        }
+    }
+
+    @Test
+    fun at200PercentText_saveStaysInsideTheBar() {
+        installKoin(FakePostEditFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                            EditPostScreen(route = route(), onBack = {}, onPostEdited = {})
+                        }
+                    }
+                }
+            }
+            val save = onNodeWithTag(EDIT_POST_SAVE_TAG).getUnclippedBoundsInRoot()
+            assertTrue(save.top >= 0.dp && save.bottom <= BarHeight, "$save is inside the bar")
         }
     }
 

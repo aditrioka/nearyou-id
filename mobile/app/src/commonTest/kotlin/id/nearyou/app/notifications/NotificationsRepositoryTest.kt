@@ -122,7 +122,7 @@ class NotificationsRepositoryTest {
             val paths = mutableListOf<String>()
             val body =
                 """{"id":"$POST_ID","authorUsername":"budi","authorDisplayName":"Budi","content":"halo dunia",""" +
-                    """"createdAt":"2026-05-31T10:00:00Z","city_name":"Jakarta","liked_by_viewer":true,"reply_count":5,""" +
+                    """"createdAt":"2026-05-31T10:00:00Z","city_name":"Jakarta","liked_by_viewer":true,"reply_count":5,"like_count":12,""" +
                     """"imageUrl":null,"authorIsPremium":true}"""
             val repo =
                 repository { request ->
@@ -140,6 +140,7 @@ class NotificationsRepositoryTest {
                     createdAtIso = "2026-05-31T10:00:00Z",
                     likedByViewer = true,
                     replyCount = 5,
+                    likeCount = 12,
                     imageUrl = null,
                     authorIsPremium = true,
                 ),

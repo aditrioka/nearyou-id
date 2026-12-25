@@ -293,6 +293,7 @@ fun appEntryProvider(
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
                 // composer holds no back-stack reference.
                 onActivatePremium = backStack::openPaywall,
+                isTopEntry = backStack.lastOrNull() == PostCreationRoute,
             )
         }
         entry<PostDetailRoute> { route ->
@@ -566,6 +567,7 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         imageUrl = imageUrl,
         focusReplyId = focusReplyId,
         authorIsPremium = authorIsPremium,
+        likeCount = likeCount,
     )
 
 /**

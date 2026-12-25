@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import id.nearyou.resources.generated.resources.Res
@@ -50,6 +51,7 @@ import id.nearyou.resources.generated.resources.post_card_action_reply
 import id.nearyou.resources.generated.resources.post_card_like_state_liked
 import id.nearyou.resources.generated.resources.post_card_like_state_not_liked
 import id.nearyou.resources.generated.resources.post_delete_action
+import id.nearyou.resources.generated.resources.post_detail_replies_header
 import id.nearyou.resources.generated.resources.post_image_alt
 import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
@@ -58,6 +60,7 @@ import id.nearyou.resources.theme.locationPin
 import id.nearyou.resources.theme.rowSmall
 import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -129,7 +132,7 @@ data class PostCardModel(
     val createdAt: String,
     val likedByViewer: Boolean,
     val replyCount: Int,
-    // Null = not known: the row shows no number, as for zero. The app does not read `like_count` yet (#756).
+    // Null = not known (an older server): the row shows no number, as for zero.
     val likeCount: Int? = null,
     // image-attached-posts: the public, coordinate-independent delivery URL of the post's attached image
     // (null = text-only post). NOT PII (the image path carries no location). When non-null the card renders
@@ -228,7 +231,17 @@ fun PostCard(
                         modifier = Modifier.padding(top = 4.dp),
                         editedAt = model.editedAt,
                     )
-                    PostActions(model, onReplyShortcut = onReplyShortcut, onToggleLike = onToggleLike, onSendMessage = onSendMessage)
+                    PostActions(
+                        replyCount = model.replyCount,
+                        onReply = onReplyShortcut,
+                        liked = model.likedByViewer,
+                        likeCount = model.likeCount,
+                        onToggleLike = onToggleLike,
+                        sendLabel = Res.string.chat_send,
+                        onSend = onSendMessage,
+                        // The 48 dp targets reach 7 dp up into the line above, which has none.
+                        modifier = Modifier.height(ACTION_TARGET - 7.dp).wrapContentHeight(Alignment.Bottom, unbounded = true),
+                    )
                 }
             }
             if (hasMenu) {
@@ -246,26 +259,36 @@ fun PostCard(
 }
 
 /**
- * Reply at the left edge, like in the middle, DM at the right edge: fixed places, so the glyphs stay evenly spaced
- * when a count appears or DM is missing. The 48 dp targets reach 7 dp up into the line above, which has none.
+ * Reply at the left edge, like in the middle, send at the right edge: fixed places, so the glyphs stay evenly spaced
+ * when a count appears or [onSend] is missing. Shared by [PostCard] and post detail, where the reply part is no button
+ * ([onReply] is null). A [likeCount] that is not known shows no number, as zero does.
  */
 @Composable
-private fun PostActions(
-    model: PostCardModel,
-    onReplyShortcut: () -> Unit,
+internal fun PostActions(
+    replyCount: Int,
+    onReply: (() -> Unit)?,
+    liked: Boolean,
+    likeCount: Int?,
     onToggleLike: () -> Unit,
-    onSendMessage: (() -> Unit)?,
+    sendLabel: StringResource,
+    onSend: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    countStyle: TextStyle = MaterialTheme.typography.rowSmall,
 ) {
-    Box(modifier = Modifier.fillMaxWidth().height(ACTION_TARGET - 7.dp).wrapContentHeight(Alignment.Bottom, unbounded = true)) {
+    Box(modifier = modifier.fillMaxWidth()) {
         PostAction(
             icon = Res.drawable.ic_post_reply,
-            description = stringResource(Res.string.post_card_action_reply, model.replyCount),
-            count = model.replyCount,
-            onClick = onReplyShortcut,
+            description =
+                stringResource(
+                    if (onReply != null) Res.string.post_card_action_reply else Res.string.post_detail_replies_header,
+                    replyCount,
+                ),
+            count = replyCount,
+            countStyle = countStyle,
+            onClick = onReply,
             modifier = Modifier.offset(x = -ACTION_INSET).testTag(POST_CARD_REPLY_ACTION_TAG),
         )
-        val likes = model.likeCount ?: 0
-        val liked = model.likedByViewer
+        val likes = likeCount ?: 0
         val likeState = stringResource(if (liked) Res.string.post_card_like_state_liked else Res.string.post_card_like_state_not_liked)
         Box(modifier = Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.5f)) {
             PostAction(
@@ -277,6 +300,7 @@ private fun PostActions(
                         stringResource(Res.string.post_card_action_like)
                     },
                 count = likes,
+                countStyle = countStyle,
                 onClick = onToggleLike,
                 // Never by color alone: the filled glyph shows the state, stateDescription says it.
                 modifier =
@@ -288,11 +312,12 @@ private fun PostActions(
                 iconTag = if (liked) POST_CARD_LIKE_FILLED_TAG else POST_CARD_LIKE_OUTLINED_TAG,
             )
         }
-        if (onSendMessage != null) {
+        if (onSend != null) {
             PostAction(
                 icon = Res.drawable.ic_send,
-                description = stringResource(Res.string.chat_send),
-                onClick = onSendMessage,
+                description = stringResource(sendLabel),
+                countStyle = countStyle,
+                onClick = onSend,
                 modifier = Modifier.align(Alignment.CenterEnd).offset(x = ACTION_INSET).testTag(POST_CARD_SEND_ACTION_TAG),
             )
         }
@@ -304,7 +329,8 @@ private fun PostActions(
 private fun PostAction(
     icon: DrawableResource,
     description: String,
-    onClick: () -> Unit,
+    countStyle: TextStyle,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     count: Int = 0,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -316,7 +342,7 @@ private fun PostAction(
         modifier =
             modifier
                 .clip(MaterialTheme.shapes.extraLarge)
-                .clickable(onClick = onClick)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .semantics { contentDescription = description }
                 .sizeIn(minWidth = ACTION_TARGET, minHeight = ACTION_TARGET)
                 .padding(horizontal = ACTION_INSET),
@@ -330,7 +356,7 @@ private fun PostAction(
         if (count > 0) {
             Text(
                 text = groupedCount(count.toLong()),
-                style = MaterialTheme.typography.rowSmall,
+                style = countStyle,
                 color = color,
                 maxLines = 1,
                 // VoiceOver would read the number a second time, after the description.
@@ -357,13 +383,7 @@ private fun PostCardKebab(
             onClick = { expanded = true },
             modifier = Modifier.testTag(POST_CARD_KEBAB_TAG),
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_more_vert),
-                contentDescription = stringResource(Res.string.profile_actions_menu_description),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                // Out of the target's middle: level with the name, and in line with the row's right edge.
-                modifier = Modifier.offset(x = 5.dp, y = (-4).dp).size(18.dp),
-            )
+            RowKebabIcon()
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (onDelete != null) {
@@ -398,4 +418,16 @@ private fun PostCardKebab(
             }
         }
     }
+}
+
+/** The kebab of a row (post, reply): not in the middle of its 48 dp target but level with the name, and in line with the
+ *  row's right edge when the target stands in the row's top right corner. */
+@Composable
+internal fun RowKebabIcon() {
+    Icon(
+        painter = painterResource(Res.drawable.ic_more_vert),
+        contentDescription = stringResource(Res.string.profile_actions_menu_description),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.offset(x = 5.dp, y = (-4).dp).size(18.dp),
+    )
 }

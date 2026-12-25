@@ -50,6 +50,43 @@ class FollowListViewModelTest {
         return viewModel
     }
 
+    /** The profile reads after the one of the lists' owner, which the VM makes once when it opens. */
+    private fun FakeProfileFlow.rowReads(): List<String> {
+        assertEquals("p1", loadedUserIds.first())
+        return loadedUserIds.drop(1)
+    }
+
+    @Test
+    fun `the owner's name is read once and shown`() =
+        runTest {
+            val owner = FakeProfileFlow.sampleProfile(userId = "p1").copy(displayName = "Sari Uji")
+            val profile = FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(owner)).apply { loadGate = CompletableDeferred() }
+            val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.ownerName)
+            assertEquals(listOf("a"), viewModel.rowsOf(FollowListTab.Followers).map { it.userId }, "the lists do not wait for the name")
+            profile.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Sari Uji", viewModel.uiState.value.ownerName)
+            viewModel.onTabRevealed(FollowListTab.Following)
+            advanceUntilIdle()
+            assertEquals(listOf("p1"), profile.loadedUserIds)
+        }
+
+    @Test
+    fun `a failed read of the owner says nothing`() =
+        runTest {
+            for (outcome in listOf(ProfileOutcome.NetworkError, ProfileOutcome.NotFound)) {
+                val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
+                val viewModel = vm(flow, profileFlow = FakeProfileFlow(profileOutcome = outcome))
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.value.ownerName)
+                assertNull(viewModel.uiState.value.message)
+                assertEquals(1, viewModel.rowsOf(FollowListTab.Followers).size)
+            }
+        }
+
     @Test
     fun `init loads the initial tab and leaves the other tab loading until revealed`() =
         runTest {
@@ -486,15 +523,14 @@ class FollowListViewModelTest {
             viewModel.onRowOpened("a")
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(1, profile.loadCalls)
-            assertEquals("a", profile.loadedUserId)
+            assertEquals(listOf("a"), profile.rowReads())
             assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
             assertTrue(viewModel.followed(FollowListTab.Following, "a"))
             assertFalse(viewModel.followed(FollowListTab.Followers, "b"))
             // The marker is consumed — a second resume issues no read.
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(1, profile.loadCalls)
+            assertEquals(1, profile.rowReads().size)
         }
 
     @Test
@@ -545,7 +581,7 @@ class FollowListViewModelTest {
             viewModel.onRowOpened("a")
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(1, profile.loadCalls)
+            assertEquals(1, profile.rowReads().size)
             assertEquals(before, viewModel.uiState.value)
         }
 
@@ -558,7 +594,7 @@ class FollowListViewModelTest {
             advanceUntilIdle()
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(0, profile.loadCalls)
+            assertEquals(0, profile.rowReads().size)
         }
 
     @Test
@@ -576,7 +612,7 @@ class FollowListViewModelTest {
             viewModel.onRowOpened("a")
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(1, profile.loadCalls)
+            assertEquals(1, profile.rowReads().size)
             viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
@@ -595,7 +631,7 @@ class FollowListViewModelTest {
             viewModel.onRowOpened("me")
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(0, profile.loadCalls)
+            assertEquals(0, profile.rowReads().size)
         }
 
     @Test
@@ -643,7 +679,7 @@ class FollowListViewModelTest {
             viewModel.onRowOpened("b")
             viewModel.onResumed()
             advanceUntilIdle()
-            assertEquals(2, profile.loadCalls)
+            assertEquals(2, profile.rowReads().size)
             viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             profile.loadGate!!.complete(Unit)

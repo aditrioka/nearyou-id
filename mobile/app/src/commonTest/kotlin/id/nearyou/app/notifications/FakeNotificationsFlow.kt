@@ -47,6 +47,7 @@ class FakeNotificationsFlow(
             createdAtIso = "2026-05-31T10:00:00Z",
             likedByViewer = false,
             replyCount = 3,
+            likeCount = 12,
             imageUrl = null,
             authorIsPremium = false,
         ),

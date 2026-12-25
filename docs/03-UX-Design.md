@@ -257,7 +257,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Post Edit UX
 
-- An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens a "Riwayat edit" modal with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)
+- An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens "Riwayat edit", a bottom sheet with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)
 - Content version display: "Versi ke-N"
 - Transactional error edge case (sub-microsecond collision): return 409 CONFLICT with "Coba lagi sebentar."
 
@@ -360,8 +360,9 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 - Cari is a bottom-bar section between Beranda and Notifikasi, for everyone; searching is Premium only, so Free users see the upsell in it. The section keeps its query, results and position while the app is open, and opening it does not open the keyboard (`compact-shell-bars`)
 - Autocomplete: up to 5 usernames (prefix match first, then pg_trgm similarity) in a "Pengguna" block above the post results, fetched 300 ms after the last keystroke while the query looks like a username (`@` optional); a tap opens that profile. Best-effort: an empty or failed lookup just hides the block (`search-username-typeahead`)
 - Query runs on Enter or after a 500ms typing pause
-- Result: post grid (20 per page), "Lihat lebih banyak" for pagination
-- Empty state: "Tidak ada hasil untuk '{query}'. Coba kata kunci lain."
+- The search field is the bar of the section (mockup frame 31): 48 dp at normal text size, and higher with larger text, so its text is never cut
+- Result: flat rows with author, age and text (20 per page), "Lihat lebih banyak" for pagination
+- Empty state: "Tidak ada postingan untuk '{query}'. Coba kata kunci lain." It names posts, because a matching user can stand right above it
 - 60 queries/hour rate limit: modal "Kamu sudah mencapai batas pencarian. Reset dalam X menit."
 
 ---
@@ -370,7 +371,9 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 
 ### Profile Tabs
 
-- Header per mockup frame 3: avatar, name + Premium badge, handle, bio, then "{kota} · Gabung {Bln} {tahun}" (the location is hidden when unknown or gated), then the Postingan / Pengikut / Mengikuti counts (grouped "1.204"; Pengikut / Mengikuti open the follow lists)
+- Header per mockup frames 3 and 29: avatar with the actions beside it, name + Premium star, handle, bio, then "{kota} · Gabung {Bln} {tahun}" (the location is hidden when unknown or gated), then the counts "128 Postingan", "356 Mengikuti", "1.204 Pengikut" in one line (the last two open the follow lists, frame 30)
+- The name is on the screen once. The own profile has no top bar and no title; when the name scrolls out of view, a bar with the name and the settings gear fades in over the list. Another user's bar has only the back arrow and the kebab, and gets the name at that same moment. The gear stays reachable when the own profile does not load
+- At large text the actions move below the avatar and the counts to a second line; no label is cut or shrunk
 - Tabs "Postingan" and "Disukai" on the own profile; another user's profile shows only its Postingan list (no tab row)
 - Empty: "Kamu belum membuat postingan." (own Postingan), "Belum ada postingan." (another user's), "Postingan yang kamu sukai akan muncul di sini." (Disukai)
 - Private (another user's effectively-private profile, viewer not following): "Profil ini privat" / "Ikuti untuk melihat postingannya." under the header, with the follow button still available; following opens the list
@@ -466,7 +469,7 @@ Bottom-nav sections, the composer FAB, and post-card affordances use **real Mate
 
 The bottom-bar icons are `onSurface` on `surface` in both states; the filled icon marks the open section. The open feed tab is bold and `onSurface`, the others `onSurfaceVariant`, the radius `primary`. Every one of them has a contrast of at least 4.5:1 in light and dark, checked by `AppShellScreenTest`.
 
-Short text elsewhere that shares a row, such as the profile's counts and tabs, stays whole on one line at every system font size: when one label does not fit, all labels of that row shrink together (`rememberSharedLabelSize`).
+Short text elsewhere that shares a row stays whole at every system font size. The tabs of a profile and of the follow lists share one size: when one label does not fit, all of them shrink together (`TextTabRow`, `rememberSharedLabelSize`). The profile's counts keep their size and wrap: a count that does not fit moves to the next line together with its label.
 
 ### Post rows
 
@@ -474,7 +477,7 @@ Every feed, the guest home, the profile's lists and the search results show post
 
 - **One line for the author**: name, Premium star, @username, age ("Dewi Lestari ★ @dewi.lestari · 18 mnt"). When it does not fit, the username is shortened first and then left out, and only then the name. The star and the age are always whole.
 - **Text** 15 sp, then the image, then one line with the pin, city, distance and "Diedit". That line wraps instead of being cut.
-- **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon; the like count follows with #756. Without a DM action (own posts, the guest home) the other two keep their places.
+- **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon and changes at once with a tap on the heart. Without a DM action (own posts, the guest home) the other two keep their places.
 - The menu of a row stands in its top right corner, in line with the name.
 
 An ad is a row of the same shape, with "Bersponsor" beside its headline. People (followers, following, blocked users, new message, username suggestions) are rows of 40 dp avatar, name and username, 60 dp high, with their button at the end. The composer button is a circle in `primary`.
@@ -489,6 +492,12 @@ An ad is a row of the same shape, with "Bersponsor" beside its headline. People 
 - **Consent** (frame 15, `mobile-analytics-consent`). The three choices are the same rows as in Pengaturan, with "Simpan & lanjutkan" at the bottom.
 
 When the content of one of these pages is higher than the screen, the page scrolls and nothing is cut.
+
+### Post detail, composer and editor
+
+Post detail (`mobile-post-detail`, mockup frame 7) continues the row style: the post's text is 17 sp, and the same three actions stand between two lines, here with the number of replies as information instead of a button. Replies are flat rows like posts, without the @username. The reply field is one pill that holds the text, up to five lines, and the send icon.
+
+The composer (`mobile-post-creation`, mockup frame 6) is a text field without a box that has the focus at once. Directly above the keyboard stand the privacy note and one row with the image button, "Lokasi saat ini" and the counter with its ring. Errors and the attached image stand below the text and scroll with it. Closing the composer or going back with a text in it first asks "Buang postingan ini?": "Buang" throws it away, "Lanjut menulis" keeps it. The editor (`mobile-post-editing`) looks the same, with its title and "Simpan", and without a location.
 
 ### States without rows
 
