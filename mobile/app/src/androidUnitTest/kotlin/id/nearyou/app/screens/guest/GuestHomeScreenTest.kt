@@ -14,13 +14,16 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -43,6 +46,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.ads.AdFeedController
@@ -95,6 +100,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -155,10 +161,17 @@ class GuestHomeScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    private fun onGuestHome(block: ComposeUiTest.() -> Unit) {
+    private fun onGuestHome(
+        fontScale: Float = 1f,
+        block: ComposeUiTest.() -> Unit,
+    ) {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) } }
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                    KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) }
+                }
+            }
             waitForIdle()
             block()
         }
@@ -427,6 +440,21 @@ class GuestHomeScreenTest {
             onNodeWithText(LOGIN_FOR_MORE).performClick()
             assertSignInOpened()
         }
+
+    // Mockup frame 21: one line, and never under the composer button, which floats above the list. Real text widths.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun endOfFeedButton_isOneLine_andStaysBesideTheComposerButton() {
+        for (fontScale in listOf(1f, 2f)) {
+            onGuestHome(fontScale) {
+                onNodeWithTag(GUEST_FEED_LIST_TAG).performScrollToNode(hasText(LOGIN_FOR_MORE))
+                val login = onNodeWithText(LOGIN_FOR_MORE).getUnclippedBoundsInRoot()
+                val composer = onNodeWithContentDescription("Posting").getUnclippedBoundsInRoot()
+                assertTrue(composer.left - login.right >= 8.dp, "$login beside $composer at $fontScale")
+                if (fontScale == 1f) assertEquals(48.dp, login.height, "one line")
+            }
+        }
+    }
 
     private fun assertStateOffersLogin(
         outcome: GuestFeedOutcome,

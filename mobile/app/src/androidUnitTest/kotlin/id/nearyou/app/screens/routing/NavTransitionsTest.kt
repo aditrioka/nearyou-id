@@ -16,6 +16,7 @@ import androidx.navigation3.ui.NavDisplay
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -82,6 +83,13 @@ class NavTransitionsTest {
             mainClock.advanceTimeBy(220)
             assertEquals(listOf(HOME), screens())
         }
+
+    // Android 14 and 15 report how far the finger is only to an app that asks. Robolectric ignores the flag, so this reads the file.
+    @Test
+    fun theAppAsksForTheProgressOfTheBackGesture() {
+        val manifest = File("src/androidMain/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android:enableOnBackInvokedCallback=\"true\""))
+    }
 
     @Test
     fun aNewRootFades() =

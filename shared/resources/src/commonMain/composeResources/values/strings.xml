@@ -392,6 +392,7 @@
     <string name="settings_private_profile_error">Gagal memperbarui pengaturan. Coba lagi.</string>
     <string name="settings_read_receipts_error">Gagal memperbarui pengaturan. Coba lagi.</string>
     <string name="settings_save">Simpan</string>
+    <string name="settings_consent_saved">Pilihan tersimpan</string>
     <string name="settings_logout_title">Keluar dari akun?</string>
     <string name="settings_logout_body">Kamu perlu masuk lagi dengan Google untuk memakai NearYouID.</string>
     <string name="settings_logout_confirm">Ya, keluar</string>
