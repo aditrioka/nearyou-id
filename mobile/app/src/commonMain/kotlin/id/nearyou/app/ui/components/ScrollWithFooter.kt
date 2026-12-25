@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 /** With less room than this for the content, the footer scrolls along instead of standing still. */
@@ -58,9 +59,16 @@ fun ScrollWithFooter(
         ) { (top, bottom), constraints ->
             val below = bottom.measure(constraints)
             val room = window - below.height
-            val height = if (room >= MIN_CONTENT_HEIGHT.roundToPx()) room else top.maxIntrinsicHeight(constraints.maxWidth)
-            val above = top.measure(constraints.copy(minHeight = height, maxHeight = height))
-            val total = maxOf(window, height + below.height)
+            val above =
+                top.measure(
+                    if (room >= MIN_CONTENT_HEIGHT.roundToPx()) {
+                        constraints.copy(minHeight = room, maxHeight = room)
+                    } else {
+                        // As high as the content is. Its intrinsic height can be too low: a FlowRow counts fewer rows there.
+                        Constraints.fitPrioritizingWidth(constraints.minWidth, constraints.maxWidth, 0, Int.MAX_VALUE - 1)
+                    },
+                )
+            val total = maxOf(window, above.height + below.height)
             layout(constraints.maxWidth, total) {
                 above.place(0, 0)
                 below.place(0, total - below.height)

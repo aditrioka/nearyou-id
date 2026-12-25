@@ -20,6 +20,8 @@ Patterns used (`docs/11` Pattern Registry): `ScrollWithFooter`, Compose resource
 
 **D4. One guard for "no app can open this".** On Android `UriHandler.openUri` throws then and would close the app. `SettingsScreen` catches it in a local function; the Premium page is the second caller, so the function moves to `UriHandler.openOrIgnore` and both use it.
 
+**D5. `ScrollWithFooter` measures its content instead of asking for its intrinsic height.** Where the whole page scrolls (landscape, very large text), the component gave the content its intrinsic height. A `FlowRow` counts its rows there by the widest word and then draws more of them, so on a 360 dp phone at 200% text the content was 165 dp too short and the footer covered its end: the links, and before this change "Pulihkan pembelian". A drag on the content still reached them, a drag on the footer did not. The content is now measured without a limit, which also covers the age check, the other user of the component. *Alternative:* a fixed intrinsic width on each link: repairs the links and leaves the plan rows wrong.
+
 ## Risks / Trade-offs
 
 - [On a small phone the links are below the first screenful] → the page scrolls and a line above the fixed part shows it; Apple asks for the links in the app and not for a place on the page.

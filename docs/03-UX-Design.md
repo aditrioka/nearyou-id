@@ -127,7 +127,7 @@ Shown once per new account, on the device that signed up, after the consent scre
 - it belongs to another account: "Langganan ini milik akun NearYouID lain. Masuk dengan akun itu untuk memakainya."
 - failed: "Pemulihan gagal. Periksa koneksi, lalu coba lagi."
 
-The page has no links to the terms and the privacy policy yet: neither page is published (#769).
+**Terms and privacy policy** (`paywall-legal-links`, mockup frame 17): below "Pulihkan pembelian" stand two links, "Ketentuan Layanan" and "Kebijakan Privasi", with the same names and addresses as in Pengaturan. Apple asks for both in an app that sells subscriptions. They inform; buying asks for no new acceptance.
 
 **Paywall disclosure**: the paywall screen shows features available NOW (no mention of image upload before it ships). Disclosure-window mandate, ToS clause, downgrade-flow internals — policy: `01-Business.md`; flow spec: `02-Product.md` § Privacy Downgrade Flow.
 

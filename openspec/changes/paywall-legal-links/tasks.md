@@ -2,7 +2,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 1. The Premium page (spec `mobile-paywall`, design D1 to D4)
 
-- [ ] 1.1 `PaywallScreenTest`: each link opens its own address and the page stays; a handler that throws does not close the app; both stay while a payment is pending; none in the restored, not-on-sale and failed states; 48 dp high and wholly in view after scrolling at font scale 2 on a 360 dp phone; reachable in a low window. Then `openOrIgnore`, `SettingsScreen.kt` and `PaywallScreen.kt`.
+- [ ] 1.1 `PaywallScreenTest`: each link opens its own address and the page stays; a handler that throws does not close the app; both stay while a payment is pending; none in the restored, not-on-sale and failed states; 48 dp high and wholly in view after scrolling at font scale 2 on a 360 dp phone; reachable in a low window and on a 360 × 640 dp phone with a pending message. Then `openOrIgnore`, `SettingsScreen.kt`, `PaywallScreen.kt` and the content height in `ScrollWithFooter.kt` (design D5).
 - [ ] 1.2 `PaywallFlowIosTest`: both links open their addresses on the iOS simulator; none without a RevenueCat key.
 
 ## 2. Docs and mockup board

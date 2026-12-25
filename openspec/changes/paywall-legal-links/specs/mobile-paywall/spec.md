@@ -112,6 +112,6 @@ Both links SHALL stay usable while a payment is pending. Each SHALL be at least 
 
 #### Scenario: The links can be reached with large text
 
-- **GIVEN** the Premium page in the Content state on a 360 × 800 dp window, or an 891 × 411 dp landscape window, at font scale 2
+- **GIVEN** the Premium page in the Content state at font scale 2 on a 360 × 800 dp window, on a 360 × 640 dp window with a pending message, or on an 891 × 411 dp landscape window
 - **WHEN** the user scrolls
 - **THEN** each link can be displayed in full AND is at least 48 dp high
