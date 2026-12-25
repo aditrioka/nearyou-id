@@ -94,6 +94,8 @@ private const val COPY_CHAT_REDACTED = "Sebuah pesan di percakapanmu dihapus ole
 private const val COPY_ACCOUNT_ACTION = "Ada tindakan moderasi pada akunmu" // notif_account_action_applied
 private const val COPY_DATA_EXPORT = "Ekspor datamu siap diunduh" // notif_data_export_ready
 private const val COPY_APPLE_RELAY = "Email bayangan Apple kamu sudah diperbarui." // notif_apple_relay_email_changed (#433)
+private const val COPY_USERNAME_RELEASE = "Username lama kamu akan dilepas pada 23 Jan 2027." // notif_username_release_scheduled
+private const val COPY_USERNAME_RELEASE_SOON = "Username lama kamu akan segera dilepas." // notif_username_release_scheduled_soon
 
 // appeal-decision-notification (#390): `appeal_decided` copy keyed by body_data.decision.
 private const val COPY_APPEAL_APPROVED = "Banding kamu diterima — akunmu aktif kembali" // notif_appeal_approved
@@ -344,6 +346,36 @@ class NotificationsScreenTest {
                 onAllNodesWithText(COPY_PRIVACY_FLIP_SOON, substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithText(COPY_PRIVACY_FLIP_SOON, substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun usernameReleaseScheduled_rendersDateCopy_andDatelessFallback() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(
+                        id = "n1",
+                        type = "username_release_scheduled",
+                        bodyData =
+                            buildJsonObject {
+                                put("old_username", "nama_lama")
+                                put("released_at", "2027-01-23T10:44:33.171095Z")
+                            },
+                    ),
+                    fakeNotification(id = "n2", type = "username_release_scheduled", bodyData = buildJsonObject {}),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText(COPY_USERNAME_RELEASE, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText(COPY_USERNAME_RELEASE, substring = true).assertExists()
+            onNodeWithText(COPY_USERNAME_RELEASE_SOON, substring = true).assertExists()
+            assertEquals(0, onAllNodesWithText(COPY_GENERIC, substring = true).fetchSemanticsNodes().size)
         }
     }
 

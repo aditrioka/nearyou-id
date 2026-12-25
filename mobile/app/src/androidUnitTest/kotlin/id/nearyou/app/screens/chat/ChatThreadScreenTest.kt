@@ -46,6 +46,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -1052,6 +1053,41 @@ class ChatThreadScreenTest {
             assertEquals(listOf("2026-06-01T09:12:00Z", "2026-06-01T09:13:00Z").map { localTimeLabel(it) }, times.texts())
             val firstTime = times.fetchSemanticsNodes().minOf { it.positionInRoot.y }
             assertTrue(onNodeWithText("DUA").fetchSemanticsNode().positionInRoot.y < firstTime, "the time is below the last message")
+        }
+    }
+
+    // Tall enough for all five messages: the list draws only what fits.
+    @Test
+    @Config(qualifiers = "w360dp-h1200dp-mdpi")
+    fun aScreenReaderHearsWhichMessagesAreTheReadersOwn() {
+        installKoin(
+            ChatThreadOutcome.Loaded(
+                listOf(
+                    dto("m1", content = "SATU", createdAt = "2026-06-01T09:10:00Z"),
+                    dto("m2", sender = VIEWER, content = "TIGA", createdAt = "2026-06-01T09:13:00Z"),
+                    embedDto("m3", postId = "p1", content = "KIRIMANKU", createdAt = "2026-06-01T09:14:00Z").copy(senderId = VIEWER),
+                    dto("m4", sender = VIEWER, content = null, createdAt = "2026-06-01T09:15:00Z", redactedAt = "2026-06-01T09:16:00Z"),
+                    embedDto("m5", postId = "p2", content = "LAMA", createdAt = "2026-06-01T09:17:00Z")
+                        .copy(senderId = VIEWER, embeddedPostId = null),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("TIGA").fetchSemanticsNodes().isNotEmpty() }
+            val partner = onNodeWithText("SATU").fetchSemanticsNode().config
+            assertEquals(null, partner.getOrNull(SemanticsProperties.StateDescription))
+            assertEquals("Laporkan", partner.getOrNull(SemanticsActions.OnLongClick)?.label)
+            val own = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Pesan kamu")
+            onNodeWithText("TIGA").assert(own)
+            onNodeWithText("KIRIMANKU").assert(own)
+            onNodeWithText("Post ini sudah dihapus").assert(own)
+            onNodeWithTag(CHAT_THREAD_REDACTED_TAG).assert(own)
+            // The single action does what it is announced as: it opens the same menu as the long press.
+            assertEquals("Laporkan", partner.getOrNull(SemanticsActions.OnClick)?.label)
+            onNodeWithText("SATU").performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithText("Laporkan").assertIsDisplayed()
         }
     }
 

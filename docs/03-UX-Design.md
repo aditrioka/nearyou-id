@@ -519,6 +519,8 @@ Post detail (`mobile-post-detail`, mockup frame 7) continues the row style: the 
 
 The composer (`mobile-post-creation`, mockup frame 6) is a text field without a box that has the focus at once. Directly above the keyboard stand the privacy note and one row with the image button, "Lokasi saat ini" and the counter with its ring. Errors and the attached image stand below the text and scroll with it. Closing the composer or going back with a text in it first asks "Buang postingan ini?": "Buang" throws it away, "Lanjut menulis" keeps it. The editor (`mobile-post-editing`) looks the same and has the focus too, with the cursor behind the text; it has a title and "Simpan", and no location. When its text was changed, closing it or going back asks "Buang perubahan ini?" with the same two buttons.
 
+"Edit Profil" (`profile-edit`, mockup frame 8) asks "Buang perubahan ini?" in the same way when the name or the bio was changed.
+
 ### States without rows
 
 Empty, failed, blocked and redirect states look the same on the feeds, the guest home, the profile, Pengguna diblokir and Undang teman, and on the remaining lists as their screens are redesigned (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error always has the crossed-out cloud and "Coba lagi". When the content is higher than the screen, it scrolls.
