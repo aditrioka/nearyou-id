@@ -37,12 +37,16 @@ class PostEditRepository(
         when (val result = singlePostApiClient.fetchPost(postId)) {
             is SinglePostApiResult.Success ->
                 PostRefreshOutcome.Loaded(
-                    result.post.content,
-                    result.post.editedAt,
-                    result.post.isAuthor,
-                    result.post.authorUserId,
-                    result.post.followedByViewer,
-                    result.post.authorIsPremium,
+                    content = result.post.content,
+                    editedAt = result.post.editedAt,
+                    isAuthor = result.post.isAuthor,
+                    authorUserId = result.post.authorUserId,
+                    followedByViewer = result.post.followedByViewer,
+                    authorIsPremium = result.post.authorIsPremium,
+                    likedByViewer = result.post.likedByViewer,
+                    likeCount = result.post.likeCount,
+                    replyCount = result.post.replyCount,
+                    imageUrl = result.post.imageUrl,
                 )
             // Graceful degradation: a non-200 OR transport failure both leave post-detail on its nav payload.
             SinglePostApiResult.Unavailable -> PostRefreshOutcome.Unavailable

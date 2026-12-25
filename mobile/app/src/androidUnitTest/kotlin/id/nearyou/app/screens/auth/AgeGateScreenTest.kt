@@ -1,5 +1,7 @@
 package id.nearyou.app.screens.auth
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -25,8 +27,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.roundToIntRect
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
@@ -55,9 +59,13 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -299,6 +307,83 @@ class AgeGateScreenTest {
                 .action!!(results)
             assertTrue(results.single().getLineRight(0) <= results.single().size.width, "2000 is cut off")
             assertEquals(1, results.single().lineCount)
+        }
+    }
+
+    // Material's own list of years, behind the month in the calendar, hides its text from semantics. Cut off, 2003 and
+    // 2004 both read "200".
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_keepsTheYearsWhole_behindTheMonthToo() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithText(DOB_LABEL).performClick()
+            onNodeWithText("1998").performClick()
+            onNodeWithText("August 1998").performClick()
+            waitForIdle()
+            // Drawn by hand: Robolectric cannot serve `captureToImage`.
+            val dialog = ShadowDialog.getLatestDialog().window!!.decorView
+            val drawn = Bitmap.createBitmap(dialog.width, dialog.height, Bitmap.Config.ARGB_8888)
+            dialog.draw(Canvas(drawn))
+            val pixels = { year: String ->
+                val box = onNodeWithText(year, substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInWindow.roundToIntRect()
+                val colors = IntArray(box.width * box.height)
+                drawn.getPixels(colors, 0, box.width, box.left, box.top, box.width, box.height)
+                colors.toList()
+            }
+            assertTrue(pixels("2003").toSet().size > 1, "nothing is drawn")
+            assertNotEquals(pixels("2003"), pixels("2004"), "the last digit is cut off")
+        }
+    }
+
+    // Material's own headline stays on one line and read "Tanggal yang" (Samsung A17).
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_keepsTheHeadlineWhole_inEveryView() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            val views =
+                listOf(
+                    { onNodeWithTag(DOB_YEARS_TAG).assertIsDisplayed() },
+                    { onNodeWithText("1998").performClick() },
+                    { onNodeWithContentDescription("Ketik tanggal").performClick() },
+                )
+            views.forEach { open ->
+                onNodeWithText(DOB_LABEL).performClick()
+                open()
+                val results = mutableListOf<TextLayoutResult>()
+                onNodeWithText("Tanggal yang dipilih", useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.GetTextLayoutResult]
+                    .action!!(results)
+                assertFalse(results.single().didOverflowHeight, "the headline is cut off")
+                onNodeWithText(CANCEL).performClick()
+            }
+        }
+    }
+
+    // The taller headline must not cost a week: August 1998 fills all six rows of the calendar.
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_keepsTheFirstAndLastWeekWhole() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithText(DOB_LABEL).performClick()
+            onNodeWithText("1998").performClick()
+            val assertWhole = { day: String ->
+                val node = onNodeWithText(day, substring = true).fetchSemanticsNode()
+                assertEquals(node.size.height, node.boundsInRoot.height.roundToInt(), "$day is cut off")
+            }
+            assertWhole("August 1, 1998")
+            onNodeWithText("August 17, 1998", substring = true).performTouchInput { swipeUp(startY = centerY, endY = centerY - 200f) }
+            assertWhole("August 31, 1998")
         }
     }
 

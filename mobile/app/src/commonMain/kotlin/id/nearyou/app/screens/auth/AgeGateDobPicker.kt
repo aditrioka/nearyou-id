@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -40,9 +42,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.age_gate_dob_headline
 import id.nearyou.resources.generated.resources.age_gate_dob_type_cd
@@ -71,6 +78,9 @@ private const val MIN_DOB_YEAR = 1900
 private const val ADULT_AGE = 18
 private const val ROWS_ABOVE = 5
 private const val YEAR_COLUMNS = 3
+
+/** Largest text in the calendar: a tap on its month opens Material's own years, 72 dp wide each, where "2000" read "200". */
+private val MAX_CALENDAR_TEXT = 25.dp
 
 /**
  * The date-of-birth dialog: a list of years first, then the Material 3 `DatePicker` at the tapped year. The list is
@@ -111,9 +121,41 @@ internal fun DobPickerDialog(
         if (showYears) {
             DobYears(state = state, today = today, onDone = { showYears = false })
         } else {
-            DatePicker(state = state)
+            val body = MaterialTheme.typography.bodyLarge
+            val size = with(LocalDensity.current) { minOf(body.fontSize.toDp(), MAX_CALENDAR_TEXT).toSp() }
+            val inCalendar =
+                if (state.displayMode == DisplayMode.Picker) {
+                    // The font's own line height: a taller line pushes the number down in the circle of a chosen day or year.
+                    body.copy(fontSize = size, lineHeight = TextUnit.Unspecified, letterSpacing = 0.sp)
+                } else {
+                    body
+                }
+            MaterialTheme(typography = MaterialTheme.typography.copy(bodyLarge = inCalendar)) {
+                DatePicker(
+                    state = state,
+                    // At large text the header takes room from the calendar, which would cut off its first and last week.
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    headline = { DobHeadline(state, Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)) },
+                )
+            }
         }
     }
+}
+
+/** The chosen date, in every view of the dialog. Not Material's: that one stays on one line and cuts the text off. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DobHeadline(
+    state: DatePickerState,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = state.selectedDateMillis?.let { dobText(dobFromUtcMillis(it)) } ?: stringResource(Res.string.age_gate_dob_headline),
+        style = MaterialTheme.typography.stateTitle,
+        color = MaterialTheme.colorScheme.onSurface,
+        // As Material's: a screen reader says the date after a tap on a day.
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /** The dialog's first view: `DatePicker`'s own header, and the years where its calendar would be. */
@@ -124,8 +166,7 @@ private fun DobYears(
     today: LocalDate,
     onDone: () -> Unit,
 ) {
-    val chosenDate = state.selectedDateMillis?.let(::dobFromUtcMillis)
-    val chosenYear = chosenDate?.year
+    val chosenYear = state.selectedDateMillis?.let(::dobFromUtcMillis)?.year
     val years = MIN_DOB_YEAR..today.year
     val rowHeight = with(LocalDensity.current) { maxOf(52.dp, MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 12.dp) }
     Column {
@@ -136,13 +177,7 @@ private fun DobYears(
             )
         }
         Row(modifier = Modifier.padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // Not Material's headline: that one stays on one line and cuts this text off.
-            Text(
-                text = chosenDate?.let { dobText(it) } ?: stringResource(Res.string.age_gate_dob_headline),
-                style = MaterialTheme.typography.stateTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+            DobHeadline(state, Modifier.weight(1f))
             IconButton(
                 onClick = {
                     state.displayMode = DisplayMode.Input
