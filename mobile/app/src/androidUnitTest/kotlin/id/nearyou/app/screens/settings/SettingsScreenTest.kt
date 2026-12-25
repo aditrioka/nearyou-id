@@ -120,6 +120,7 @@ private const val MANAGE_SUBSCRIPTION_SUB = "Kelola lewat Google Play" // settin
 private const val DELETE_DIALOG_BODY = // delete_account_dialog_body
     "Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. " +
         "Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\n" +
+        "Postingan, balasan, dan chat lama tetap tersimpan tanpa namamu.\n\n" +
         "Langganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di Google Play."
 private const val GANTI_USERNAME = "Ganti username"
 private const val COMING_SOON = "Segera hadir"

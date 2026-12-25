@@ -416,11 +416,11 @@
     <string name="settings_logout_body">Kamu perlu masuk lagi dengan Google untuk memakai NearYouID.</string>
     <string name="settings_logout_confirm">Ya, keluar</string>
     <string name="settings_logout_cancel">Batal</string>
-    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. Deleting the account does
-         not cancel a store subscription, so the body says so. %1$s = store_name_*. -->
+    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. The hard delete keeps
+         posts, replies and chat without the name and does not cancel a store subscription; the body says both. %1$s = store_name_*. -->
     <string name="settings_row_delete_account">Hapus akun</string>
     <string name="delete_account_dialog_title">Hapus akun kamu?</string>
-    <string name="delete_account_dialog_body" formatted="true">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\nLangganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di %1$s.</string>
+    <string name="delete_account_dialog_body" formatted="true">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\nPostingan, balasan, dan chat lama tetap tersimpan tanpa namamu.\n\nLangganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di %1$s.</string>
     <string name="delete_account_confirm">Ya, hapus akun</string>
     <string name="delete_account_cancel">Batal</string>
     <string name="delete_account_banner">Akun dijadwalkan dihapus. Pulihkan sebelum %1$s.</string>

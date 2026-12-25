@@ -395,6 +395,7 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 ### Account Deletion
 
 - "Hapus Akun" button in Settings; 30-day grace period (user can restore)
+- The dialog says that old posts, replies and chat messages stay stored without the user's name (`06-Security-Privacy.md`, Anonymize/Tombstone)
 - The dialog says that a Premium subscription does not stop with the account and names the store where the user cancels it (Google Play, on iPhone the App Store)
 - Post deletion tombstone: "Akun Dihapus" placeholder in posts/chats/replies
 

@@ -10,7 +10,7 @@ While the privacy policy was written (PR #773), the app's texts were compared wi
 ## What Changes
 
 - The export dialog says that the link appears in Pengaturan and that no email is sent.
-- The delete dialog says that the subscription does not stop and has to be cancelled in the store.
+- The delete dialog says that the subscription does not stop and has to be cancelled in the store, and that old posts, replies and chat messages stay without the name.
 - The analytics description says that the data is linked to the account.
 - "Kelola langganan" opens the store's own subscription page. It names Google Play on Android and the App Store on iOS.
 - Documents that made the same or a similar wrong claim now follow the code (list in § Impact).

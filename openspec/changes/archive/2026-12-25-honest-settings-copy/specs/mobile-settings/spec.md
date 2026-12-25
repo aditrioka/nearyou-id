@@ -117,12 +117,16 @@ The "Tampilkan preview pesan chat di notifikasi" row (`docs/03` § "User Toggle 
 
 ### Requirement: Settings offers account deletion with a 30-day grace and in-grace restore
 
-`SettingsScreen` SHALL render a destructive-styled "Hapus Akun" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md`; `docs/03-UX-Design.md` § Account Deletion governs behavior: "Hapus Akun button in Settings"). Activating it SHALL present a confirmation dialog (all copy via `:shared:resources`) explaining the 30-day grace, that the account can be restored within the window, and that deleting the account does NOT stop a Premium subscription: the user has to cancel it in the store, named by `store_name_android` / `store_name_ios`. The hard-delete worker contacts neither the store nor RevenueCat, so the dialog SHALL NOT suggest otherwise. The body SHALL scroll, so that the sentence about the subscription stays reachable at 200% text size. Confirming SHALL issue `POST /api/v1/account/deletion-request` through the standard mobile data seam (an `AccountDeletionApiClient` → `AccountDeletionRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). A terminal `401` SHALL route to the sign-in surface; a retryable error SHALL surface a non-trapping in-screen error. No user-visible UI string SHALL be a hardcoded literal.
+`SettingsScreen` SHALL render a destructive-styled "Hapus Akun" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md`; `docs/03-UX-Design.md` § Account Deletion governs behavior: "Hapus Akun button in Settings"). Activating it SHALL present a confirmation dialog (all copy via `:shared:resources`) explaining the 30-day grace, that the account can be restored within the window, that old posts, replies and chat messages stay stored without the user's name (`account-hard-delete-worker` retains authored content), and that deleting the account does NOT stop a Premium subscription: the user has to cancel it in the store, named by `store_name_android` / `store_name_ios`. The hard-delete worker contacts neither the store nor RevenueCat, so the dialog SHALL NOT suggest otherwise. The body SHALL scroll, so that the sentence about the subscription stays reachable at 200% text size. Confirming SHALL issue `POST /api/v1/account/deletion-request` through the standard mobile data seam (an `AccountDeletionApiClient` → `AccountDeletionRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). A terminal `401` SHALL route to the sign-in surface; a retryable error SHALL surface a non-trapping in-screen error. No user-visible UI string SHALL be a hardcoded literal.
 
 #### Scenario: Confirming deletion issues the request
 - **GIVEN** `SettingsScreen` over a MockEngine recording requests, with the Hapus Akun confirmation dialog shown
 - **WHEN** the confirm affordance is activated and the server responds success
 - **THEN** exactly one `POST /api/v1/account/deletion-request` request was recorded AND a scheduled-deletion state is reflected in the UI
+
+#### Scenario: The dialog says what stays after the deletion
+- **WHEN** the Hapus Akun confirmation dialog is shown
+- **THEN** its body says that old posts, replies and chat messages stay stored without the user's name
 
 #### Scenario: The dialog says that a subscription keeps running
 - **GIVEN** `SettingsScreen` on Android

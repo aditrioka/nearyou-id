@@ -31,9 +31,9 @@ A subscription bought on the other platform is not covered: someone who bought o
 
 The consent text has to be understood in a few seconds. "Linked to your account" is what the internal id means for the reader. The privacy policy names the id itself.
 
-### D4: The delete dialog no longer says that "data" is deleted for good
+### D4: The delete dialog says what stays
 
-It now says "akunmu". Posts and chat messages stay after deletion, without the name (`docs/06` § Account Deletion), so "data dihapus permanen" was too broad.
+Posts, replies and chat messages stay after deletion, without the name (`docs/06` § Account Deletion), so "data dihapus permanen" was too broad. The dialog now says "akunmu dihapus permanen" and adds: "Postingan, balasan, dan chat lama tetap tersimpan tanpa namamu."
 
 ### D5: Both dialog bodies scroll
 
