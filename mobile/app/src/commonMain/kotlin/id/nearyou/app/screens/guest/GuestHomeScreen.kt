@@ -27,6 +27,7 @@ import id.nearyou.app.screens.shell.HomeBrandTopBar
 import id.nearyou.app.screens.shell.Section
 import id.nearyou.app.screens.shell.SectionBar
 import id.nearyou.app.screens.shell.SideBar
+import id.nearyou.app.screens.shell.shellWindowInsets
 import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.LocalHidingBars
 import id.nearyou.app.ui.components.LocalTabletWindow
@@ -71,6 +72,7 @@ fun GuestHomeScreen(onLogin: () -> Unit) {
             Scaffold(
                 topBar = { if (!tablet) HomeBrandTopBar(bars) },
                 bottomBar = { if (!tablet) SectionBar(selected = Section.Home, onSelect = openSection, bars = bars) },
+                contentWindowInsets = shellWindowInsets,
             ) { padding ->
                 Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                     Column(modifier = Modifier.fillMaxSize()) {

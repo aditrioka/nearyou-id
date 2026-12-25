@@ -1,6 +1,5 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -30,6 +29,7 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -257,7 +257,10 @@ private fun FollowingTimelineContent(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+            Modifier.feedArea(
+                showsPosts = uiState is FollowingTimelineUiState.WithPosts || uiState == FollowingTimelineUiState.Loading,
+            ),
     ) {
         // mobile-admob-ads-foundation — shared ad controller (config fetch + UMP gate once/session) → the
         // placement frequency (null = no ads) + native-ad slot.
