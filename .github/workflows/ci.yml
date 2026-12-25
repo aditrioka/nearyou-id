@@ -60,6 +60,8 @@ jobs:
         with:
           fetch-depth: 0
       - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           BEFORE='${{ github.event.before }}'
@@ -75,6 +77,12 @@ jobs:
             # skip was first seen on #224, again on #643).
             BEFORE='${{ github.event.pull_request.base.sha }}'
             echo "BEFORE not reachable (force-push) → falling back to PR base $BEFORE"
+          # A docs-only push may skip only what the previous push has passed. That push's run may have failed, or
+          # been cancelled by this very push (cancel-in-progress); its code would then never be tested (seen on #786).
+          # An API error counts as "not passed".
+          elif ! gh api "repos/$GITHUB_REPOSITORY/commits/$BEFORE/check-runs?check_name=merge-gate&filter=latest" --jq 'any(.check_runs[]; .conclusion == "success")' | grep -qx true; then
+            echo "The previous push $BEFORE has no green merge-gate → falling back to the PR base"
+            BEFORE='${{ github.event.pull_request.base.sha }}'
           fi
           echo "Diff range: $BEFORE..$AFTER"
           # Fail closed: if the diff itself fails, run the heavy jobs.
