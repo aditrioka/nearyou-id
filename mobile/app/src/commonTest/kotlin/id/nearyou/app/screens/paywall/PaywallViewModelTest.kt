@@ -6,6 +6,7 @@ import id.nearyou.app.infra.revenuecat.OfferingsResult
 import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseResult
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -243,6 +245,144 @@ class PaywallViewModelTest {
             assertEquals(0, fake.purchaseInvocations, "an unattributable (anonymous) purchase is never attempted")
             assertTrue(state.purchaseError)
             assertFalse(state.purchaseSucceeded)
+        }
+
+    // ----- paywall-restore-purchases -----
+
+    private fun content(vm: PaywallViewModel) = assertIs<PaywallUiState.Content>(vm.state.value)
+
+    @Test
+    fun restoredSubscriptionPublishesTheSignalAfterBindingTheIdentity() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages())).apply { restoreResult = RestoreResult.RESTORED }
+            val session = PremiumEntitlementSession(MutableSelfUserId("u-1"), fake)
+            val vm = PaywallViewModel(fake, session)
+
+            vm.onRestore()
+
+            assertIs<PaywallUiState.Restored>(vm.state.value)
+            assertTrue(session.purchaseConfirmed.value)
+            assertEquals(listOf("u-1"), fake.loggedInIds, "the identity is bound before the restore")
+            assertEquals(0, fake.purchaseInvocations)
+        }
+
+    @Test
+    fun aRestoreThatBringsNothingBackSaysWhyAndConfirmsNothing() =
+        runTest {
+            for (result in listOf(RestoreResult.NOTHING_TO_RESTORE, RestoreResult.OTHER_ACCOUNT, RestoreResult.FAILED)) {
+                val fake = FakePurchaseController(OfferingsResult.Loaded(packages())).apply { restoreResult = result }
+                val session = PremiumEntitlementSession(MutableSelfUserId("u-1"), fake)
+                val vm = PaywallViewModel(fake, session)
+
+                vm.onRestore()
+
+                assertEquals(result, content(vm).restoreResult)
+                assertFalse(content(vm).busy)
+                assertFalse(content(vm).purchaseSucceeded)
+                assertFalse(session.purchaseConfirmed.value, "$result")
+            }
+        }
+
+    @Test
+    fun aCancelledRestoreLeavesThePageAsItWas() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages())).apply { restoreResult = RestoreResult.CANCELLED }
+            val vm = PaywallViewModel(fake)
+            val before = vm.state.value
+
+            vm.onRestore()
+
+            assertEquals(1, fake.restoreInvocations)
+            assertEquals(before, vm.state.value)
+        }
+
+    @Test
+    fun aFailedRestoreCanBeTriedAgain() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages())).apply { restoreResult = RestoreResult.FAILED }
+            val vm = PaywallViewModel(fake)
+            vm.onRestore()
+            assertEquals(RestoreResult.FAILED, content(vm).restoreResult)
+
+            fake.restoreResult = RestoreResult.RESTORED
+            vm.onRestore()
+
+            assertIs<PaywallUiState.Restored>(vm.state.value)
+        }
+
+    @Test
+    fun failedIdentitySyncBlocksTheRestore() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages()), logInResult = false)
+            val vm = PaywallViewModel(fake, PremiumEntitlementSession(MutableSelfUserId("u-1"), fake))
+
+            vm.onRestore()
+
+            assertEquals(0, fake.restoreInvocations, "an anonymous restore is never attempted")
+            assertEquals(RestoreResult.FAILED, content(vm).restoreResult)
+        }
+
+    @Test
+    fun whileRestoringNeitherASecondRestoreNorAPurchaseStarts() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages())).apply { restoreGate = gate }
+            val vm = PaywallViewModel(fake)
+
+            vm.onRestore()
+            assertTrue(content(vm).restoreInProgress)
+            vm.onRestore()
+            vm.onSubscribe()
+            gate.complete(Unit)
+
+            assertEquals(1, fake.restoreInvocations)
+            assertEquals(0, fake.purchaseInvocations)
+            assertFalse(content(vm).busy)
+        }
+
+    @Test
+    fun whileBuyingNoRestoreStarts() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages()), PurchaseResult.Cancelled).apply { purchaseGate = gate }
+            val vm = PaywallViewModel(fake)
+
+            vm.onSubscribe()
+            vm.onRestore()
+            gate.complete(Unit)
+
+            assertEquals(1, fake.purchaseInvocations)
+            assertEquals(0, fake.restoreInvocations)
+        }
+
+    @Test
+    fun whileAPaymentIsPendingNoRestoreStarts() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages()), PurchaseResult.Pending)
+            val vm = PaywallViewModel(fake)
+            vm.onSubscribe()
+
+            vm.onRestore()
+
+            assertEquals(0, fake.restoreInvocations)
+            assertTrue(content(vm).purchasePending)
+        }
+
+    @Test
+    fun aRestoreAndAPurchaseClearEachOthersMessage() =
+        runTest {
+            val fake = FakePurchaseController(OfferingsResult.Loaded(packages()), PurchaseResult.Error("boom"))
+            val vm = PaywallViewModel(fake)
+            vm.onSubscribe()
+            assertTrue(content(vm).purchaseError)
+
+            vm.onRestore()
+            assertFalse(content(vm).purchaseError)
+            assertEquals(RestoreResult.NOTHING_TO_RESTORE, content(vm).restoreResult)
+
+            vm.onSubscribe()
+            assertTrue(content(vm).purchaseError)
+            assertNull(content(vm).restoreResult)
         }
 
     @Test

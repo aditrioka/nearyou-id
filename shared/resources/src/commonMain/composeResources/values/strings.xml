@@ -682,6 +682,13 @@
          awaiting settlement) — informational, never a success claim; the CTA rechecks the entitlement. -->
     <string name="paywall_purchase_pending">Pembayaran sedang diproses. Premium aktif setelah pembayaran dikonfirmasi.</string>
     <string name="paywall_cta_check_status">Cek status pembayaran</string>
+    <!-- paywall-restore-purchases. %1$s = store_name_*. paywall_restored: the first sentence is drawn as the title
+         (ListMessageContent); its button reuses cta_continue. -->
+    <string name="paywall_restore">Pulihkan pembelian</string>
+    <string name="paywall_restored">Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini.</string>
+    <string name="paywall_restore_nothing">Tidak ada langganan Premium aktif di akun %1$s kamu.</string>
+    <string name="paywall_restore_other_account">Langganan ini milik akun NearYouID lain. Masuk dengan akun itu untuk memakainya.</string>
+    <string name="paywall_restore_error">Pemulihan gagal. Periksa koneksi, lalu coba lagi.</string>
     <!-- mobile-premium-username: the Ganti Username surface (docs/03-UX-Design.md §107-148), consuming the
          SHIPPED PATCH /api/v1/user/username + GET /api/v1/username/check. Error/session states REUSE
          signin_error_network / cta_retry / timeline_session_redirect; the Premium-gate CTA REUSES

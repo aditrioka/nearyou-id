@@ -4,6 +4,7 @@ import id.nearyou.app.infra.revenuecat.OfferingsResult
 import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.revenuecat.PurchaseResult
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -21,6 +22,8 @@ class FakePurchaseController(
 ) : PurchaseController {
     var purchaseInvocations: Int = 0
         private set
+    var restoreInvocations: Int = 0
+        private set
     var entitlementChecks: Int = 0
         private set
     val loggedInIds = mutableListOf<String>()
@@ -29,6 +32,11 @@ class FakePurchaseController(
 
     /** When set, [purchase] suspends until it completes — lets a test observe the in-flight state. */
     var purchaseGate: CompletableDeferred<Unit>? = null
+
+    var restoreResult: RestoreResult = RestoreResult.NOTHING_TO_RESTORE
+
+    /** When set, [restore] suspends until it completes — lets a test observe the in-flight state. */
+    var restoreGate: CompletableDeferred<Unit>? = null
 
     /** When set, the identity calls throw it — proves callers never let a vendor hiccup escape. */
     var identityFailure: Throwable? = null
@@ -51,6 +59,12 @@ class FakePurchaseController(
         purchaseInvocations++
         purchaseGate?.await()
         return purchaseResult
+    }
+
+    override suspend fun restore(): RestoreResult {
+        restoreInvocations++
+        restoreGate?.await()
+        return restoreResult
     }
 
     override suspend fun isPremiumEntitlementActive(): Boolean {

@@ -470,10 +470,12 @@ fun appEntryProvider(
             )
         }
         entry<PaywallRoute> { route ->
-            // The Premium paywall (mobile-paywall, frame 17), over the surface that opened it (a cap dialog or a
-            // Premium gate — PaywallEntry names which), so popping returns there. `route.entry` tailors
-            // only the hero subheadline; on a confirmed purchase the screen pops itself (onPurchaseComplete
-            // defaults to onClose) and the underlying surface re-evaluates its gate on next action (design D5).
+            // The Premium paywall (mobile-paywall, frame 17). PaywallRoute is only ever appended ATOP the
+            // surface that opened it (a cap dialog or a Premium gate — PaywallEntry names which), so popping
+            // returns there. `route.entry` tailors only the hero subheadline; on a confirmed purchase, or
+            // "Lanjut" after a restore, the screen pops itself (onPurchaseComplete defaults to onClose) and the
+            // underlying surface re-evaluates its gate on next action (design D5). Guarded on this entry still
+            // being on top: a second tap while the page closes must not pop the surface underneath.
             PaywallScreen(
                 entry = route.entry,
                 onClose = { backStack.close(route) },

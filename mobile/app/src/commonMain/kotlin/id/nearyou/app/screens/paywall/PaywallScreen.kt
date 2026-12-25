@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,16 +55,19 @@ import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseController
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListMessageContent
 import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.ScrollWithFooter
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_activate_premium
 import id.nearyou.resources.generated.resources.cta_close
+import id.nearyou.resources.generated.resources.cta_continue
 import id.nearyou.resources.generated.resources.ic_premium_star
 import id.nearyou.resources.generated.resources.ic_workspace_premium
 import id.nearyou.resources.generated.resources.paywall_benefit_hide_distance
@@ -82,6 +88,11 @@ import id.nearyou.resources.generated.resources.paywall_purchase_pending
 import id.nearyou.resources.generated.resources.paywall_renewal_monthly
 import id.nearyou.resources.generated.resources.paywall_renewal_weekly
 import id.nearyou.resources.generated.resources.paywall_renewal_yearly
+import id.nearyou.resources.generated.resources.paywall_restore
+import id.nearyou.resources.generated.resources.paywall_restore_error
+import id.nearyou.resources.generated.resources.paywall_restore_nothing
+import id.nearyou.resources.generated.resources.paywall_restore_other_account
+import id.nearyou.resources.generated.resources.paywall_restored
 import id.nearyou.resources.generated.resources.paywall_savings
 import id.nearyou.resources.generated.resources.paywall_subhead_chat_cap
 import id.nearyou.resources.generated.resources.paywall_subhead_default
@@ -114,11 +125,13 @@ const val PAYWALL_CLOSE_TAG: String = "paywall_close"
 const val PAYWALL_UNCONFIGURED_TAG: String = "paywall_unconfigured"
 const val PAYWALL_LOAD_FAILED_TAG: String = "paywall_load_failed"
 const val PAYWALL_PENDING_TAG: String = "paywall_pending"
+const val PAYWALL_RESTORE_TAG: String = "paywall_restore"
+const val PAYWALL_RESTORED_TAG: String = "paywall_restored"
 
 /**
  * The Premium paywall (mockup frame 17, the `mobile-paywall` capability). Navigation-free: it holds no
- * back-stack reference; the close affordance invokes [onClose] and a confirmed purchase invokes
- * [onPurchaseComplete] (the host pops). The route-scoped [PaywallViewModel] (resolved over the
+ * back-stack reference; the close affordance invokes [onClose]; a confirmed purchase, or "Lanjut" after a restore,
+ * invokes [onPurchaseComplete] (the host pops). The route-scoped [PaywallViewModel] (resolved over the
  * vendor-free [PurchaseController] seam) loads the current offering → [PaywallUiState]; [entry] tailors
  * only the hero subheadline (the full offering always shows). Every string resolves via `stringResource`
  * and every color via `MaterialTheme` tokens (no literals); renders under `NearYouTheme` light + dark.
@@ -160,6 +173,7 @@ fun PaywallScreen(
             when (val s = state) {
                 PaywallUiState.Loading -> CircularProgressIndicator()
                 PaywallUiState.Unconfigured -> UnconfiguredState(onClose = onClose)
+                PaywallUiState.Restored -> RestoredState(onContinue = onPurchaseComplete)
                 PaywallUiState.LoadFailed ->
                     ListErrorState(onRetry = viewModel::loadOfferings, testTag = PAYWALL_LOAD_FAILED_TAG)
                 is PaywallUiState.Content ->
@@ -168,6 +182,7 @@ fun PaywallScreen(
                         entry = entry,
                         onSelectPeriod = viewModel::onSelectPeriod,
                         onSubscribe = viewModel::onSubscribe,
+                        onRestore = viewModel::onRestore,
                     )
             }
         }
@@ -190,6 +205,21 @@ private fun UnconfiguredState(onClose: () -> Unit) {
     }
 }
 
+/** The subscription is back: nothing to buy is left on the page. */
+@Composable
+private fun RestoredState(onContinue: () -> Unit) {
+    ListScrollableState(testTag = PAYWALL_RESTORED_TAG) {
+        ListMessageContent(
+            message = stringResource(Res.string.paywall_restored),
+            icon = Res.drawable.ic_workspace_premium,
+            rings = true,
+            announced = true,
+        ) {
+            ListStateButton(text = stringResource(Res.string.cta_continue), onClick = onContinue)
+        }
+    }
+}
+
 /** What Premium is and the plans scroll; what the user agrees to (CTA, price, renewal) stays in view. */
 @Composable
 private fun PaywallContent(
@@ -197,6 +227,7 @@ private fun PaywallContent(
     entry: PaywallEntry,
     onSelectPeriod: (PaywallPeriod) -> Unit,
     onSubscribe: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     ScrollWithFooter(
         footerPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
@@ -206,12 +237,35 @@ private fun PaywallContent(
         PaywallHero(entry = entry)
         BenefitsList()
         Column(
-            modifier = Modifier.selectableGroup().padding(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 16.dp),
+            modifier = Modifier.selectableGroup().padding(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             content.cards.forEach { card ->
                 PlanRow(card = card, selected = card.period == content.selectedPeriod, onClick = { onSelectPeriod(card.period) })
             }
+        }
+        // While a payment is pending, "Cek status pembayaran" looks the subscription up.
+        if (!content.purchasePending) {
+            RestoreButton(content = content, onRestore = onRestore, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+@Composable
+private fun RestoreButton(
+    content: PaywallUiState.Content,
+    onRestore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(
+        onClick = onRestore,
+        enabled = !content.busy,
+        modifier = modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).heightIn(min = 48.dp).testTag(PAYWALL_RESTORE_TAG),
+    ) {
+        if (content.restoreInProgress) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+        } else {
+            Text(text = stringResource(Res.string.paywall_restore), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
     }
 }
@@ -232,9 +286,13 @@ private fun PurchaseFooter(
             modifier = Modifier.testTag(PAYWALL_PENDING_TAG),
         )
     }
+    restoreMessage(content.restoreResult)?.let { text ->
+        val failed = content.restoreResult == RestoreResult.FAILED
+        PurchaseMessage(text = text, color = if (failed) colors.error else colors.onSurfaceVariant)
+    }
     Button(
         onClick = onSubscribe,
-        enabled = !content.purchaseInProgress,
+        enabled = !content.busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(PAYWALL_CTA_TAG),
     ) {
         if (content.purchaseInProgress) {
@@ -255,18 +313,35 @@ private fun PurchaseFooter(
     SmallPrint(text = stringResource(Res.string.paywall_disclosure), modifier = Modifier.padding(top = 4.dp))
 }
 
+/** Why a restore brought nothing back. A restored one has a page of its own, a cancelled one says nothing. */
+@Composable
+private fun restoreMessage(result: RestoreResult?): String? =
+    when (result) {
+        RestoreResult.NOTHING_TO_RESTORE -> stringResource(Res.string.paywall_restore_nothing, storeName())
+        RestoreResult.OTHER_ACCOUNT -> stringResource(Res.string.paywall_restore_other_account)
+        RestoreResult.FAILED -> stringResource(Res.string.paywall_restore_error)
+        RestoreResult.RESTORED, RestoreResult.CANCELLED, null -> null
+    }
+
+/** Comes into view when it appears: in a low window it stands below the button that was tapped. */
 @Composable
 private fun PurchaseMessage(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(text) { requester.bringIntoView() }
     Text(
         text = text,
         style = MaterialTheme.typography.rowMeta,
         color = color,
         textAlign = TextAlign.Center,
-        modifier = modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier =
+            modifier
+                .bringIntoViewRequester(requester)
+                .padding(bottom = 12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
@@ -293,9 +368,11 @@ private fun renewalText(card: PaywallCardPricing): String {
             PaywallPeriod.MONTHLY -> Res.string.paywall_renewal_monthly
             PaywallPeriod.YEARLY -> Res.string.paywall_renewal_yearly
         }
-    val store = if (devicePlatform == "ios") Res.string.store_name_ios else Res.string.store_name_android
-    return stringResource(text, card.localizedPrice, stringResource(store))
+    return stringResource(text, card.localizedPrice, storeName())
 }
+
+@Composable
+private fun storeName(): String = stringResource(if (devicePlatform == "ios") Res.string.store_name_ios else Res.string.store_name_android)
 
 @Composable
 private fun PaywallHero(entry: PaywallEntry) {

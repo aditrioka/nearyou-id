@@ -31,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -231,7 +233,8 @@ fun ListCenteredMessageState(
  * title, a text, and [actions] ([ListStateButton]) below each other.
  *
  * [message] is the whole copy. Its first sentence is drawn as the title and the rest as the text, and a screen reader
- * hears it in one go. A host with two strings passes the first as [title].
+ * hears it in one go. A host with two strings passes the first as [title]. With [announced] it is also read out when it
+ * appears, for a message that is the answer to a tap.
  */
 @Composable
 fun ListMessageContent(
@@ -240,6 +243,7 @@ fun ListMessageContent(
     title: String? = null,
     icon: DrawableResource? = null,
     rings: Boolean = false,
+    announced: Boolean = false,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.padding(horizontal = 36.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -250,7 +254,11 @@ fun ListMessageContent(
             StateText(message)
         } else {
             Column(
-                modifier = Modifier.padding(top = top).clearAndSetSemantics { text = AnnotatedString(message) },
+                modifier =
+                    Modifier.padding(top = top).clearAndSetSemantics {
+                        text = AnnotatedString(message)
+                        if (announced) liveRegion = LiveRegionMode.Polite
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 StateTitle(message.substringBefore(". ").removeSuffix("."))

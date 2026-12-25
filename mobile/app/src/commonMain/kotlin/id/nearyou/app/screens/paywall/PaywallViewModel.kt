@@ -8,6 +8,7 @@ import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.revenuecat.PurchaseResult
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +28,8 @@ import kotlinx.coroutines.launch
  * unconfirmed / payment-pending purchase is [PaywallUiState.Content.purchasePending] instead), while the server's
  * `subscription_status` syncs independently via the webhook (#291, design D5). The one-shot success signal is
  * consumed via [onReturnConsumed]; the [PaywallUiState.Content.purchaseError] flag is sticky (cleared on the next
- * [onSubscribe] retry). Both are state on the [PaywallUiState.Content], not event streams (docs/11 §2.2).
+ * [onSubscribe] retry). [onRestore] brings back an earlier subscription instead: [PaywallUiState.Restored], or the
+ * reason why not in [PaywallUiState.Content.restoreResult]. All of it is state, not event streams (docs/11 §2.2).
  */
 class PaywallViewModel(
     private val purchaseController: PurchaseController,
@@ -86,13 +88,13 @@ class PaywallViewModel(
 
     fun onSubscribe() {
         val content = mutableState.value as? PaywallUiState.Content ?: return
-        if (content.purchaseInProgress) return
+        if (content.busy) return
         if (content.purchasePending) {
             recheckPendingEntitlement(content)
             return
         }
         val pkg = loadedPackages.firstOrNull { it.period == content.selectedPeriod } ?: return
-        mutableState.value = content.copy(purchaseInProgress = true, purchaseError = false)
+        mutableState.value = content.copy(purchaseInProgress = true, purchaseError = false, restoreResult = null)
         viewModelScope.launch {
             val result = confirmedPurchase(pkg)
             val current = mutableState.value as? PaywallUiState.Content ?: return@launch
@@ -132,6 +134,29 @@ class PaywallViewModel(
             val active = purchaseController.isPremiumEntitlementActive()
             val current = mutableState.value as? PaywallUiState.Content ?: return@launch
             mutableState.value = if (active) confirm(current) else current.copy(purchaseInProgress = false)
+        }
+    }
+
+    /**
+     * "Pulihkan pembelian": like a purchase it binds the identity first and publishes the confirmed signal, but the page
+     * then shows [PaywallUiState.Restored] instead of closing — no store sheet has told the user that it worked.
+     */
+    fun onRestore() {
+        val content = mutableState.value as? PaywallUiState.Content ?: return
+        if (content.busy || content.purchasePending) return
+        mutableState.value = content.copy(restoreInProgress = true, purchaseError = false, restoreResult = null)
+        viewModelScope.launch {
+            val result = if (premiumEntitlement?.syncIdentity() == false) RestoreResult.FAILED else purchaseController.restore()
+            val current = mutableState.value as? PaywallUiState.Content ?: return@launch
+            mutableState.value =
+                when (result) {
+                    RestoreResult.RESTORED -> {
+                        premiumEntitlement?.onPurchaseConfirmed()
+                        PaywallUiState.Restored
+                    }
+                    RestoreResult.CANCELLED -> current.copy(restoreInProgress = false)
+                    else -> current.copy(restoreInProgress = false, restoreResult = result)
+                }
         }
     }
 

@@ -2,13 +2,14 @@ package id.nearyou.app.screens.paywall
 
 import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import kotlin.math.roundToInt
 
 /**
  * The single, mutually-exclusive UI state the `PaywallScreen` renders (docs/11 §2.2 — sealed interface
  * for exclusive states). [Loading] while offerings fetch; [Unconfigured] when no purchasable offering is
  * available (the fail-soft "Premium belum tersedia" surface — pre-provisioning); [LoadFailed] when the fetch
- * itself failed and a retry can help;
+ * itself failed and a retry can help; [Restored] when an earlier subscription came back (nothing is left to buy);
  * [Content] once packages load, carrying the derived price cards plus the independently-varying purchase
  * sub-state (in-progress / retryable-error / one-shot success) as fields (docs/11 §2.2 — data class when
  * fields vary independently; one-shot success is a nullable-style flag consumed via `onReturnConsumed`).
@@ -20,6 +21,8 @@ sealed interface PaywallUiState {
 
     data object LoadFailed : PaywallUiState
 
+    data object Restored : PaywallUiState
+
     data class Content(
         val cards: List<PaywallCardPricing>,
         val selectedPeriod: PaywallPeriod,
@@ -29,7 +32,12 @@ sealed interface PaywallUiState {
         // A payment-pending purchase, or one whose entitlement is not yet active: informational, never a
         // success claim; the CTA rechecks the entitlement instead of re-purchasing.
         val purchasePending: Boolean = false,
-    ) : PaywallUiState
+        val restoreInProgress: Boolean = false,
+        // Why the last restore brought nothing back; shown until the next restore or purchase starts.
+        val restoreResult: RestoreResult? = null,
+    ) : PaywallUiState {
+        val busy: Boolean get() = purchaseInProgress || restoreInProgress
+    }
 }
 
 /**
