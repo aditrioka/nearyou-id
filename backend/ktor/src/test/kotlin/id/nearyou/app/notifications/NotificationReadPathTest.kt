@@ -851,6 +851,8 @@ class NotificationReadPathTest : StringSpec({
             val forAlice = insertChatNotification(alice, "chat_message_redacted", null, message)
             val forBob = insertChatNotification(bob, "chat_message_redacted", null, message)
             listedIds(ta) shouldBe listOf(forAlice)
+            // Only a chat_message row has a preview to take away; the notice gets no extra key.
+            listItems(ta).first.single()["body_data"].toString() shouldBe "{}"
 
             setShadowBanned(bob, true)
             threadIds(conv, alice) shouldBe emptyList()

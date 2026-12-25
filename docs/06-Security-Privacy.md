@@ -373,7 +373,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 - Reports submitted by the user (audit integrity)
 - Post edit history
 
-**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior. A redacted message is masked everywhere it reaches a user: the chat API returns `content = null`, and the data export emits empty content + `redacted = true` (§ Data Export Scope Matrix).
+**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior. A redacted message is masked everywhere it reaches a user: the chat API returns `content = null`, the notification list returns its `chat_message` row with `preview = null`, and the data export emits empty content + `redacted = true` (§ Data Export Scope Matrix).
 
 **30-day grace period**: data intact, user can restore. After 30 days the hard-delete worker executes and writes an entry to the deletion log.
 

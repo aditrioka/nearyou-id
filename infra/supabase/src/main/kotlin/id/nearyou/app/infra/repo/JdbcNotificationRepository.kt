@@ -21,8 +21,9 @@ import javax.sql.DataSource
  * connection from [dataSource]. The cross-table reads are [isBlockedBetween]'s
  * `user_blocks` existence check, [listByUser]'s actor identity LEFT JOIN over
  * `visible_users` (shadow-ban + soft-delete safe) with a bidirectional `user_blocks`
- * exclusion between the recipient and the actor, and [VISIBLE_TO_RECIPIENT_PREDICATE],
- * which every read and mark-read statement for a recipient carries. [findById] does not:
+ * exclusion between the recipient and the actor, its [BODY_DATA_FOR_RECIPIENT] over
+ * `chat_messages`, and [VISIBLE_TO_RECIPIENT_PREDICATE], which every read and
+ * mark-read statement for a recipient carries. [findById] does not:
  * it resolves the row for the push that follows its own insert.
  */
 class JdbcNotificationRepository(
@@ -97,7 +98,7 @@ class JdbcNotificationRepository(
                 append(
                     """
                     SELECT n.id, n.user_id, n.type, n.actor_user_id, n.target_type, n.target_id,
-                           n.body_data::text AS body_data_json, n.created_at, n.read_at,
+                           $BODY_DATA_FOR_RECIPIENT::text AS body_data_json, n.created_at, n.read_at,
                            vu.username AS actor_username, vu.display_name AS actor_display_name
                       FROM notifications n
                     """.trimIndent(),
@@ -295,6 +296,20 @@ class JdbcNotificationRepository(
                                       )
                                     END
                    )"""
+
+        /**
+         * The list read's `body_data`: a `chat_message` row whose message an admin has redacted since the emit
+         * comes back with `preview` null, like the conversation, which no longer shows that text either
+         * (in-app-notifications § "body_data shape per emitted type"). The stored row stays as emitted.
+         */
+        @AllowMissingBlockJoin("tests whether the row's own message is redacted; returns no message data")
+        private const val BODY_DATA_FOR_RECIPIENT = """(CASE
+                             WHEN n.type = 'chat_message' AND EXISTS (
+                               SELECT 1 FROM chat_messages cm
+                                WHERE cm.id = n.target_id AND cm.redacted_at IS NOT NULL
+                             ) THEN jsonb_set(n.body_data, '{preview}', 'null')
+                             ELSE n.body_data
+                           END)"""
 
         /**
          * The list read's actor-identity join (in-app-notifications § "List items carry a block- and
