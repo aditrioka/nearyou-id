@@ -1610,7 +1610,7 @@ after:  { is_banned: true,
       <div class="admchip"><span class="av">O</span>oka<span class="rolechip owner">OWNER</span></div></div>
     <div class="main">
       <div class="pg">Data Export Queue</div>
-      <p class="pg-sub">UU PDP data-portability — async export jobs, delivery via in-app notification + Resend email</p>
+      <p class="pg-sub">UU PDP data-portability — async export jobs, delivery via in-app notification</p>
       <table class="tbl">
         <thead><tr><th>User</th><th>Requested (UTC)</th><th>Status</th><th>Delivered via</th><th></th></tr></thead>
         <tbody>
@@ -1621,7 +1621,7 @@ after:  { is_banned: true,
             <td><span class="st info">RUNNING</span></td><td>—</td><td>—</td></tr>
           <tr><td><a>dewi.senja</a></td><td>2026-06-09 09:00</td>
             <td><span class="st ok">DELIVERED</span></td>
-            <td>notif <code class="code">data_export_ready</code> + email</td><td>—</td></tr>
+            <td>notif <code class="code">data_export_ready</code></td><td>—</td></tr>
         </tbody>
       </table>
       <div class="banner info"><span class="ms">info</span>
@@ -1632,7 +1632,7 @@ after:  { is_banned: true,
   <div class="cap">
     <h3>16 · Data Export Queue <span class="path">— GET /admin/data-exports · POST …/{id}/trigger</span></h3>
     <p>docs/07 § Data Export Queue: antrean job export async per permintaan user, trigger manual,
-    delivery via notifikasi in-app (<code>data_export_ready</code>, tipe V10) + email Resend.
+    delivery via notifikasi in-app (<code>data_export_ready</code>, tipe V10).
     Panel = orkestrasi status saja; isi export tidak pernah tampil.</p>
     <span class="tag ada">Sudah ada</span>
   </div>

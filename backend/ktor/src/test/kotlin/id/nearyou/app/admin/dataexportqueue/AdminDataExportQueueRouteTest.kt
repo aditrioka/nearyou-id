@@ -106,7 +106,10 @@ class AdminDataExportQueueRouteTest : StringSpec({
             body shouldContain "EXPIRED"
             body shouldContain "FAILED"
             // The delivered-via indicator surfaces only for the ready row.
-            body shouldContain "notif <span class=\"code\">data_export_ready</span> + email"
+            body shouldContain "notif <span class=\"code\">data_export_ready</span>"
+            // The server stores no address, so no export is emailed: neither the cell nor the description says so.
+            body shouldContain "Delivery is via the in-app data_export_ready notification."
+            body shouldNotContain "+ email"
         }
     }
 
@@ -303,6 +306,7 @@ class AdminDataExportQueueRouteTest : StringSpec({
                     setBody("reason=scheduler+stalled")
                 }
             res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "delivered (in-app notification)."
             DataExportQueueTestSupport.statusOf(dataSource, req) shouldBe "ready"
             DataExportQueueTestSupport.notificationCount(dataSource, uid) shouldBe 1
             DataExportQueueTestSupport.countTriggersFor(dataSource, req) shouldBe 1
