@@ -114,7 +114,7 @@ class ShellAndTimelineSourceGuardTest {
             ).findAll(shell).map { it.destructured.toList() }.toList()
         assertEquals(5, glyphs.size)
         glyphs.forEach { (icon, selectedIcon) -> assertNotEquals(icon, selectedIcon) }
-        val item = shell.substringAfter("private fun RowScope.SectionItem(").substringBefore("\n}\n")
+        val item = shell.substringAfter("private fun SectionItem(").substringBefore("\n}\n")
         assertTrue(item.contains("painterResource(if (selected) selectedIcon else icon)"))
         assertTrue(item.contains("tint = MaterialTheme.colorScheme.onSurface,"))
     }

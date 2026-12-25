@@ -279,6 +279,24 @@
     font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px; }
   .navitem .ndot { position:absolute; top:1px; right:2px; width:8px; height:8px; border-radius:50%; background:var(--error); }
 
+  /* tablet: bar samping + satu kolom 600dp di tengah (tablet-layout) */
+  .grid.wide { grid-template-columns:1280px; }
+  .frame.tablet { width:1280px; height:800px; }
+  .frame.tablet .window { flex:1; min-height:0; display:flex; }
+  .frame.tablet .sidebar { flex:none; width:80px; border-right:1px solid var(--sc-highest); padding:4px 0 28px;
+    display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .frame.tablet .sidebar .logobox { width:56px; height:56px; display:flex; align-items:center; justify-content:center; color:var(--primary); }
+  .frame.tablet .sidebar .logobox svg { width:32px; height:32px; }
+  .frame.tablet .sidebar .navitem { flex:none; width:56px; height:56px; }
+  .frame.tablet .sidebar .navitem .ms { font-size:28px; }
+  .frame.tablet .sidebar .fab { position:static; margin-top:auto; }
+  .frame.tablet .page { flex:1; display:flex; justify-content:center; }
+  .frame.tablet .column { width:602px; border:solid var(--sc-highest); border-width:0 1px; display:flex; flex-direction:column; min-height:0; }
+  .frame.tablet .pane { display:flex; flex-direction:column; min-height:0; }
+  .frame.tablet .pane.list { flex:none; width:401px; border-right:1px solid var(--sc-highest); }
+  .frame.tablet .pane.chat { flex:1; min-width:0; }
+  .frame.tablet .crow.open { background:color-mix(in srgb, var(--primary) 9%, transparent); }
+
   /* FAB */
   .fab { position:absolute; right:16px; bottom:88px; width:56px; height:56px; border-radius:50%;
     background:var(--primary); color:var(--on-primary);
@@ -2595,6 +2613,339 @@
         nama tetap utuh · kosong dan gagal memakai tampilan frame 26, memuat = lingkaran putar dengan “Sedang memuat…”.
         Nama karangan.</p>
       <span class="tag ada">Sudah ada di app (compact-settings-signin)</span>
+    </div>
+  </article>
+
+</div>
+
+<div class="section-title">Tablet — bar samping dan satu kolom</div>
+<div class="grid wide">
+
+  <!-- ============================================================ 40 · TABLET BERANDA -->
+  <article class="device">
+    <div class="frame tablet">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <div class="window">
+        <nav class="sidebar">
+          <div class="logobox" aria-label="NearYouID">
+            <svg viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+              <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+              <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+              <path d="M64.2,73.7 L56.7,73.7"/>
+              <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+          <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+          <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+          <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+          <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+          <div class="fab" aria-label="Posting"><span class="ms">add</span></div>
+        </nav>
+        <div class="page">
+          <div class="column">
+            <div class="tabs feed">
+              <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
+              <div class="tab"><span>Mengikuti</span></div>
+              <div class="tab"><span>Global</span></div>
+            </div>
+            <div class="content">
+
+              <div class="prow">
+                <div class="avatar av-p">RP</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name">Raka Pratama</span><span class="handle-at">@raka.jkt</span><span class="age">· 5 mnt</span></div>
+                  <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+                  <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+                  <div class="actions">
+                    <span class="action"><span class="ms">mode_comment</span>4</span>
+                    <span class="action"><span class="ms">favorite</span>12</span>
+                    <span class="action"><span class="ms">send</span></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="prow">
+                <div class="avatar av-t">DL</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name"><span class="pname pname-sapphire">Dewi Lestari</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@dewi.kuliner</span><span class="age">· 18 mnt</span></div>
+                  <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
+                  <div class="pic pic-food"></div>
+                  <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+                  <div class="actions">
+                    <span class="action"><span class="ms">mode_comment</span>9</span>
+                    <span class="action liked"><span class="ms fill">favorite</span>47</span>
+                    <span class="action"><span class="ms">send</span></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="prow">
+                <div class="avatar av-g">BW</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name">Bagus Wicaksono</span><span class="handle-at">@baguswcksn</span><span class="age">· 32 mnt</span></div>
+                  <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
+                  <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
+                  <div class="actions">
+                    <span class="action"><span class="ms">mode_comment</span>2</span>
+                    <span class="action"><span class="ms">favorite</span>8</span>
+                    <span class="action"><span class="ms">send</span></span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>40 · Tablet — Beranda</h3>
+      <p>Berlaku saat lebar <b>dan</b> tinggi jendela minimal 600dp; HP mendatar tetap memakai tata letak HP
+        · <b>bar samping 80dp</b> menggantikan bar bawah, bar logo, dan tombol melayang: logo 32dp, lima ikon 28dp dalam
+        area 56dp dengan jarak 8dp, tombol tulis 56dp di bawah (di Pesan: <i>edit_square</i>) · bar samping diam di semua
+        halaman; ketukan pada seksi menutup halaman yang terbuka, dan bar redup selama pengguna menulis postingan
+        · <b>satu kolom 600dp</b> di tengah sisa layar dengan garis 1dp di kedua sisi; postingan yang dibuka menggantikan isi
+        kolom dengan pudar 200ms · tab feed tidak ikut bersembunyi · tegak (800×1280): ukuran yang sama · mode tamu:
+        bar samping tanpa titik dan angka · sebelum masuk: kolom tanpa garis dan tanpa bar samping.</p>
+      <span class="tag ada">Sudah ada di app (tablet-layout)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 41 · TABLET POSTINGAN -->
+  <article class="device">
+    <div class="frame tablet">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <div class="window">
+        <nav class="sidebar">
+          <div class="logobox" aria-label="NearYouID">
+            <svg viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+              <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+              <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+              <path d="M64.2,73.7 L56.7,73.7"/>
+              <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+          <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+          <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+          <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+          <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+          <div class="fab" aria-label="Posting"><span class="ms">add</span></div>
+        </nav>
+        <div class="page">
+          <div class="column">
+            <header class="appbar slim">
+              <span class="iconbtn"><span class="ms">arrow_back</span></span>
+              <span class="title">Postingan</span>
+              <span class="spacer"></span>
+              <span class="iconbtn"><span class="ms">more_vert</span></span>
+            </header>
+            <div class="content">
+              <div class="pdetail">
+                <div class="who">
+                  <div class="avatar av-p">RP</div>
+                  <div class="nm">Raka Pratama<small>@raka.jkt</small></div>
+                  <span class="btn tonal sm">Ikuti</span>
+                </div>
+                <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+                <div class="from"><span class="ms fill">location_on</span>Diposting dari Jakarta Selatan, 25 menit lalu</div>
+                <div class="actions">
+                  <span class="action"><span class="ms">mode_comment</span>3</span>
+                  <span class="action liked"><span class="ms fill">favorite</span>13</span>
+                  <span class="action"><span class="ms">send</span></span>
+                </div>
+              </div>
+              <div class="replies-head">3 balasan</div>
+              <div class="prow reply">
+                <div class="avatar av-a">SM</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name">Sinta Maharani</span><span class="age">· 25 mnt</span></div>
+                  <div class="body">Iya ada perbaikan gorong-gorong, kemarin juga ditutup setengah jalan</div>
+                </div>
+              </div>
+              <div class="prow reply">
+                <div class="avatar av-g">BW</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name">Bagus Wicaksono</span><span class="age">· 18 mnt</span></div>
+                  <div class="body">Lewat Wolter aja, muter dikit tapi lancar kok</div>
+                </div>
+              </div>
+              <div class="prow reply">
+                <div class="avatar av-t">DL</div>
+                <div class="col">
+                  <div class="more"><span class="ms">more_vert</span></div>
+                  <div class="id"><span class="name">Dewi Lestari</span><span class="ms fill star">workspace_premium</span><span class="age">· 10 mnt</span></div>
+                  <div class="body">Makanya tadi pagi ojolku muter jauh banget 😅</div>
+                </div>
+              </div>
+
+              <div class="dock">
+                <div class="avatar sm av-p">AN</div>
+                <div class="pill">Tulis balasan…<span class="ms fill">send</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>41 · Tablet — Detail postingan</h3>
+      <p>Isi frame 7 di kolom 600dp yang sama: postingan yang dibuka <b>menggantikan</b> isi kolom, tidak membuka kolom
+        kedua · bar samping dan garis kolom tidak bergerak; panah kembali atau ikon Beranda membawa kembali ke posisi feed semula.</p>
+      <span class="tag ada">Sudah ada di app (tablet-layout)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 42 · TABLET PESAN -->
+  <article class="device">
+    <div class="frame tablet">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <div class="window">
+        <nav class="sidebar">
+          <div class="logobox" aria-label="NearYouID">
+            <svg viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+              <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+              <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+              <path d="M64.2,73.7 L56.7,73.7"/>
+              <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+          <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+          <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+          <div class="navitem active" aria-label="Pesan"><span class="ind"><span class="ms fill">chat_bubble</span><span class="nbadge">1</span></span></div>
+          <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+          <div class="fab" aria-label="Pesan baru"><span class="ms">edit_square</span></div>
+        </nav>
+        <div class="pane list">
+          <header class="appbar slim"><span class="title">Pesan</span></header>
+          <div class="content">
+            <div class="searchpill"><span class="ms">search</span>Cari percakapan</div>
+
+            <div class="crow open">
+              <div class="avatar av-t">DL</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Dewi Lestari<span class="ms fill">workspace_premium</span></span><span class="time">09.12</span></div>
+                <div class="l2"><span class="text">Iya beneran enak! Besok ke sana bareng?</span></div>
+              </div>
+            </div>
+            <div class="crow">
+              <div class="avatar av-p">RP</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Raka Pratama</span><span class="time">08.45</span></div>
+                <div class="l2"><span class="text">Oke siap, ketemu di lobby ya 👍</span></div>
+              </div>
+            </div>
+            <div class="crow unread">
+              <div class="avatar av-s">AS</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Andi Saputra</span><span class="time">08.02</span></div>
+                <div class="l2"><span class="text">Bro, futsal jadi nggak malam ini?</span><span class="count">1</span></div>
+              </div>
+            </div>
+            <div class="crow">
+              <div class="avatar av-c">MP</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Maya Putri</span><span class="time">Kemarin</span></div>
+                <div class="l2"><span class="text">Makasih infonya! Membantu banget 🙏</span></div>
+              </div>
+            </div>
+            <div class="crow">
+              <div class="avatar av-g">FR</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Fajar Ramadhan</span><span class="time">Kemarin</span></div>
+                <div class="l2"><span class="text">Postingan dibagikan</span></div>
+              </div>
+            </div>
+            <div class="crow">
+              <div class="avatar av-a">PA</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Putri Ayu</span><span class="time">Sel</span></div>
+                <div class="l2"><span class="text">Wkwkwk iya bener 😂</span></div>
+              </div>
+            </div>
+            <div class="crow">
+              <div class="avatar av-p">SM</div>
+              <div class="mid">
+                <div class="l1"><span class="name">Sinta Maharani</span><span class="time">Sen</span></div>
+                <div class="l2"><span class="text">Kamu: Nanti aku kabari lagi ya</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pane chat">
+          <header class="appbar slim line">
+            <div class="partner">
+              <div class="avatar sm av-t">DL</div>
+              <div>
+                <div class="nm">Dewi Lestari<span class="ms fill">workspace_premium</span></div>
+                <div class="st"><span class="ms fill">location_on</span>Jakarta Selatan</div>
+              </div>
+            </div>
+            <span class="iconbtn" style="color:var(--on-surface);"><span class="ms">more_vert</span></span>
+          </header>
+          <div class="content">
+            <div class="room">
+              <div class="day">Hari ini</div>
+              <div class="msg out last">
+                <div class="post embed">
+                  <div class="head">
+                    <div class="avatar av-t">DL</div>
+                    <div class="who">
+                      <div class="name"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
+                      <div class="meta">@dewi.kuliner · 18 mnt</div>
+                    </div>
+                  </div>
+                  <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
+                  <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan</div>
+                </div>
+                Halo! Liat postingan ini, lokasi tepatnya di mana ya? 😄
+              </div>
+              <div class="t me">09.02<span class="ms">done_all</span></div>
+              <div class="msg in last">Di belakang Blok M Square, deret warung baris kedua</div>
+              <div class="t">09.05</div>
+              <div class="msg out last">Wah oke besok aku mau coba ah. Buka sampai jam berapa?</div>
+              <div class="t me">09.08<span class="ms">done_all</span></div>
+              <div class="msg in">Sampai jam 11 malam. Rame pas jam makan siang, mending sore</div>
+              <div class="msg in last">Iya beneran enak! Besok ke sana bareng?</div>
+              <div class="t">09.12</div>
+            </div>
+            <div class="dock">
+              <div class="pill">Tulis pesan…<span class="send"><span class="ms fill">send</span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>42 · Tablet — Pesan dua kolom</h3>
+      <p>Mulai lebar jendela 840dp: daftar <b>400dp</b> di kiri, garis 1dp, obrolan di sisa lebarnya · baris yang terbuka
+        berlatar <code>primary</code> 9% dan tanpa angka, karena pesannya sedang dibaca · baris lain mengganti obrolan di kanan
+        tanpa transisi · bar obrolan <b>tanpa panah kembali</b> · belum ada yang dibuka: ikon dan "Pilih percakapan. Isinya
+        tampil di sini." di tengah · tombol di bar samping: Pesan baru · profil atau postingan dari obrolan memakai satu kolom ·
+        tablet tegak: daftar dan obrolan bergantian di satu kolom.</p>
+      <span class="tag ada">Sudah ada di app (tablet-layout)</span>
     </div>
   </article>
 

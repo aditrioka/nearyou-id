@@ -3,7 +3,6 @@ package id.nearyou.app.screens.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -63,6 +63,7 @@ import id.nearyou.app.push.FcmRegistrationOutcome
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationRow
+import id.nearyou.app.screens.chat.OpenConversation
 import id.nearyou.app.screens.chat.UNREAD_BADGE_MAX
 import id.nearyou.app.screens.home.HomeScreen
 import id.nearyou.app.screens.home.PostDetailTarget
@@ -73,6 +74,7 @@ import id.nearyou.app.screens.search.SearchScreen
 import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.HidingBars
 import id.nearyou.app.ui.components.LocalOpenSectionTaps
+import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.TopBarLogo
 import id.nearyou.app.ui.components.hidesDownwards
@@ -138,7 +140,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * notifications VM reloads its loaded rows when the forwarded unread count changed and exceeds its loaded unread rows
  * (STG-45, `mobile-notifications-list`); the conversation list's VM re-reads silently on each later Pesan entry and on
  * the same count rule with the unread-conversation count (`mobile-chat`, chat-bottom-nav-section).
- * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
+ * `selectedSection` is a `@Serializable` [Section] in the host's saveable [ShellState] (iOS-safe; default [Section.Home]).
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`. On Android, system back on a section
  * other than Home selects Home (section-back-to-home).
  *
@@ -184,15 +186,20 @@ fun AppShellScreen(
     onNewMessage: () -> Unit = {},
     // Whether HomeRoute is the last entry of the root back stack: system back belongs to a pushed screen first.
     isTopEntry: Boolean = true,
+    // The thread that stands beside the Pesan section on a wide tablet.
+    openConversation: OpenConversation? = null,
 ) {
     val flow = koinInject<NotificationsFlow>()
     val conversations = koinInject<ConversationsFlow>()
-    var selectedSection by rememberSaveable { mutableStateOf(Section.Home) }
+    // Remembered: a shell that fades out after a sign-out keeps the state it was drawn with.
+    val hostState = LocalShellState.current
+    val shell = remember { hostState } ?: rememberSaveable(saver = ShellState.saver()) { ShellState() }
+    val selectedSection = shell.section
+    // The side bar takes the place of the bottom bar and the logo bar.
+    val tablet = LocalTabletWindow.current
     // A section leaves the composition when another one opens, and its saveable state waits here (keep-section-position).
     // The key is the name: the hash of an enum differs per process, and Android could not restore the state by it.
     val sectionStates = rememberSaveableStateHolder()
-    // Taps on the item of the section that is already open: its list scrolls to the top.
-    var openSectionTaps by remember { mutableIntStateOf(0) }
 
     val bars = rememberHidingBars()
 
@@ -205,6 +212,7 @@ fun AppShellScreen(
     val pushArrivals = remember(koin) { koin.getOrNull<NotificationArrivalSignal>()?.arrivals ?: noPushArrivals }
     val shellViewModel = viewModel { AppShellViewModel(flow, conversations, pushArrivals) }
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
+    SideEffect { shell.counts.source = shellViewModel }
     // The silent ON_RESUME re-read (docs/11 §2.3): a foreground return or an overlay pop refreshes the badge.
     // The VM skips the first resume (its construction read covers the shell's first composition).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shellViewModel.onResumed() }
@@ -215,7 +223,7 @@ fun AppShellScreen(
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = isTopEntry && selectedSection != Section.Home && devicePlatform == "android",
-        onBackCompleted = { selectedSection = Section.Home },
+        onBackCompleted = { shell.section = Section.Home },
     )
 
     // mobile-fcm-token-registration — the single session-active hook (design D4). The authenticated shell is
@@ -239,29 +247,31 @@ fun AppShellScreen(
 
     Scaffold(
         // Beranda's logo bar; the other sections have their own headers in their bodies.
-        topBar = { if (selectedSection == Section.Home) HomeBrandTopBar(bars) },
+        topBar = { if (selectedSection == Section.Home && !tablet) HomeBrandTopBar(bars) },
         bottomBar = {
-            SectionBar(
-                selected = selectedSection,
-                onSelect = {
-                    if (it == selectedSection) {
-                        openSectionTaps++
-                    } else {
-                        bars.reset()
-                        selectedSection = it
-                    }
-                },
-                bars = bars,
-                // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
-                showNotificationBadge = shellState.showBadge,
-                chatUnreadCount = shellState.chatUnreadCount,
-            )
+            if (!tablet) {
+                SectionBar(
+                    selected = selectedSection,
+                    onSelect = {
+                        if (it == selectedSection) {
+                            shell.tapOpenSection()
+                        } else {
+                            bars.reset()
+                            shell.section = it
+                        }
+                    },
+                    bars = bars,
+                    // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
+                    showNotificationBadge = shellState.showBadge,
+                    chatUnreadCount = shellState.chatUnreadCount,
+                )
+            }
         },
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
         Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).sidewaysSwipeIsNoTap()) {
-            CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
+            CompositionLocalProvider(LocalOpenSectionTaps provides shell.openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {
                         // The Home section's content (HomeScreen) composes directly under the HomeRoute NavEntry
@@ -312,7 +322,10 @@ fun AppShellScreen(
                                 onNewMessage = onNewMessage,
                                 // A changed badge count that names unread conversations the list lacks re-reads it (design D6).
                                 unreadConversationCount = shellState.chatUnreadCount,
+                                openConversation = openConversation,
                             )
+                            // Beside the list a conversation is read without leaving Pesan.
+                            LaunchedEffect(openConversation) { if (openConversation != null) shellViewModel.refreshChatUnreadCount() }
                             // Leaving Pesan (a section switch, or a thread / "Pesan baru" pushed over the shell) re-reads only
                             // the chat count: the user likely read some.
                             DisposableEffect(Unit) {
@@ -385,60 +398,96 @@ internal fun SectionBar(
     showNotificationBadge: Boolean = false,
     chatUnreadCount: Int = 0,
 ) {
-    val chatOverflow = chatUnreadCount > UNREAD_BADGE_MAX
     Box(Modifier.hidesDownwards(bars).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets).fillMaxWidth().height(BarHeight).selectableGroup()) {
-            SectionItem(
-                selected = selected == Section.Home,
-                onSelect = { onSelect(Section.Home) },
-                name = stringResource(Res.string.section_home),
-                icon = Res.drawable.ic_nav_home,
-                selectedIcon = Res.drawable.ic_nav_home_filled,
-                tag = SHELL_NAV_HOME_TAG,
-            )
-            SectionItem(
-                selected = selected == Section.Cari,
-                onSelect = { onSelect(Section.Cari) },
-                name = stringResource(Res.string.section_search),
-                icon = Res.drawable.ic_action_search,
-                selectedIcon = Res.drawable.ic_nav_search_selected,
-                tag = SHELL_NAV_SEARCH_TAG,
-            )
-            SectionItem(
-                selected = selected == Section.Notifikasi,
-                onSelect = { onSelect(Section.Notifikasi) },
-                name = stringResource(Res.string.section_notifications),
-                icon = Res.drawable.ic_nav_notifications,
-                selectedIcon = Res.drawable.ic_nav_notifications_filled,
-                badgeDescription = if (showNotificationBadge) stringResource(Res.string.notifications_badge) else null,
-                tag = SHELL_NAV_NOTIFICATIONS_TAG,
-            )
-            SectionItem(
-                selected = selected == Section.Pesan,
-                onSelect = { onSelect(Section.Pesan) },
-                name = stringResource(Res.string.section_chat),
-                icon = Res.drawable.ic_action_chat,
-                selectedIcon = Res.drawable.ic_chat_bubble,
-                badgeDescription =
-                    when {
-                        chatUnreadCount <= 0 -> null
-                        chatOverflow -> stringResource(Res.string.chat_nav_unread_overflow_a11y)
-                        else -> stringResource(Res.string.chat_nav_unread_a11y, chatUnreadCount)
-                    },
-                badgeText = if (chatOverflow) stringResource(Res.string.chat_unread_overflow) else chatUnreadCount.toString(),
-                tag = SHELL_NAV_CHAT_TAG,
-            )
-            SectionItem(
-                selected = selected == Section.Profil,
-                onSelect = { onSelect(Section.Profil) },
-                name = stringResource(Res.string.section_profile),
-                icon = Res.drawable.ic_nav_profile,
-                selectedIcon = Res.drawable.ic_nav_profile_filled,
-                tag = SHELL_NAV_PROFILE_TAG,
+            SectionItems(
+                selected = selected,
+                onSelect = onSelect,
+                itemModifier = Modifier.weight(1f).fillMaxHeight(),
+                iconSize = 26.dp,
+                showNotificationBadge = showNotificationBadge,
+                chatUnreadCount = chatUnreadCount,
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
+}
+
+/** The five items, for the bottom bar and the side bar. */
+@Composable
+internal fun SectionItems(
+    selected: Section,
+    onSelect: (Section) -> Unit,
+    itemModifier: Modifier,
+    iconSize: Dp,
+    enabled: Boolean = true,
+    showNotificationBadge: Boolean,
+    chatUnreadCount: Int,
+) {
+    val chatOverflow = chatUnreadCount > UNREAD_BADGE_MAX
+    SectionItem(
+        selected = selected == Section.Home,
+        onSelect = { onSelect(Section.Home) },
+        name = stringResource(Res.string.section_home),
+        icon = Res.drawable.ic_nav_home,
+        selectedIcon = Res.drawable.ic_nav_home_filled,
+        tag = SHELL_NAV_HOME_TAG,
+        modifier = itemModifier,
+        iconSize = iconSize,
+        enabled = enabled,
+    )
+    SectionItem(
+        selected = selected == Section.Cari,
+        onSelect = { onSelect(Section.Cari) },
+        name = stringResource(Res.string.section_search),
+        icon = Res.drawable.ic_action_search,
+        selectedIcon = Res.drawable.ic_nav_search_selected,
+        tag = SHELL_NAV_SEARCH_TAG,
+        modifier = itemModifier,
+        iconSize = iconSize,
+        enabled = enabled,
+    )
+    SectionItem(
+        selected = selected == Section.Notifikasi,
+        onSelect = { onSelect(Section.Notifikasi) },
+        name = stringResource(Res.string.section_notifications),
+        icon = Res.drawable.ic_nav_notifications,
+        selectedIcon = Res.drawable.ic_nav_notifications_filled,
+        badgeDescription = if (showNotificationBadge) stringResource(Res.string.notifications_badge) else null,
+        tag = SHELL_NAV_NOTIFICATIONS_TAG,
+        modifier = itemModifier,
+        iconSize = iconSize,
+        enabled = enabled,
+    )
+    SectionItem(
+        selected = selected == Section.Pesan,
+        onSelect = { onSelect(Section.Pesan) },
+        name = stringResource(Res.string.section_chat),
+        icon = Res.drawable.ic_action_chat,
+        selectedIcon = Res.drawable.ic_chat_bubble,
+        badgeDescription =
+            when {
+                chatUnreadCount <= 0 -> null
+                chatOverflow -> stringResource(Res.string.chat_nav_unread_overflow_a11y)
+                else -> stringResource(Res.string.chat_nav_unread_a11y, chatUnreadCount)
+            },
+        badgeText = if (chatOverflow) stringResource(Res.string.chat_unread_overflow) else chatUnreadCount.toString(),
+        tag = SHELL_NAV_CHAT_TAG,
+        modifier = itemModifier,
+        iconSize = iconSize,
+        enabled = enabled,
+    )
+    SectionItem(
+        selected = selected == Section.Profil,
+        onSelect = { onSelect(Section.Profil) },
+        name = stringResource(Res.string.section_profile),
+        icon = Res.drawable.ic_nav_profile,
+        selectedIcon = Res.drawable.ic_nav_profile_filled,
+        tag = SHELL_NAV_PROFILE_TAG,
+        modifier = itemModifier,
+        iconSize = iconSize,
+        enabled = enabled,
+    )
 }
 
 /** The bar has the same height at every font size, so its number stops growing where it would no longer fit. */
@@ -451,28 +500,29 @@ private fun CountBadge(text: String) {
 }
 
 /**
- * One item of the bottom bar. The open section is marked by its glyph and by the selected state, not by color. [name] is
+ * One item of the bottom bar or the side bar. The open section is marked by its glyph and by the selected state, not by color. [name] is
  * what a screen reader says, and [badgeDescription] the item's state: a dot, or [badgeText] when there is one. The drawn
  * icon and badge are silent, so nothing is read twice.
  */
 @Composable
-private fun RowScope.SectionItem(
+private fun SectionItem(
     selected: Boolean,
     onSelect: () -> Unit,
     name: String,
     icon: DrawableResource,
     selectedIcon: DrawableResource,
     tag: String,
+    modifier: Modifier,
+    iconSize: Dp,
+    enabled: Boolean,
     badgeDescription: String? = null,
     badgeText: String? = null,
 ) {
     Box(
         modifier =
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
+            modifier
                 .testTag(tag)
-                .selectable(selected = selected, onClick = onSelect, role = Role.Tab)
+                .selectable(selected = selected, enabled = enabled, onClick = onSelect, role = Role.Tab)
                 .semantics {
                     contentDescription = name
                     if (badgeDescription != null) stateDescription = badgeDescription
@@ -490,7 +540,7 @@ private fun RowScope.SectionItem(
             Icon(
                 painter = painterResource(if (selected) selectedIcon else icon),
                 contentDescription = null,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(iconSize),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }

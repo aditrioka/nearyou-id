@@ -73,13 +73,13 @@ fun TopBarTitle(
     )
 }
 
-/** The brand logo as the title of a centered [NearYouTopBar]. */
+/** The brand logo as the title of a centered [NearYouTopBar], and at the top of the side bar. */
 @Composable
-fun TopBarLogo() {
+fun TopBarLogo(height: Dp = 28.dp) {
     val dark = isSystemInDarkTheme()
     Image(
         painter = painterResource(if (dark) Res.drawable.logo_brand_dark else Res.drawable.logo_brand_light),
         contentDescription = stringResource(Res.string.app_name),
-        modifier = Modifier.height(28.dp).testTag(if (dark) TOP_BAR_LOGO_DARK_TAG else TOP_BAR_LOGO_LIGHT_TAG),
+        modifier = Modifier.height(height).testTag(if (dark) TOP_BAR_LOGO_DARK_TAG else TOP_BAR_LOGO_LIGHT_TAG),
     )
 }

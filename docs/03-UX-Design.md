@@ -444,6 +444,16 @@ The authenticated surface applies window insets in exactly **one** place — the
 - **Feed tabs.** 48 dp, text only: Sekitar with its radius ("20 km"), Mengikuti, Global. The labels are never cut or shrunk: when they do not fit at a large font, the row scrolls sideways and brings the open tab into view.
 - **Hiding.** On Beranda and on the guest home the logo bar, the tabs and the bottom bar move with the finger while the feed scrolls down, and come back on the first scroll up. Let go half way, they finish within 200 ms in the last direction. They return when the user opens another feed or section, taps Beranda or comes back from another screen, and when the feed shows no list. They stay for a short feed and while a screen reader is on. Other sections keep their bar.
 
+#### Tablet
+
+A window counts as a tablet when its width and its height are both at least 600 dp. A phone in landscape keeps the phone layout: it is wide enough, but a side bar does not fit its height.
+
+- **Side bar.** 80 dp wide at the start edge, below the status bar, with a thin line beside it. From top to bottom: the logo (32 dp), the five sections (28 dp icons, 56 dp targets) with the badges of the bottom bar, and the round composer button, which writes a message in Pesan. It replaces the bottom bar, the logo bar and the floating buttons, and it stays in place on every page. A tap on a section closes the open pages. A tap on the selected section with a page open brings the section back as it was, and the next tap scrolls it to the top. While a post or the profile is being written, the bar is dimmed and does not answer, so no draft is lost.
+- **One column.** Every page is 600 dp wide, in the middle of the space beside the side bar, with a thin line on both sides. A post opens in the same column. The pages before sign-in have the column without lines.
+- **Pesan in two columns.** From 840 dp wide, Pesan uses the whole space beside the side bar: the list (400 dp) and the open conversation next to it. The row of the open conversation is tinted, and the conversation has no back arrow. Another row replaces it at once. Without an open conversation the right side says "Pilih percakapan. Isinya tampil di sini." Back closes the conversation, and back again goes to Beranda. A profile or a post opened from the conversation takes the one column, and back brings both columns again. A narrower tablet, such as one held upright, shows the list and the conversation one at a time in the one column.
+- **Movement.** A page fades in over the old one in 200 ms and fades out on the way back. Nothing slides across the window, and the side bar and the lines stand still. The feed tabs stay while a feed is read.
+- **Guest home.** The same side bar without badges; its items open the login sheet.
+
 #### Radius of Sekitar
 
 A tap on the Sekitar tab while its feed is open opens a sheet with the four positions (10, 20, 50 and 100 km). A Free viewer sees in it that the radius stays at 20 km, with the "Aktifkan Premium" button. A drag to a Premium radius goes back and shows the upsell dialog. Without location permission the tab says only "Sekitar" and opens no sheet.

@@ -23,7 +23,8 @@ import kotlinx.coroutines.launch
  * Each count is re-read from the server (never derived locally) at exactly these triggers
  * (`mobile-home-tab-host`, `mobile-notifications-live-unread-badge`):
  * - once in [init] (shell composition);
- * - [refreshUnreadCount] when the user leaves the Notifikasi section, [refreshChatUnreadCount] when they leave Pesan;
+ * - [refreshUnreadCount] when the user leaves the Notifikasi section, [refreshChatUnreadCount] when they leave Pesan and,
+ *   on a wide tablet, when a conversation opens beside the list, is read there, or gets a message there;
  * - each **push arrival** on [pushArrivals] after construction — the value current at construction is
  *   dropped (the [init] read covers it), and the read runs inline in the collector so a burst during an
  *   in-flight read conflates to one trailing read (the `StateFlow` keeps only the latest value);
