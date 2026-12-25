@@ -162,6 +162,14 @@ class ConversationPickerViewModelTest {
             advanceUntilIdle()
 
             assertEquals(ChatShareResult.Failed, viewModel.shareResult.value)
+
+            val gate = CompletableDeferred<Unit>()
+            chat.sendGate = gate
+            viewModel.shareTo(picked)
+            assertNull(viewModel.shareResult.value, "a new share starts without the last one's result")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(ChatShareResult.Failed, viewModel.shareResult.value)
             viewModel.clearShareResult()
             assertNull(viewModel.shareResult.value)
             viewModel.tearDown()
