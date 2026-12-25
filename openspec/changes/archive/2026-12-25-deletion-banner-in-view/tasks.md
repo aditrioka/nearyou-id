@@ -7,6 +7,6 @@ The test first, seen failing, then the fix.
 
 ## 2. Gates and verification
 
-- [ ] 2.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the mobile unit tests, and the iOS tests on this Mac.
-- [ ] 2.2 The real app on an emulator, before and after.
-- [ ] 2.3 Review; `openspec validate --strict`; archive.
+- [x] 2.1 `ktlintCheck detekt :lint:detekt-rules:test`, the mobile unit tests, and the iOS tests on this Mac. The backend tests run on GitHub: no backend file changes.
+- [x] 2.2 The real app on an emulator, before and after.
+- [x] 2.3 Review; `openspec validate --strict`; archive.
