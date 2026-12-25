@@ -14,5 +14,5 @@ Order: the tests first, seen failing, then the code.
 
 ## 3. Verification
 
-- [ ] 3.1 Emulator with a local backend and invented accounts: every scenario that a hand can reach, in the editor and once in the composer; light and dark; text size 200%. The question and its two answers also on the iPhone simulator.
+- [ ] 3.1 Emulator with a local backend and invented accounts: every scenario that a hand can reach, in the editor and once in the composer; light and dark; text size 200%. The question and its two answers also on the iPhone simulator. Once beside the side bar of a tablet (600 dp): a tap on it does not throw the change away.
 - [ ] 3.2 Independent review of the diff, findings applied.

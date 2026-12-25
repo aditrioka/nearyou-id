@@ -295,7 +295,8 @@ class EditPostScreenTest {
                 onNodeWithText(DISCARD_KEEP).performClick()
                 waitForIdle()
                 onNodeWithTag(EDIT_POST_DISCARD_DIALOG_TAG).assertDoesNotExist()
-                onNodeWithTag(EDIT_POST_FIELD_TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text)))
+                val keepsTheText = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text))
+                onNodeWithTag(EDIT_POST_FIELD_TAG).assert(keepsTheText)
 
                 onNodeWithTag(EDIT_POST_BACK_TAG).performClick()
                 onNodeWithText(DISCARD_CONFIRM).performClick()
