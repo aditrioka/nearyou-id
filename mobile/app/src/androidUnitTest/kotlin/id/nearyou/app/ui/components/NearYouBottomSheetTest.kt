@@ -78,18 +78,27 @@ class NearYouBottomSheetTest {
             assertTrue(!open)
         }
 
+    private fun assertTabletSheet(
+        start: Float,
+        width: Int,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalTabletWindow provides true) {
+                NearYouTheme { NearYouBottomSheet(onDismiss = {}) { Box(Modifier.fillMaxWidth().height(200.dp).testTag(CONTENT)) } }
+            }
+        }
+        waitForIdle()
+        val content = onNodeWithTag(CONTENT).fetchSemanticsNode()
+        assertEquals(start to width, content.positionInWindow.x to content.size.width)
+    }
+
     /** `mobile-app-scaffold` § "A tablet window shows pages in one column": 80 dp of side bar, then the middle of the rest. */
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
-    fun onATablet_itStandsInLineWithTheColumn() =
-        runComposeUiTest {
-            setContent {
-                CompositionLocalProvider(LocalTabletWindow provides true) {
-                    NearYouTheme { NearYouBottomSheet(onDismiss = {}) { Box(Modifier.fillMaxWidth().height(200.dp).testTag(CONTENT)) } }
-                }
-            }
-            waitForIdle()
-            val content = onNodeWithTag(CONTENT).fetchSemanticsNode()
-            assertEquals(380f to 600, content.positionInWindow.x to content.size.width)
-        }
+    fun onATablet_itStandsInLineWithTheColumn() = assertTabletSheet(start = 380f, width = 600)
+
+    /** The narrowest tablet window has no room for 600 dp beside the side bar: the sheet is as narrow as the column. */
+    @Test
+    @Config(qualifiers = "w600dp-h960dp-mdpi")
+    fun onTheNarrowestTablet_itIsNotCutOff() = assertTabletSheet(start = 80f, width = 520)
 }

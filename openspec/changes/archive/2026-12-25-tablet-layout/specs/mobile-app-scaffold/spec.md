@@ -25,6 +25,12 @@ In any other window, a phone in landscape included, pages SHALL use the full wid
 - **WHEN** the radius sheet is opened
 - **THEN** the sheet is 600 dp wide and starts at 380 dp, like the page
 
+#### Scenario: A sheet in the narrowest tablet window is not cut off
+
+- **GIVEN** Beranda in a window of 600 x 960 dp
+- **WHEN** the radius sheet is opened
+- **THEN** the sheet is 520 dp wide and starts at 80 dp, like the page
+
 #### Scenario: Pages without a session have the column too
 
 - **GIVEN** a window of 1280 x 800 dp and no session
