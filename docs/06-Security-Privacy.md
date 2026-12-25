@@ -70,7 +70,7 @@ The server value is authoritative across devices. The client keeps a device mirr
 
 ### User Can Change Anytime
 
-Settings > Privasi > "Pengaturan Data" (user-facing). Toggles apply immediately to future events; past events remain (immutable audit) — deleting past analytics data requires the "Hapus Akun" flow.
+Settings > Privasi > "Privasi & data" (user-facing). Toggles apply immediately to future events; past events remain at the vendor. "Hapus Akun" does not remove them either: the hard-delete worker contacts neither Amplitude, Sentry nor RevenueCat. Deleting them is manual work in each vendor's own dashboard.
 
 ---
 
@@ -190,7 +190,7 @@ POST /api/v1/post
 
 ### Legal Documentation
 
-- RoPA includes moderation decision data retention for 1 year
+- RoPA includes the retention of moderation decision data: 1 year for resolved queue rows and reports, no end date for the admin action log (§ Retention Policy)
 - Yearly transparency report (post-Month 12): removal stats by category
 
 ### Premium Username Customization Moderation
@@ -321,8 +321,8 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | Post edit history | 1 year after `edited_at` (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`); held while the post is under moderation (same hold as the post purge); removed with the post when the post is purged |
 | Session trail (`login_events` — sign-in / refresh: time, IP + /24, device-fingerprint hash, identifier hash) | 90 days auto-purge (the `/internal/cleanup` worker, `login-history-tracking`) |
 | Location on app open | Not stored, request-only. Setup steps per environment: `07-Operations.md` § Log settings for the Nearby request position |
-| "Hapus Akun" user account | 30-day grace then tombstone (PII null, messages retained with "Akun Dihapus" label) |
-| Moderation action log | 1 year (audit & appeal) |
+| "Hapus Akun" user account | 30-day grace then tombstone (PII overwritten or nulled, messages retained with "Akun Dihapus" label) |
+| Moderation action log (`admin_actions_log`) | Indefinite (audit & appeal). Append-only: the V43 triggers reject UPDATE, DELETE and TRUNCATE for every role, and no job purges it |
 | Moderation queue (resolved rows) | 1 year (the `/internal/cleanup` worker, `retention-cleanup-deferred-sweeps` — clock starts at `resolved_at`) |
 | Reports (resolved) | 1 year (the `/internal/cleanup` worker, `retention-cleanup-deferred-sweeps` — clock starts at `reviewed_at`) |
 | Notifications (in-app list) | 90 days auto-purge |
@@ -337,7 +337,7 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | Deletion log (R2, `deletion-log/`) | 7 years (backup integrity); write-once objects from the hard-delete worker, protected by a bucket lock rule (`docs/04` § Backup Strategy) |
 | Encrypted database dumps (R2) | 84 days weekly, 1 year monthly, 5 years yearly; a deleted account inside a dump is deleted again by every restore (`docs/04` § Post-restore reconciliation) |
 | Email sent via Resend | 30-day log retention in Resend dashboard |
-| Amplitude event data | 5 years (default tier retention) |
+| Amplitude event data | 5 years (default tier retention); not removed by "Hapus Akun" (§ User Can Change Anytime) |
 | Sentry error data | 90 days (default tier) |
 
 ### Account Deletion (Tombstone Pattern)
@@ -346,7 +346,8 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 
 **Tombstone pattern for the user row**:
 - `deleted_at` column set
-- PII nulled: `display_name`, `bio`, `google_id_hash`, `apple_id_hash`, `device_fingerprint_hash`, `date_of_birth`, `email`
+- PII nulled: `bio`, `google_id_hash`, `apple_id_hash`, `device_fingerprint_hash`, `email`
+- PII overwritten, because the columns are NOT NULL: `display_name` with "Akun Dihapus", `date_of_birth` with `1900-01-01`
 - Username replaced with `deleted_user_<uuid_prefix>`
 - `invite_code_prefix` rotated to a random value (`'0'` + 7 hex — the leading `0` is outside the base32 alphabet live codes use, so it never collides with one): the old code was shared with third parties by design, so keeping it would let anyone who knew it link the tombstone back to the person (issue #347). The code was already unredeemable (invite resolution filters `deleted_at IS NULL`); rotation removes the linkage.
 - `private_profile_opt_in` set to whether the account was effectively private at that moment, and `privacy_flip_scheduled_at` cleared (see Posts below)
@@ -412,7 +413,7 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 - **Premium subscription history** — `subscription_events` has no tier column; the export emits event_type/source/dates (no tier).
 - **Analytics consent** — only `users.analytics_consent` (current state) exists, not a history table; the export emits the current state, not a history.
 
-**Delivery**: an async worker packs the ZIP, uploads to R2, creates a signed URL TTL 24 hours, and emails via Resend (user-facing): "Data export kamu siap diunduh".
+**Delivery**: an async worker packs the ZIP, uploads to R2, creates a signed URL TTL 24 hours, and writes the `data_export_ready` notification. The user opens the link from the banner in Settings. The worker can also email it via Resend, but the server stores no email address for a user, so that step is skipped today (`event=data_export_email_skipped reason=no_email`).
 
 **SLA**: 7 days (confirm with legal advisor before launch).
 

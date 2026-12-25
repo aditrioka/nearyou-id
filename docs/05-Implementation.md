@@ -610,7 +610,7 @@ CREATE INDEX moderation_queue_status_idx ON moderation_queue(status, priority, c
 CREATE INDEX moderation_queue_target_idx ON moderation_queue(target_type, target_id);
 ```
 
-The UNIQUE constraint prevents duplicate queue entries for the same item + trigger combo. Multi-trigger items (e.g., both auto-hide and Perspective API) produce one row per trigger and surface together in the admin UI grouped by `(target_type, target_id)`.
+The UNIQUE constraint prevents duplicate queue entries for the same item + trigger combo. Multi-trigger items (e.g., both auto-hide and the Layer 3 classifier) produce one row per trigger and surface together in the admin UI grouped by `(target_type, target_id)`.
 
 `admin_flag` rows have one writer, the admin flag action `POST /admin/moderation-queue/flag` (`admin-moderation-queue` spec; `ModerationQueueFlagRepository`). It upserts: a pending flag is a no-op, and a resolved flag is reopened in place (status back to `pending`, resolution cleared, `created_at = NOW()`), the same shape as the `username_flagged` writer. The Report Queue's representative-row join skips `admin_flag` rows, which are triaged on the Moderation Queue.
 
@@ -750,9 +750,9 @@ CREATE INDEX data_export_requests_user_recent_idx
     ON data_export_requests(user_id, requested_at DESC);
 ```
 
-- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted, best-effort Resend email sent) → `expired` (derived on read once `download_expires_at` passes; persisted, with `r2_object_key` nulled, when the `/internal/cleanup` retention sweep deletes the archive object) | `failed` (gather/upload error after retries; `attempt_count++`).
+- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted; the best-effort Resend email is skipped while the server stores no address) → `expired` (derived on read once `download_expires_at` passes; persisted, with `r2_object_key` nulled, when the `/internal/cleanup` retention sweep deletes the archive object) | `failed` (gather/upload error after retries; `attempt_count++`).
 - **Structural idempotency**: `data_export_requests_one_active_idx` permits only one `pending|processing` row per user — a second enqueue raises a unique-violation the route maps to "return the existing request". A `ready`/`expired`/`failed` row does NOT block a fresh request.
-- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h, and a re-read presigns only the time left in that window; the `/internal/cleanup` retention sweep deletes the export object after the window (no R2 lifecycle rule is relied on).
+- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort (today always skipped, `reason=no_email`: the server stores no email address) and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h, and a re-read presigns only the time left in that window; the `/internal/cleanup` retention sweep deletes the export object after the window (no R2 lifecycle rule is relied on).
 - Both partial-index `WHERE` clauses filter on `status` only — `NOW()`-free (the partial-index invariant).
 
 ---
@@ -1712,9 +1712,9 @@ Max 50 new posts per ~1.1 km **geocell** / rolling 1 h. The cell is the post's `
 
 ---
 
-## CSAM Detection Archive — DESIGN
+## CSAM Detection Archive
 
-> **Status: DESIGN** (as of 2026-05-07). No migration ships `csam_detection_archive`; no Kotlin consumes it. Secret slots `csam-archive-aes-key` + `cf-worker-csam-secret` provisioned. Future proposal will define schema (90-day preservation bypassing cascade-delete, `cf_match_id`/`image_hash` UNIQUE for idempotent dedup), AES-256-encrypted metadata column, trigger paths (admin manual / CF Worker / email poll). See `06-Security-Privacy.md` for Kominfo reporting SOP.
+> **Status: SHIPPED** (capability `csam-detection`, V31). The schema is `V31__csam_detection_archive.sql`: `image_hash` and `cf_match_id` are unique (one row per match), the sensitive metadata is AES-256-GCM encrypted, there is no foreign key to `users` so a row outlives the account, and a row is kept at least 90 days. Only the admin-manual trigger is wired; the Cloudflare Worker (`source = 'cf_worker'`) is not built. See `06-Security-Privacy.md` for Kominfo reporting SOP.
 
 ---
 

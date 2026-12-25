@@ -23,7 +23,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | CSAM Detection | Cloudflare CSAM Scanning Tool (free, enabled at zone level, covers Images delivery) |
 | Explicit Content Upfront | Google Cloud Vision Safe Search (blocks adult/violent at upload) |
 | Push Notif | Firebase Cloud Messaging (platform-specific: Android data-only — shipped; iOS alert+NSE — **apple-paid lane**, `08-Roadmap-Risk.md` Open Decision #37) |
-| Transactional Email | Resend (data export links, admin alerts, subscription receipts) |
+| Transactional Email | Resend (no email is sent today, see § Transactional Email) |
 | Feature Flags / Remote Config | Firebase Remote Config |
 | Connection Pool | HikariCP (built-in PgBouncer from Supabase). Max pool size 20 per Ktor instance. |
 | Migration | Flyway (runs as Cloud Run Jobs `nearyou-migrate-<env>` pre-deploy — the backend image with the `migrate` argument — on the migrator (owner) credentials, distinct from the runtime `main_app` and `admin_app` roles; § Database Role Separation) |
@@ -36,7 +36,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | Product Analytics | Amplitude (free tier event quota, opt-in per UU PDP) |
 | Localization | Compose Multiplatform Resources |
 | Backup | Supabase daily backups, 7 days (Pro plan, production only) + weekly `age`-encrypted dump in Cloudflare R2 + append-only deletion log (§ Backup Strategy) |
-| Text Moderation | Keyword blocklist + UU ITE categories + Google Perspective API (dev Phase 2 stopgap) |
+| Text Moderation | Keyword blocklist + UU ITE categories + OpenAI Moderation API (`omni-moderation-latest`, `:infra:openai-moderation`) |
 | Serialization | kotlinx.serialization |
 
 **Version pinning**: all patch-level versions frozen in Pre-Phase 1 in the *Version Pinning Decisions Log* ([`docs/09-Versions.md`](09-Versions.md)); Dependabot opens grouped update PRs weekly (`gradle` patch and minor as separate groups, `github-actions`, `docker`; [`.github/dependabot.yml`](../.github/dependabot.yml), #540). Those PRs are proposals reviewed against docs/09, never auto-merged.
@@ -177,7 +177,7 @@ Authoritative list — regenerate from `find backend/ktor/src/main/kotlin/id/nea
 - **`user`** — user profile, V14 FCM token registration
 - **`admin`** (partial) — `SuspensionUnbanWorker` + `UnbanWorkerRoute` ONLY. **No admin UI, no admin REST surface, no `/admin/*` routes.** Admin schema (RLS, `admin_sessions`, `csrf_token_hash`) IS shipped in migrations and Detekt-enforced, but no admin REST/UI consumes it yet; per `docs/07-Operations.md` § Admin Panel, admin work is deferred to post-MVP.
 
-The **media module** from earlier drafts (upload validation, Vision Safe Search, CF Images, CSAM webhook) does NOT exist — the entire image-upload + CSAM surface is DESIGN. The earlier **social module** is split into the `block`, `follow`, `engagement`, and `notifications` packages above.
+The **media module** from earlier drafts is split as well: `image` (upload endpoint, quota, ledger, orphan clean-up; switched off by `image_upload_enabled`) and `moderation/csam` (the CSAM handler), with Vision Safe Search and Cloudflare Images in their `:infra:*` modules. The earlier **social module** is split into the `block`, `follow`, `engagement`, and `notifications` packages above.
 
 ### Chat Realtime Abstraction
 
@@ -210,6 +210,8 @@ Public endpoints (no auth) but rate-limited to 60 req/min per IP (prevent abuse)
 ## Transactional Email (Resend)
 
 ### Use Cases
+
+**No email is sent today.** Only the data export worker calls the sender, and it skips the email because the server stores no email address for a user (`reason=no_email`). The other rows are planned.
 
 | Trigger | Template | Volume estimate |
 |---------|----------|-----------------|
@@ -366,7 +368,7 @@ All production-cost components active (plus staging minimal-spec in parallel):
 
 ### Cross-Cloud Latency Mitigation
 
-GCP Cloud Run (Jakarta) + Supabase (AWS Singapore) + Upstash + Cloudflare: +15-30ms per DB round-trip vs co-located.
+GCP Cloud Run (`asia-southeast1`, Singapore) + Supabase (AWS `ap-southeast-1`, Singapore) + Upstash + Cloudflare. Compute and database are in the same city but in two clouds, so a DB round-trip still costs more than co-located. The old figure here (+15-30ms) assumed Cloud Run in Jakarta; measure it in the benchmark below.
 
 **Phase 2 benchmark mandatory scope**: representative dataset (10k-50k post simulation, Jakarta dense); timeline endpoint p95 <200ms; Cloud Run cold start p99 <3 seconds; auth check round-trip <30ms; spatial query isolated <50ms; load test 100 concurrent requests; re-benchmark Broadcast mode cost per message at realistic scale.
 
@@ -375,8 +377,8 @@ GCP Cloud Run (Jakarta) + Supabase (AWS Singapore) + Upstash + Cloudflare: +15-3
 2. **Batch query via CTE** (combine multiple queries into a single round-trip) — MANDATORY in Phase 2
 3. Materialized view for hot timeline regions (refresh every 1-5 minutes)
 4. Supabase read replica add-on
-5. Migrate co-located: Neon (GCP Jakarta) or Railway Postgres GCP — swap `:infra:supabase` for `:infra:postgres-neon`; 2-3 weeks with the abstraction layer in place
-6. Last resort: self-host Postgres on GCP Jakarta
+5. Migrate co-located with Cloud Run (GCP `asia-southeast1`): Neon or Railway Postgres, if they offer that region — swap `:infra:supabase` for `:infra:postgres-neon`; 2-3 weeks with the abstraction layer in place
+6. Last resort: self-host Postgres on GCP `asia-southeast1`
 
 **Plan B from Day 1**: `:infra:postgres-neon` scaffold + migration script draft ready by Phase 2 — don't wait for the benchmark to fail.
 

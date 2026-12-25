@@ -60,7 +60,7 @@ private const val CONTINUE_CTA = "Simpan & lanjutkan"
 private const val SKIP = "Lewati untuk sekarang"
 
 // Byte-identical to docs/03-UX-Design.md § "Analytics & Tracking Consent Screen (UU PDP)".
-private const val ANALYTICS_DESC = "Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)"
+private const val ANALYTICS_DESC = "Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)"
 private const val CRASH_DESC = "Laporkan crash otomatis untuk perbaikan bug (Sentry)"
 private const val ADS_DESC = "Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)"
 
