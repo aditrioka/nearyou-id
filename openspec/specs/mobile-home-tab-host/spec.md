@@ -640,7 +640,7 @@ The Home feed tab row (Sekitar, Mengikuti, Global), which the guest home shares,
 
 ### Requirement: The bars hide while a feed is read
 
-On Beranda and on the guest home the logo bar, the feed tab row and the bottom bar SHALL make room for the posts while the user scrolls down, and return when the user scrolls up. In a tablet window there is nothing to hide, and the feed tab row SHALL stay:
+On Beranda and on the guest home the logo bar, the feed tab row and the bottom bar SHALL make room for the posts while the user scrolls down, and return when the user scrolls up. In a tablet window there is nothing to hide, the feed tab row SHALL stay, and the posts SHALL reach the bottom edge of the window, with the last one ending above the system navigation area. A feed that shows a message instead of posts SHALL end above that area, like the other sections:
 
 - **Follow.** While the finger moves, the bars SHALL follow it 1:1: a scroll of 96 dp hides the logo bar and the tab row completely, and the bottom bar with its system navigation area hides over the same distance. A scroll up SHALL bring them back in the same way from any position in the list, before the list itself moves. A fling SHALL carry the posts as far as it would with bars that stay.
 - **Settle.** When the finger is lifted and the list has come to rest with the bars half hidden, they SHALL finish within 200 ms in the direction of the last scroll. A new scroll SHALL stop that movement.
@@ -655,6 +655,10 @@ Where the system asks for less motion, the settling SHALL be immediate; followin
 - **GIVEN** Beranda with a feed longer than the screen
 - **WHEN** the user scrolls down by more than 96 dp
 - **THEN** the logo bar, the feed tab row and the bottom bar are not on screen AND the feed is as high as the window below the status bar AND the composer button is still on screen
+
+#### Scenario: On a tablet a feed reaches the bottom edge
+- **GIVEN** a tablet window with a system navigation area of 48 dp, and a feed longer than the window, on Beranda and on the guest home
+- **THEN** the list ends at the bottom edge of the window; AND **WHEN** it is scrolled to its end **THEN** the last post, or the login button of the guest feed, ends above the system navigation area; AND **WHEN** the feed shows its empty state instead **THEN** that state ends above the system navigation area
 
 #### Scenario: A fling keeps its speed
 - **GIVEN** a feed longer than the screen

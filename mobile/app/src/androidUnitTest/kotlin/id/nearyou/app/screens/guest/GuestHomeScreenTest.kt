@@ -18,6 +18,7 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -48,6 +49,8 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.ads.AdFeedController
@@ -307,6 +310,45 @@ class GuestHomeScreenTest {
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     fun onATablet_everyGatedActionDoesTheSame() = assertEveryGatedActionOpensItsSheet()
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_theFeedReachesTheBottomEdge_andTheLoginButtonEndsAboveTheSystemNavigation() {
+        val navigation = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(navigation)) {
+                    KoinContext { TestNavHost(GuestHomeRoute) }
+                }
+            }
+            waitForIdle()
+            val list = onNodeWithTag(GUEST_FEED_LIST_TAG)
+            assertEquals(800f, list.fetchSemanticsNode().boundsInRoot.bottom)
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            waitForIdle()
+            val button = onNodeWithText(LOGIN_FOR_MORE).fetchSemanticsNode().boundsInRoot
+            assertTrue(button.bottom <= 752f, "$button")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_aMessageInTheFeedEndsAboveTheSystemNavigation() {
+        flow.outcome = GuestFeedOutcome.Loaded(emptyList())
+        val navigation = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(navigation)) {
+                    KoinContext { TestNavHost(GuestHomeRoute) }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(EMPTY).assertExists()
+            assertEquals(752f, onNodeWithTag(GUEST_FEED_LIST_TAG).fetchSemanticsNode().boundsInRoot.bottom)
+        }
+    }
 
     private fun assertEveryGatedActionOpensItsSheet() =
         onGuestHome {

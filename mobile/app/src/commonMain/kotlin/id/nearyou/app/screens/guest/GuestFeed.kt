@@ -1,6 +1,5 @@
 package id.nearyou.app.screens.guest
 
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -17,6 +16,7 @@ import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.components.sidewaysSwipeIsNoTap
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
@@ -52,7 +52,10 @@ internal fun GuestFeed(
         isRefreshing = isRefreshing,
         onRefresh = onReload,
         // There is no tab pager here to take a sideways swipe, so without this it counts as a tap on the card under it.
-        modifier = Modifier.fillMaxSize().sidewaysSwipeIsNoTap(),
+        modifier =
+            Modifier
+                .feedArea(showsPosts = uiState is GuestFeedUiState.Content || uiState == GuestFeedUiState.Loading)
+                .sidewaysSwipeIsNoTap(),
     ) {
         when (uiState) {
             GuestFeedUiState.Loading ->

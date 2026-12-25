@@ -17,10 +17,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -36,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -43,6 +47,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -84,7 +90,9 @@ import id.nearyou.app.screens.shell.SHELL_TOP_APP_BAR_TAG
 import id.nearyou.app.screens.shell.SIDE_BAR_BUTTON_TAG
 import id.nearyou.app.screens.shell.SIDE_BAR_TAG
 import id.nearyou.app.screens.shell.ShellTestFakes
+import id.nearyou.app.screens.timeline.FOLLOWING_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
+import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeNearbyPost
@@ -123,6 +131,7 @@ class AppNavHostTest {
                 FakeNearbyTimelineFlow(
                     NearbyTimelineOutcome.Loaded((1..30).map { fakeNearbyPost(id = "n$it", content = "NEARBY_$it") }, null, null),
                 ),
+            following = FakeFollowingTimelineFlow(),
             notifications = FakeNotificationsFlow(outcome = NotificationsOutcome.Loaded(emptyList(), null), unreadCountValue = 0L),
             conversations = FakeConversationsFlow(),
         )
@@ -425,6 +434,32 @@ class AppNavHostTest {
             waitForIdle()
             assertTrue(list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f)
             assertEquals(tab, onNodeWithText("Global").fetchSemanticsNode().positionInRoot)
+        }
+
+    @Test
+    fun aFeed_reachesTheBottomEdge_andItsLastPostEndsAboveTheSystemNavigation() =
+        runComposeUiTest {
+            val navigationBar = Insets.of(0, 0, 0, 48)
+            val navigation = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), navigationBar).build()
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(navigation)) {
+                    KoinContext { TestNavHost(HomeRoute) }
+                }
+            }
+            waitForIdle()
+            val list = onNodeWithTag(NEARBY_TIMELINE_LIST_TAG)
+            assertEquals(800f, list.fetchSemanticsNode().boundsInRoot.bottom)
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            waitForIdle()
+            val lastPost = onNodeWithText("NEARBY_30").fetchSemanticsNode().boundsInRoot
+            assertTrue(lastPost.bottom <= 752f, "$lastPost")
+            // Only the posts run on behind the system navigation: a message and the other sections end above it.
+            onNodeWithText("Mengikuti").performClick()
+            waitForIdle()
+            assertEquals(752f, onNodeWithTag(FOLLOWING_TIMELINE_LIST_TAG).fetchSemanticsNode().boundsInRoot.bottom)
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
+            waitForIdle()
+            assertEquals(752f, onNodeWithTag(NOTIFICATIONS_LIST_TAG).fetchSemanticsNode().boundsInRoot.bottom)
         }
 
     @Test

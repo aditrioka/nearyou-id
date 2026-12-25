@@ -48,6 +48,7 @@ import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.RadiusPremiumUpsellDialog
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -420,6 +421,7 @@ private fun LocationDeniedState(onOpenSettings: () -> Unit) {
     ListCenteredMessageState(
         message = stringResource(Res.string.nearby_location_denied),
         testTag = NEARBY_LOCATION_DENIED_TAG,
+        modifier = Modifier.feedArea(showsPosts = false),
         icon = Res.drawable.ic_location_off,
     ) {
         ListStateButton(text = stringResource(Res.string.location_open_settings), onClick = onOpenSettings)
@@ -479,7 +481,7 @@ private fun NearbyTimelineContent(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.feedArea(showsPosts = uiState is NearbyTimelineUiState.WithPosts || uiState == NearbyTimelineUiState.Loading),
     ) {
         // mobile-admob-ads-foundation — resolves the shared ad controller, runs the once-per-session config
         // fetch + UMP gate, and exposes the placement frequency (null = no ads) + the native-ad slot.
