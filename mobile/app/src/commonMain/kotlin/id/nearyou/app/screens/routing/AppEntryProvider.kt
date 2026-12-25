@@ -316,6 +316,7 @@ fun appEntryProvider(
                 onPostEdited = { backStack.close(route) },
                 // cap-upsell-parity: the reactive 403 premium_required upsell opens the paywall.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.EDIT_GATE) },
+                isTopEntry = backStack.lastOrNull() == route,
             )
         }
         // mobile-settings — the Settings surface + its two sub-surfaces, pushed onto the root stack above

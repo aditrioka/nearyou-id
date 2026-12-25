@@ -33,6 +33,8 @@ import id.nearyou.resources.generated.resources.cta_activate_premium
 import id.nearyou.resources.generated.resources.cta_cancel
 import id.nearyou.resources.generated.resources.cta_save_edit
 import id.nearyou.resources.generated.resources.post_edit_content_placeholder
+import id.nearyou.resources.generated.resources.post_edit_discard_body
+import id.nearyou.resources.generated.resources.post_edit_discard_title
 import id.nearyou.resources.generated.resources.post_edit_error_conflict
 import id.nearyou.resources.generated.resources.post_edit_error_moderated
 import id.nearyou.resources.generated.resources.post_edit_error_no_changes
@@ -55,6 +57,9 @@ const val EDIT_POST_SAVE_TAG: String = "editPostSave"
 /** Test tag on the back/close affordance. */
 const val EDIT_POST_BACK_TAG: String = "editPostBack"
 
+/** Test tag on the question before a changed text is lost. */
+const val EDIT_POST_DISCARD_DIALOG_TAG: String = "editPostDiscardDialog"
+
 /** Test tag on the inline error banner. */
 const val EDIT_POST_ERROR_TAG: String = "editPostError"
 
@@ -69,7 +74,13 @@ const val EDIT_POST_PREMIUM_CTA_TAG: String = "editPostPremiumCta"
  * + refreshes). Reactive premium gate (design D2): a `403 premium_required` raises the "Aktifkan Premium"
  * upsell — no client premium flag is read; its CTA dismisses AND invokes the hoisted [onActivatePremium]
  * (the host pushes `PaywallRoute(EDIT_GATE)`, cap-upsell-parity). Every other failure ([EditPostError]) shows an inline banner with
- * the editor text preserved. All copy via `stringResource` (zero literals); no PII rendered or logged.
+ * the editor text preserved.
+ *
+ * Leaving with a changed text (✕, system back, the back gesture) asks first ([leaveAskingFirst]). A text that differs
+ * only by the spaces around it is not a change: the server trims it. A save on its way does not ask, because the server
+ * may already have the text.
+ *
+ * All copy via `stringResource` (zero literals); no PII rendered or logged.
  */
 @Composable
 fun EditPostScreen(
@@ -77,6 +88,8 @@ fun EditPostScreen(
     onBack: () -> Unit,
     onPostEdited: (newContent: String) -> Unit,
     onActivatePremium: () -> Unit = {},
+    // Whether the editor is the last entry of the root back stack: system back belongs to the paywall over it first.
+    isTopEntry: Boolean = true,
 ) {
     val flow = koinInject<PostEditFlow>()
     val viewModel = viewModel { EditPostViewModel(flow, route.postId, route.initialContent) }
@@ -97,10 +110,21 @@ fun EditPostScreen(
         )
     }
 
+    val leave =
+        leaveAskingFirst(
+            asksFirst =
+                uiState.content.trim() != route.initialContent.trim() && !uiState.isSubmitting && uiState.editedContent == null,
+            isTopEntry = isTopEntry,
+            title = stringResource(Res.string.post_edit_discard_title),
+            body = stringResource(Res.string.post_edit_discard_body),
+            dialogTag = EDIT_POST_DISCARD_DIALOG_TAG,
+            onLeave = onBack,
+        )
+
     Scaffold(
         topBar = {
             NearYouTopBar(
-                navigationIcon = { CloseNavigationIcon(onClick = onBack, modifier = Modifier.testTag(EDIT_POST_BACK_TAG)) },
+                navigationIcon = { CloseNavigationIcon(onClick = leave, modifier = Modifier.testTag(EDIT_POST_BACK_TAG)) },
                 actions = {
                     PillButton(
                         text = stringResource(Res.string.cta_save_edit),

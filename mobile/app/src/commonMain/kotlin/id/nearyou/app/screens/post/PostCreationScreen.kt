@@ -10,14 +10,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,9 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.compose.AsyncImage
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.profile.SelfProfileCache
@@ -82,8 +75,6 @@ import id.nearyou.resources.generated.resources.post_create_attach_image_cd
 import id.nearyou.resources.generated.resources.post_create_cap_upsell
 import id.nearyou.resources.generated.resources.post_create_content_placeholder
 import id.nearyou.resources.generated.resources.post_create_discard_body
-import id.nearyou.resources.generated.resources.post_create_discard_confirm
-import id.nearyou.resources.generated.resources.post_create_discard_keep
 import id.nearyou.resources.generated.resources.post_create_discard_title
 import id.nearyou.resources.generated.resources.post_create_error_empty
 import id.nearyou.resources.generated.resources.post_create_error_location
@@ -110,7 +101,6 @@ import id.nearyou.resources.theme.locationPin
 import id.nearyou.resources.theme.rowMeta
 import id.nearyou.resources.theme.rowSmall
 import id.nearyou.resources.theme.success
-import id.nearyou.resources.theme.topBarTitle
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -150,7 +140,7 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * counter. Every string via `stringResource` (zero literals). The composer is a root-stack overlay, so it owns its
  * `Scaffold`.
  *
- * Leaving with a draft (✕, system back, the back gesture) asks first ([DiscardDraftDialog]): the text is not saved
+ * Leaving with a draft (✕, system back, the back gesture) asks first ([leaveAskingFirst]): the text is not saved
  * anywhere. A blank text, also with an image attached, closes at once. So does a post on its way to the server: the
  * question says that the text was not posted, and by then nobody can promise that.
  *
@@ -258,23 +248,15 @@ fun PostCreationScreen(
             }
         }
 
-    val asksFirst = state.content.isNotBlank() && !uiState.loading
-    // Not saveable: after a rotation the draft is still there and the question can be asked again.
-    var askDiscard by remember { mutableStateOf(false) }
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = isTopEntry && asksFirst,
-        onBackCompleted = { askDiscard = true },
-    )
-    if (askDiscard) {
-        DiscardDraftDialog(
-            onDiscard = {
-                askDiscard = false
-                onClose()
-            },
-            onKeep = { askDiscard = false },
+    val leave =
+        leaveAskingFirst(
+            asksFirst = state.content.isNotBlank() && !uiState.loading,
+            isTopEntry = isTopEntry,
+            title = stringResource(Res.string.post_create_discard_title),
+            body = stringResource(Res.string.post_create_discard_body),
+            dialogTag = POST_CREATE_DISCARD_DIALOG_TAG,
+            onLeave = onClose,
         )
-    }
 
     val focusRequester = remember { FocusRequester() }
     val title = stringResource(Res.string.post_create_title)
@@ -296,7 +278,7 @@ fun PostCreationScreen(
             NearYouTopBar(
                 navigationIcon = {
                     CloseNavigationIcon(
-                        onClick = { if (asksFirst) askDiscard = true else onClose() },
+                        onClick = leave,
                         modifier = Modifier.testTag(POST_CREATE_CLOSE_TAG),
                     )
                 },
@@ -436,35 +418,6 @@ private fun LocationLabel(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurface,
         )
     }
-}
-
-/** Asks before the text is lost. Back and a tap outside keep it. */
-@Composable
-private fun DiscardDraftDialog(
-    onDiscard: () -> Unit,
-    onKeep: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onKeep,
-        modifier = Modifier.testTag(POST_CREATE_DISCARD_DIALOG_TAG),
-        title = { Text(text = stringResource(Res.string.post_create_discard_title), style = MaterialTheme.typography.topBarTitle) },
-        text = { Text(text = stringResource(Res.string.post_create_discard_body)) },
-        confirmButton = {
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val error = MaterialTheme.colorScheme.error
-                Button(
-                    onClick = onDiscard,
-                    colors = ButtonDefaults.buttonColors(containerColor = error, contentColor = MaterialTheme.colorScheme.onError),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(text = stringResource(Res.string.post_create_discard_confirm), fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(text = stringResource(Res.string.post_create_discard_keep), fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-    )
 }
 
 /**
