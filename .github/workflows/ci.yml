@@ -52,6 +52,10 @@ jobs:
   # `paths-ignore` as the outermost gate.
   changes:
     runs-on: ubuntu-latest
+    # `checks: read` lets the filter step ask whether the previous push went green.
+    permissions:
+      contents: read
+      checks: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
       backup: ${{ steps.filter.outputs.backup }}
