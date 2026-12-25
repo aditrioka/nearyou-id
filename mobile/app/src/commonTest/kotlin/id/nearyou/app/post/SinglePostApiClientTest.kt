@@ -210,12 +210,12 @@ class SinglePostApiClientTest {
     fun `the minimal fetchPost projection is undisturbed`() =
         runTest {
             // The post-detail freshness fetch still parses its minimal projection (content / editedAt /
-            // isAuthor) — the full-projection addition did not change it.
+            // isAuthor / city_name) — the full-projection addition did not change it.
             val api =
                 SinglePostApiClient(
                     client {
                         respond(
-                            """{"content":"teks baru","editedAt":"2026-06-01T00:00:00Z","isAuthor":true}""",
+                            """{"content":"teks baru","editedAt":"2026-06-01T00:00:00Z","isAuthor":true,"city_name":"Bandung"}""",
                             HttpStatusCode.OK,
                             JSON_HEADERS,
                         )
@@ -226,5 +226,6 @@ class SinglePostApiClientTest {
             assertEquals("teks baru", result.post.content)
             assertEquals("2026-06-01T00:00:00Z", result.post.editedAt)
             assertTrue(result.post.isAuthor)
+            assertEquals("Bandung", result.post.cityName)
         }
 }

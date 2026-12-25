@@ -39,10 +39,6 @@ interface PostDetailFlow : LikeFlow {
         content: String,
     ): ReplyPostOutcome
 
-    /** `GET /api/v1/posts/{postId}/likes/count`. A fetch failure degrades to [LikeCountOutcome.Unavailable]
-     *  (the count is hidden; the toggle stays functional). */
-    suspend fun likeCount(postId: String): LikeCountOutcome
-
     /** `DELETE /api/v1/posts/{postId}/replies/{replyId}` — the viewer's own-reply soft-delete. The caller
      *  removes the row optimistically and restores it on [ReplyDeleteOutcome.NetworkError]. */
     suspend fun deleteReply(
@@ -110,17 +106,6 @@ sealed interface RepliesOutcome {
     ) : RepliesOutcome
 
     data object NetworkError : RepliesOutcome
-}
-
-/**
- * The like-count fetch maps to [Available] (`200` with the parsed count) or [Unavailable] (any non-200
- * + transport/IO). [Unavailable] is the graceful-degradation signal: the screen hides the count node but
- * keeps the toggle functional (design D5 / spec § "count shown when available; toggle always present").
- */
-sealed interface LikeCountOutcome {
-    data class Available(val count: Long) : LikeCountOutcome
-
-    data object Unavailable : LikeCountOutcome
 }
 
 /**

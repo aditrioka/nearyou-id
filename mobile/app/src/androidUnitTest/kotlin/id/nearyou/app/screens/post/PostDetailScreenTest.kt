@@ -81,7 +81,6 @@ import id.nearyou.app.post.EditVersionDto
 import id.nearyou.app.post.FakePostDetailFlow
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.LikeApiClient
-import id.nearyou.app.post.LikeCountOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
 import id.nearyou.app.post.PostDetailRepository
@@ -1324,40 +1323,24 @@ class PostDetailScreenTest {
     // ---- like control ----
 
     @Test
-    fun likeCountAvailable_showsCount() {
-        installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42)))
+    fun likeCountFromTheRoute_showsOnTheFirstPaint() {
+        installKoin(FakePostDetailFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 42), onBack = {}) } } }
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
         }
     }
 
-    // mobile-post-detail § "The card's like count is there on the first paint" + "A late count does not undo the tap".
     @Test
-    fun likeCountFromTheCard_showsBeforeTheRead_andALateReadDoesNotUndoTheTap() {
-        val gate = CompletableDeferred<Unit>()
-        installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(12)).apply { likeCountGate = gate })
-        runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 12), onBack = {}) } } }
-            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 12 suka").performClick()
-            waitForIdle()
-            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 13 suka")
-            gate.complete(Unit)
-            waitForIdle()
-            onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 13 suka")
-        }
-    }
-
-    @Test
-    fun likeCountUnavailable_keepsWhatIsKnown_andToggleStillWorks() {
+    fun likeCount_knownOrNot_theToggleWorks() {
         for ((known, said) in listOf(12 to "Suka, 12 suka", null to "Suka")) {
-            val fake = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Unavailable, toggleOutcome = LikeOutcome.Liked)
+            val fake = FakePostDetailFlow(toggleOutcome = LikeOutcome.Liked)
             installKoin(fake)
             runComposeUiTest {
                 setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = known), onBack = {}) } } }
                 onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals(said).performClick()
                 waitForIdle()
-                assertEquals(1, fake.toggleLikeCount, "the toggle stays functional when the count is unavailable")
+                assertEquals(1, fake.toggleLikeCount, "the toggle works, known count: $known")
             }
         }
     }
@@ -1470,9 +1453,9 @@ class PostDetailScreenTest {
         // Invariant guard: a known count (42 suka), the optimistic flip bumps to 43, then a failure must
         // fully undo it back to 42 (never left stuck at 43). A count that arrives between the flip and the
         // failure is covered in PostDetailViewModelTest.
-        installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42), toggleOutcome = LikeOutcome.NetworkError))
+        installKoin(FakePostDetailFlow(toggleOutcome = LikeOutcome.NetworkError))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likedByViewer = false), onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(likeCount = 42), onBack = {}) } } }
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).assertContentDescriptionEquals("Suka, 42 suka")
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitForIdle()
@@ -1664,7 +1647,7 @@ class PostDetailScreenTest {
 
     @Test
     fun postDetail_issuesSinglePostRefresh_plusSubResourceRequests() {
-        // Three entry loads run concurrently, so three MockEngine handlers write this from IO threads: a plain
+        // The entry loads run concurrently, so their MockEngine handlers write this from IO threads: a plain
         // ArrayList can lose an add (the wait below then times out) or throw ConcurrentModificationException
         // while the asserts iterate it.
         val captured = CopyOnWriteArrayList<String>()
@@ -1678,15 +1661,13 @@ class PostDetailScreenTest {
                     MockEngine { request ->
                         captured += request.url.encodedPath
                         when {
-                            request.url.encodedPath.endsWith("/likes/count") ->
-                                respond("""{"count":0}""", HttpStatusCode.OK, JSON)
                             request.url.encodedPath.endsWith("/replies") ->
                                 respond("""{"replies":[],"next_cursor":null}""", HttpStatusCode.OK, JSON)
                             // mobile-post-editing: the single-post-read refresh (GET /posts/{id}).
                             else ->
                                 respond(
                                     """{"id":"p1","authorUsername":"u","authorDisplayName":"D","content":"halo",""" +
-                                        """"city_name":"","createdAt":"t","liked_by_viewer":false,""" +
+                                        """"city_name":"Bandung","createdAt":"t","liked_by_viewer":false,""" +
                                         """"reply_count":0,"isAuthor":false}""",
                                     HttpStatusCode.OK,
                                     JSON,
@@ -1715,7 +1696,8 @@ class PostDetailScreenTest {
             )
         }
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            // A search result whose by-id read failed: the refresh brings the city.
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(cityName = ""), onBack = {}) } } }
             // Entry loads fire from real coroutines + MockEngine (async w.r.t. compose idle), so poll the
             // captured list directly. The "fetch on open" change adds the single-post refresh GET alongside
             // the like + reply sub-resource loads. Generous ceiling for batch Robolectric CPU contention (#228).
@@ -1723,13 +1705,12 @@ class PostDetailScreenTest {
             // mobile-post-editing reverses the prior no-single-post-GET guarantee: the refresh IS now issued.
             assertTrue(captured.contains("/api/v1/posts/p1"), "the single-post-read refresh is issued; captured=$captured")
             assertTrue(
-                captured.all {
-                    it == "/api/v1/posts/p1" ||
-                        it == "/api/v1/posts/p1/replies" ||
-                        it == "/api/v1/posts/p1/likes/count"
-                },
-                "only the post + its sub-resources; captured=$captured",
+                captured.all { it == "/api/v1/posts/p1" || it == "/api/v1/posts/p1/replies" },
+                "only the post, which brings the like count, and its replies; captured=$captured",
             )
+            waitUntil(timeoutMillis = 30_000) {
+                onAllNodesWithText("dari Bandung", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 
@@ -1829,14 +1810,14 @@ class PostDetailScreenTest {
 
     @Test
     fun frame7Chrome_titleSubheadInlineShare_andNoDistance() {
-        installKoin(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(13)))
+        installKoin(FakePostDetailFlow())
         val shared = mutableListOf<String>()
         runComposeUiTest {
             setContent {
                 KoinContext {
                     NearYouTheme {
                         PostDetailScreen(
-                            route = route(replyCount = 4),
+                            route = route(replyCount = 4, likeCount = 13),
                             onBack = {},
                             onShareToChat = { shared += it },
                         )

@@ -30,19 +30,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import id.nearyou.app.screens.onboarding.announcePage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_create_char_counter
 import id.nearyou.resources.generated.resources.post_create_discard_confirm
@@ -111,6 +116,26 @@ internal fun leaveAskingFirst(
     return { if (asksFirst && isTopEntry) asking = true else onLeave() }
 }
 
+/**
+ * For the text field of a writing screen: puts the cursor into it when the screen opens, once. Coming back from the
+ * paywall or a rotation does not open the keyboard again.
+ */
+@Composable
+internal fun rememberWritingFocus(title: String): FocusRequester {
+    val focusRequester = remember { FocusRequester() }
+    var focused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // A screen reader follows the cursor past the bar, so the screen says its name: Android by paneTitle, iOS by this call.
+        announcePage(title)
+        if (focused) return@LaunchedEffect
+        focused = true
+        // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
+        withFrameNanos {}
+        focusRequester.requestFocus()
+    }
+    return focusRequester
+}
+
 /** Blue while it works, Material's grey while it does not (the default would be a pale blue). */
 @Composable
 internal fun writingIconColors(): IconButtonColors =
@@ -119,7 +144,10 @@ internal fun writingIconColors(): IconButtonColors =
         disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     )
 
-/** A text field without a box. A Material field is at least 56 dp high and has a fixed inner padding. */
+/**
+ * A text field without a box. A Material field is at least 56 dp high and has a fixed inner padding. The cursor starts
+ * behind the text it opens with; Compose's own field for a String starts in front of it.
+ */
 @Composable
 internal fun PlainTextField(
     value: String,
@@ -132,18 +160,27 @@ internal fun PlainTextField(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val textStyle = MaterialTheme.typography.writingText
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    var lastText by remember(value) { mutableStateOf(value) }
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field.copy(text = value),
+        onValueChange = { changed ->
+            field = changed
+            // A moved cursor is not a changed text.
+            if (changed.text != lastText) {
+                lastText = changed.text
+                onValueChange(changed.text)
+            }
+        },
         modifier = modifier,
         enabled = enabled,
         textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
         minLines = minLines,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        decorationBox = { field ->
+        decorationBox = { innerField ->
             Box(modifier = Modifier.padding(contentPadding)) {
                 if (value.isEmpty()) Text(text = placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                field()
+                innerField()
             }
         },
     )

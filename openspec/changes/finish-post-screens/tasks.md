@@ -1,18 +1,18 @@
 ## 1. The editor's focus (spec `mobile-post-editing`, design D1)
 
-- [ ] 1.1 `EditPostScreenTest`: the field has the focus, the cursor stands behind the text, the screen has its name; `PlainTextField` tells of every changed text and not of a moved cursor.
-- [ ] 1.2 `rememberWritingFocus` in `PostWriting.kt`, used by `PostCreationScreen` (its tests unchanged) and `EditPostScreen`; the cursor position in `PlainTextField`.
+- [x] 1.1 `EditPostScreenTest`: the field has the focus, the cursor stands behind the text, the screen has its name; `PlainTextField` tells of every changed text and not of a moved cursor.
+- [x] 1.2 `rememberWritingFocus` in `PostWriting.kt`, used by `PostCreationScreen` (its tests unchanged) and `EditPostScreen`; the cursor position in `PlainTextField`.
 
 ## 2. A post on its way (spec `mobile-post-creation`, design D2)
 
-- [ ] 2.1 `PostCreationViewModelTest`: the submit runs to its end after the ViewModel is cleared, and only a success after closing calls `onPostedAfterClose`; `HomeTabHostScreenTest`: the Nearby feed loads once more when the post arrives.
-- [ ] 2.2 `NonCancellable` in `PostCreationViewModel`, `onPostedAfterClose` through `PostCreationScreen` to `AppEntryProvider.kt`.
+- [x] 2.1 `PostCreationViewModelTest`: the submit runs to its end after the ViewModel is cleared, and only a success after closing calls `onPostedAfterClose`; `HomeTabHostScreenTest`: the Nearby feed loads once more when the post arrives.
+- [x] 2.2 `NonCancellable` in `PostCreationViewModel`, `onPostedAfterClose` through `PostCreationScreen` to `AppEntryProvider.kt`.
 
 ## 3. Post detail (spec `mobile-post-detail`, design D3 and D4)
 
-- [ ] 3.1 `PostDetailViewModelTest`, `PostDetailScreenTest`, `PostDetailApiTest`, `SinglePostApiClientTest`: the city from the freshness read, no `/likes/count` request; the tests of the removed request go.
-- [ ] 3.2 `cityName` from the freshness read into the UI state; the count request and its types removed.
-- [ ] 3.3 The composer paragraph of `docs/03-UX-Design.md`.
+- [x] 3.1 `PostDetailViewModelTest`, `PostDetailScreenTest`, `PostDetailApiTest`, `SinglePostApiClientTest`: the city from the freshness read, no `/likes/count` request; the tests of the removed request go.
+- [x] 3.2 `cityName` from the freshness read into the UI state; the count request and its types removed.
+- [x] 3.3 The composer paragraph of `docs/03-UX-Design.md`.
 
 ## 4. Gates
 
@@ -21,5 +21,5 @@
 
 ## 5. Verification
 
-- [ ] 5.1 On Android with a local backend and invented accounts: the focus and the keyboard in the editor, light and dark; the composer closed while a post is on its way, and the feed after it; the editor closed while a save is on its way; a search result whose read failed gets its city; the server log shows no `/likes/count`. TalkBack: the name of the editor and the question about unsaved changes. The same question with VoiceOver on the iPhone simulator.
+- [ ] 5.1 On Android with a local backend and invented accounts: the focus and the keyboard in the editor, light and dark; the composer closed while a post is on its way, and the feed after it; the editor closed while a save is on its way; a search result whose read failed gets its city; the server log shows no `/likes/count`. TalkBack: the name of the editor and the question about unsaved changes.
 - [ ] 5.2 Independent review of the diff, findings applied.

@@ -293,6 +293,7 @@ fun appEntryProvider(
                     postCreated.value = true
                     backStack.close(PostCreationRoute)
                 },
+                onPostedAfterClose = { postCreated.value = true },
                 // The composer's two gates name their entry: IMAGE_ATTACH (a Free viewer tapping attach,
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
                 // composer holds no back-stack reference.

@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.post
 
+import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.profile.SelfIdentity
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.image.FakeImagePicker
@@ -10,6 +11,7 @@ import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -316,6 +318,39 @@ class PostCreationViewModelTest {
             assertTrue(vm.ui.form.loading, "the parked submit shows the loading state")
             assertFalse(vm.ui.form.submitEnabled, "the CTA is disabled while the submit is in flight")
             assertEquals(1, createFlow.submitInvocationCount, "the in-flight claim is synchronous")
+        }
+
+    // mobile-post-creation § "A post on its way survives closing the composer".
+    @Test
+    fun `a post on its way is sent when the composer closes and only a success says so`() =
+        runTest {
+            for ((outcome, told) in listOf(PostCreationOutcome.Success("p1") to 1, PostCreationOutcome.NetworkError to 0)) {
+                val gate = CompletableDeferred<Unit>()
+                val createFlow = FakeCreatePostFlow(outcome, gate = gate)
+                val vm = viewModel(createFlow = createFlow)
+                val store = ViewModelStore().apply { put("composer", vm) }
+                var arrived = 0
+                vm.onContentChange("halo")
+                vm.onSubmit { arrived++ }
+                advanceUntilIdle()
+                store.clear()
+                gate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(1, createFlow.submitsCompleted, "$outcome: the post was not cancelled")
+                assertEquals(told, arrived, "$outcome")
+            }
+        }
+
+    @Test
+    fun `a post that arrives with the composer open is told by the outcome alone`() =
+        runTest {
+            val vm = viewModel()
+            var arrived = 0
+            vm.onContentChange("halo")
+            vm.onSubmit { arrived++ }
+            advanceUntilIdle()
+            assertEquals(PostCreationOutcome.Success("p1"), vm.ui.outcome)
+            assertEquals(0, arrived)
         }
 
     // ---- The "Posting" CTA gating while an upload is in flight ----

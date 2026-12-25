@@ -305,7 +305,7 @@ private fun PostDetailContent(
         item(key = "header", contentType = "header") {
             PostHeader(
                 content = uiState.content,
-                cityName = route.cityName,
+                cityName = uiState.cityName,
                 createdAtIso = route.createdAtIso,
                 editedAtIso = uiState.editedAtIso,
                 onEditedLabelClick = onOpenHistory,

@@ -24,15 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -53,7 +47,6 @@ import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.post.CreatePostFlow
 import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.ProfileFlow
-import id.nearyou.app.screens.onboarding.announcePage
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.CloseNavigationIcon
@@ -164,13 +157,16 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * On `Success` the composer invokes [onPostCreated], wired by
  * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
  * `backStack.close(PostCreationRoute)` to return to the home surface. [onClose] (the ✕)
- * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds.
+ * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds. Closing while a post is
+ * on its way does not stop it, and [onPostedAfterClose] raises the signal once the post has arrived.
  */
 @Composable
 fun PostCreationScreen(
     onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // A post that was still on its way when the composer closed has arrived: onPostCreated can no longer say so.
+    onPostedAfterClose: () -> Unit = {},
     // Whether the composer is the last entry of the root back stack: system back belongs to the paywall over it first.
     isTopEntry: Boolean = true,
 ) {
@@ -258,19 +254,9 @@ fun PostCreationScreen(
             onLeave = onClose,
         )
 
-    val focusRequester = remember { FocusRequester() }
     val title = stringResource(Res.string.post_create_title)
-    // Once per composer: coming back from the paywall or a rotation does not open the keyboard again.
-    var focused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // The bar shows no title, so the screen says its name: Android by paneTitle, iOS by this call.
-        announcePage(title)
-        if (focused) return@LaunchedEffect
-        focused = true
-        // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
-        withFrameNanos {}
-        focusRequester.requestFocus()
-    }
+    val focusRequester = rememberWritingFocus(title)
+    val submit = { viewModel.onSubmit(onPostedAfterClose) }
 
     Scaffold(
         modifier = Modifier.semantics { paneTitle = title },
@@ -285,7 +271,7 @@ fun PostCreationScreen(
                 actions = {
                     PillButton(
                         text = ctaText,
-                        onClick = viewModel::onSubmit,
+                        onClick = submit,
                         modifier = Modifier.padding(end = 8.dp).testTag(POST_SUBMIT_TAG),
                         enabled = uiState.submitEnabled,
                         filled = true,
@@ -367,7 +353,7 @@ fun PostCreationScreen(
                                     Text(text = stringResource(Res.string.location_open_settings))
                                 }
                             PostCreationBanner.POSITION_UNAVAILABLE, PostCreationBanner.NETWORK ->
-                                OutlinedButton(onClick = viewModel::onSubmit, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = submit, modifier = Modifier.fillMaxWidth()) {
                                     Text(text = stringResource(Res.string.cta_retry))
                                 }
                             else -> Unit

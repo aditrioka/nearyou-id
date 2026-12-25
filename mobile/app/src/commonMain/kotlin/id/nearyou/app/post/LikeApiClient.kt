@@ -1,23 +1,12 @@
 package id.nearyou.app.post
 
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.request.delete
-import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import kotlinx.serialization.Serializable
 import kotlin.coroutines.cancellation.CancellationException
-
-/**
- * `GET /api/v1/posts/{post_id}/likes/count` body — `{ "count": <Long> }`, mirroring the SHIPPED
- * backend `LikesCountResponse` in `backend/ktor/.../engagement/LikeRoutes.kt`. A bare `count` (no
- * `@SerialName`); the shared `Json` (`ignoreUnknownKeys = true`) tolerates any future sibling fields.
- */
-@Serializable
-data class LikesCountResponse(val count: Long)
 
 /**
  * Low-level result of a like / unlike call. `204 No Content` → [NoContent] (both verbs' happy path;
@@ -38,21 +27,8 @@ sealed interface LikeApiResult {
 }
 
 /**
- * Low-level result of a like-count fetch. `200` → [Success]; non-200 → [HttpError]; transport →
- * [NetworkError]. The repository degrades a non-Success to "no count shown" (the toggle stays usable).
- */
-sealed interface LikeCountApiResult {
-    data class Success(val count: Long) : LikeCountApiResult
-
-    data class HttpError(val status: Int) : LikeCountApiResult
-
-    data class NetworkError(val cause: Throwable) : LikeCountApiResult
-}
-
-/**
- * Thin wrapper over the shared [HttpClient] for the post-scoped like sub-resources
- * (`POST` / `DELETE /api/v1/posts/{post_id}/like` + `GET /api/v1/posts/{post_id}/likes/count`). The
- * Bearer `Authorization` header is attached by the shipped `Auth` plugin and a terminal 401 is handled
+ * Thin wrapper over the shared [HttpClient] for the post-scoped like sub-resource
+ * (`POST` / `DELETE /api/v1/posts/{post_id}/like`). The Bearer `Authorization` header is attached by the shipped `Auth` plugin and a terminal 401 is handled
  * there (→ `SessionInvalidator` → `SignInScreen`) — this client MUST NOT reimplement token attachment
  * or 401 refresh. NO `X-Session-Id` header: the like endpoints are NOT per-session soft-capped (unlike
  * the timeline reads). This client MUST NOT `println`/log bodies or coordinates, and MUST NOT widen the
@@ -64,29 +40,6 @@ class LikeApiClient(
     suspend fun like(postId: String): LikeApiResult = toggle { client.post(likePath(postId)) }
 
     suspend fun unlike(postId: String): LikeApiResult = toggle { client.delete(likePath(postId)) }
-
-    suspend fun count(postId: String): LikeCountApiResult {
-        val response: HttpResponse =
-            try {
-                client.get("/api/v1/posts/$postId/likes/count")
-            } catch (cause: CancellationException) {
-                // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
-                throw cause
-            } catch (cause: Throwable) {
-                return LikeCountApiResult.NetworkError(cause)
-            }
-        if (response.status == HttpStatusCode.OK) {
-            return try {
-                LikeCountApiResult.Success(response.body<LikesCountResponse>().count)
-            } catch (cause: CancellationException) {
-                throw cause
-            } catch (cause: Throwable) {
-                // A 200 whose body fails to parse is a transport/contract failure, not a Success.
-                LikeCountApiResult.NetworkError(cause)
-            }
-        }
-        return LikeCountApiResult.HttpError(status = response.status.value)
-    }
 
     private suspend fun toggle(execute: suspend () -> HttpResponse): LikeApiResult {
         val response: HttpResponse =

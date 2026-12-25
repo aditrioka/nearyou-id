@@ -14,7 +14,6 @@ import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
-import id.nearyou.app.post.LikeCountOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
 import id.nearyou.app.post.PostEditFlow
@@ -92,6 +91,7 @@ class PostDetailViewModel(
 
     private data class VmState(
         val content: String,
+        val cityName: String,
         val editedAtIso: String? = null,
         val isAuthor: Boolean = false,
         // The post author's UUID from the freshness read — the block target + profile nav arg only.
@@ -143,6 +143,7 @@ class PostDetailViewModel(
         MutableStateFlow(
             VmState(
                 content = route.content,
+                cityName = route.cityName,
                 authorIsPremium = route.authorIsPremium,
                 liked = route.likedByViewer,
                 likeCount = route.likeCount,
@@ -204,12 +205,6 @@ class PostDetailViewModel(
 
     init {
         loadReplies()
-        // Supplies a like count that is not known yet. A known one is corrected by the freshness read, whose count
-        // comes with its like state; this one could be older than the viewer's like.
-        viewModelScope.launch {
-            val count = (flow.likeCount(postId) as? LikeCountOutcome.Available)?.count?.toInt() ?: return@launch
-            state.update { if (it.likeTouched || it.likeCount != null) it else it.copy(likeCount = count) }
-        }
         // The session user id for the reply authorship gates. Null (resolving / malformed token) keeps every
         // gate CLOSED: no delete item anywhere, and the block item never shows on an own reply.
         viewModelScope.launch {
@@ -236,8 +231,8 @@ class PostDetailViewModel(
 
     /** The resume-time single-post freshness read (the screen forwards every `ON_RESUME`, incl. the return
      *  from the editor): freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
-     *  gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts and the
-     *  image that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
+     *  gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts, the
+     *  image and the city that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
     fun refreshPost() {
         val before = state.value
         val changesBefore = postChanges.changes.value.size
@@ -256,6 +251,7 @@ class PostDetailViewModel(
                         val liked = if (takesLikeState) refresh.likedByViewer ?: it.liked else it.liked
                         it.copy(
                             content = refresh.content,
+                            cityName = refresh.cityName?.ifEmpty { null } ?: it.cityName,
                             editedAtIso = refresh.editedAt,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
@@ -711,6 +707,7 @@ class PostDetailViewModel(
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
+            cityName = cityName,
             editedAtIso = editedAtIso,
             isAuthor = isAuthor,
             authorUserId = authorUserId,

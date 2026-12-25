@@ -5,7 +5,7 @@ import kotlinx.coroutines.awaitCancellation
 
 /**
  * Test-only [PostDetailFlow] for screen tests. Returns pre-programmed per-operation outcomes and records
- * invocation counts + last args so a test can drive a specific like/reply/replies/count path and assert
+ * invocation counts + last args so a test can drive a specific like/reply/replies path and assert
  * the wiring (e.g. "the 201 reply appended without a list re-fetch" → `loadRepliesCount` stays 1, or
  * "the like toggle invoked toggleLike with the route's current state") — mirrors `FakeCreatePostFlow` /
  * `FakeNearbyTimelineFlow`. With [suspendRepliesForever] = true, `loadReplies` never returns, so the
@@ -23,7 +23,6 @@ class FakePostDetailFlow(
     private val repliesOutcome: RepliesOutcome = RepliesOutcome.Loaded(emptyList(), nextCursor = null),
     private val toggleOutcome: LikeOutcome = LikeOutcome.Liked,
     private val replyOutcome: ReplyPostOutcome = ReplyPostOutcome.Success(fakeReply()),
-    private val likeCountOutcome: LikeCountOutcome = LikeCountOutcome.Unavailable,
     private val suspendRepliesForever: Boolean = false,
     // When set, the SECOND+ `loadReplies` call returns this instead of [repliesOutcome] — lets a test
     // drive "error → retry → recovered" (the first load fails, the retry succeeds).
@@ -51,12 +50,6 @@ class FakePostDetailFlow(
 
     var postReplyCount: Int = 0
         private set
-
-    var likeCountCount: Int = 0
-        private set
-
-    /** When set, [likeCount] suspends on it, so a test can tap like before the count arrives. */
-    var likeCountGate: CompletableDeferred<Unit>? = null
 
     var lastToggleCurrentlyLiked: Boolean? = null
         private set
@@ -111,12 +104,6 @@ class FakePostDetailFlow(
         replyGate?.await()
         postReplyCompleted++
         return replyOutcome
-    }
-
-    override suspend fun likeCount(postId: String): LikeCountOutcome {
-        likeCountCount++
-        likeCountGate?.await()
-        return likeCountOutcome
     }
 
     override suspend fun deleteReply(

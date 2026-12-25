@@ -16,7 +16,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -121,7 +124,11 @@ fun EditPostScreen(
             onLeave = onBack,
         )
 
+    val title = stringResource(Res.string.post_edit_title)
+    val focusRequester = rememberWritingFocus(title)
+
     Scaffold(
+        modifier = Modifier.semantics { paneTitle = title },
         topBar = {
             NearYouTopBar(
                 navigationIcon = { CloseNavigationIcon(onClick = leave, modifier = Modifier.testTag(EDIT_POST_BACK_TAG)) },
@@ -135,7 +142,7 @@ fun EditPostScreen(
                     )
                 },
             ) {
-                TopBarTitle(stringResource(Res.string.post_edit_title))
+                TopBarTitle(title)
             }
         },
         bottomBar = {
@@ -163,7 +170,7 @@ fun EditPostScreen(
                 placeholder = stringResource(Res.string.post_edit_content_placeholder),
                 enabled = !uiState.isSubmitting,
                 minLines = 4,
-                modifier = Modifier.fillMaxWidth().testTag(EDIT_POST_FIELD_TAG),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).testTag(EDIT_POST_FIELD_TAG),
             )
             uiState.error?.let { WritingError(message = editErrorMessage(it), modifier = Modifier.testTag(EDIT_POST_ERROR_TAG)) }
         }

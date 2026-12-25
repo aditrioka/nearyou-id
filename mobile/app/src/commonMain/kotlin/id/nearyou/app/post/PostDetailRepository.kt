@@ -74,14 +74,6 @@ class PostDetailRepository(
             is ReplyPostApiResult.HttpError -> mapReplyHttpError(result)
         }
 
-    override suspend fun likeCount(postId: String): LikeCountOutcome =
-        when (val result = likeApiClient.count(postId)) {
-            is LikeCountApiResult.Success -> LikeCountOutcome.Available(result.count)
-            // Graceful degradation: a non-200 OR a transport failure both hide the count (toggle stays usable).
-            is LikeCountApiResult.HttpError -> LikeCountOutcome.Unavailable
-            is LikeCountApiResult.NetworkError -> LikeCountOutcome.Unavailable
-        }
-
     override suspend fun deleteReply(
         postId: String,
         replyId: String,
