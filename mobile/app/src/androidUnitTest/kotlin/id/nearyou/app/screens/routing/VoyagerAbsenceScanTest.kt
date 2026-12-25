@@ -45,15 +45,16 @@ class VoyagerAbsenceScanTest {
         // mobile-app-scaffold § "NavDisplay scopes per-entry ViewModel state via entry decorators"
         // (design Decision 5 — un-deferred: Home is the first ViewModel-backed screen, so the Nearby
         // feed's load state survives the composer round-trip). The per-entry ViewModel-store decorator
-        // is wired in App() and the artifact is declared in the catalog. Needles assembled from
+        // is wired in AppNavHost() and the artifact is declared in the catalog. Needles assembled from
         // fragments so this guard does not flag itself.
         val vmDecorator = "rememberViewModelStore" + "NavEntryDecorator"
         val vmArtifact = "lifecycle-viewmodel-" + "navigation3"
 
-        val app = File(findRepoRoot(), "mobile/app/src/commonMain/kotlin/id/nearyou/app/App.kt").readText().stripComments()
+        val host =
+            File(findRepoRoot(), "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/AppNavHost.kt").readText().stripComments()
         assertTrue(
-            app.contains(vmDecorator),
-            "App() must wire the per-entry ViewModel-store NavEntry decorator (Decision 5 un-deferred)",
+            host.contains(vmDecorator),
+            "AppNavHost() must wire the per-entry ViewModel-store NavEntry decorator (Decision 5 un-deferred)",
         )
 
         // The module coordinate (with hyphens) lives in the version catalog; build.gradle uses the

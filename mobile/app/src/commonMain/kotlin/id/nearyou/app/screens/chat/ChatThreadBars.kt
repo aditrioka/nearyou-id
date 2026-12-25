@@ -87,7 +87,7 @@ private const val HEADER_MAX_FONT_SCALE = 1.35f
 internal fun ChatThreadTopBar(
     header: ThreadHeader,
     reportOnly: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onViewProfile: () -> Unit,
     onBlock: () -> Unit,
     onReport: () -> Unit,
@@ -97,7 +97,9 @@ internal fun ChatThreadTopBar(
     Column {
         NearYouTopBar(
             modifier = Modifier.testTag(CHAT_THREAD_TOP_BAR_TAG),
-            navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CHAT_THREAD_BACK_TAG)) },
+            navigationIcon = {
+                if (onBack != null) BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CHAT_THREAD_BACK_TAG))
+            },
             actions = {
                 if (header.hasMenu) {
                     ChatThreadMenu(

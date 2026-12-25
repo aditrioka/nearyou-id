@@ -32,20 +32,22 @@ private const val SIGN_IN = "signIn"
 class NavTransitionsTest {
     private val stack = mutableStateListOf(HOME)
 
-    private fun onHost(block: ComposeUiTest.() -> Unit) =
-        runComposeUiTest {
-            setContent {
-                NavDisplay(
-                    backStack = stack,
-                    transitionSpec = { openScreen() },
-                    popTransitionSpec = { closeScreen() },
-                    entryProvider = { key -> NavEntry(key) { Box(Modifier.fillMaxSize().testTag(key)) } },
-                )
-            }
-            waitForIdle()
-            mainClock.autoAdvance = false
-            block()
+    private fun onHost(
+        slides: Boolean = true,
+        block: ComposeUiTest.() -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            NavDisplay(
+                backStack = stack,
+                transitionSpec = { openScreen(slides) },
+                popTransitionSpec = { closeScreen(slides) },
+                entryProvider = { key -> NavEntry(key) { Box(Modifier.fillMaxSize().testTag(key)) } },
+            )
         }
+        waitForIdle()
+        mainClock.autoAdvance = false
+        block()
+    }
 
     private fun ComposeUiTest.x(screen: String) = onNodeWithTag(screen).fetchSemanticsNode().positionInRoot.x
 
@@ -105,5 +107,19 @@ class NavTransitionsTest {
             assertEquals(listOf(DETAIL, SIGN_IN), screens(), "still fading")
             mainClock.advanceTimeBy(200)
             assertEquals(listOf(SIGN_IN), screens())
+        }
+
+    @Test
+    fun onATablet_aScreenFadesInAndOutOverTheOldOne() =
+        onHost(slides = false) {
+            for (step in listOf({ stack += DETAIL }, { stack.removeAt(stack.lastIndex) })) {
+                change { step() }
+                repeat(6) {
+                    mainClock.advanceTimeByFrame()
+                    assertEquals(listOf(0f, 0f), listOf(HOME, DETAIL).map { x(it) }, "both stay in their place")
+                }
+                mainClock.advanceTimeBy(200)
+                assertEquals(listOf(stack.last()), screens())
+            }
         }
 }

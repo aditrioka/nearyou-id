@@ -2,7 +2,9 @@ package id.nearyou.app.screens.routing
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -37,6 +39,7 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
     val signal = koinInject<PushTapNavSignal>()
     val notificationsFlow = koinInject<NotificationsFlow>()
     val resolver = remember(notificationsFlow) { NotificationNavTargetResolver(notificationsFlow) }
+    val twoPanes by rememberUpdatedState(isTwoPaneWindow())
     LaunchedEffect(Unit) {
         combine(
             signal.pending,
@@ -52,7 +55,11 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
                         bodyData = parseBodyData(routing),
                     )
                 when (val res = resolver.resolve(intent)) {
-                    is NotificationNavTargetResolver.Resolution.Target -> backStack.add(res.target.toNavKey())
+                    is NotificationNavTargetResolver.Resolution.Target -> {
+                        val route = res.target.toNavKey()
+                        // Two threads one above the other would close the two columns of a wide tablet.
+                        if (twoPanes && route is ChatThreadRoute) backStack.openConversation(route) else backStack.add(route)
+                    }
                     // The tap only opens the app — no navigation, no blocking affordance.
                     is NotificationNavTargetResolver.Resolution.Unavailable,
                     NotificationNavTargetResolver.Resolution.None,

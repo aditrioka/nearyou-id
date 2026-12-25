@@ -323,6 +323,19 @@ class ChatThreadViewModelTest {
         }
 
     @Test
+    fun aMessageOnItsWay_isStillSent_whenTheThreadCloses() =
+        test {
+            val flow = FakeChatFlow().apply { sendGate = CompletableDeferred() }
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            viewModel.send("halo")
+            viewModel.tearDown()
+            flow.sendGate?.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, flow.sendCompletedCount)
+        }
+
+    @Test
     fun realtimeFailureLeavesThreadRestUsable() =
         test {
             val sub = FakeChatRealtimeSubscriber().apply { failNextSubscribe = true }
@@ -565,6 +578,29 @@ class ChatThreadViewModelTest {
             assertEquals(listOf(CONV), resumeFirst.markReadConversationIds)
             assertEquals(1, resumeFirst.loadHistoryCount, "no second history load")
             second.tearDown()
+        }
+
+    // tablet-layout: the list beside the thread re-reads on this count, so it rises only once the server has the change.
+    @Test
+    fun theListChangeCountRisesAfterAMarkReadAndAfterASentMessage() =
+        test {
+            val gate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber()).shown()
+            advanceUntilIdle()
+            assertEquals(0, viewModel.listChanges.value, "the mark-read is still in flight")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, viewModel.listChanges.value)
+
+            viewModel.send("halo")
+            advanceUntilIdle()
+            assertEquals(2, viewModel.listChanges.value)
+            flow.sendOutcome = SendOutcome.NetworkError
+            viewModel.send("halo lagi")
+            advanceUntilIdle()
+            assertEquals(2, viewModel.listChanges.value, "a failed send changed nothing")
+            viewModel.tearDown()
         }
 
     @Test

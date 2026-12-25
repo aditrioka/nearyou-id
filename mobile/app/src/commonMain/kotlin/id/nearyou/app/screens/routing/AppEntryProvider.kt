@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.routing
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +24,7 @@ import id.nearyou.app.screens.auth.SignInScreen
 import id.nearyou.app.screens.chat.ChatThreadScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
 import id.nearyou.app.screens.chat.NewMessageScreen
+import id.nearyou.app.screens.chat.OpenConversation
 import id.nearyou.app.screens.consent.ConsentScreen
 import id.nearyou.app.screens.faq.FaqScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
@@ -79,9 +81,10 @@ import org.koin.compose.koinInject
 fun appEntryProvider(
     backStack: NavBackStack<NavKey>,
     // feed-refresh-on-post (#173): the one-shot "a post just succeeded" signal, raised by the composer entry and
-    // consumed by the HomeRoute entry. Hoisted state — not an event bus. Defaulted so App.kt / TestNavHost keep
-    // their single `remember(backStack) { appEntryProvider(backStack) }` call (one instance per back stack).
+    // consumed by the HomeRoute entry. Hoisted state, not an event bus; AppNavHost saves it across a rotation.
     postCreated: MutableState<Boolean> = mutableStateOf(false),
+    // tablet-layout: raised by a chat thread, for the conversation list that may stand beside it.
+    conversationChanges: MutableIntState = mutableIntStateOf(0),
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider {
         entry<RootRoute> {
@@ -99,7 +102,7 @@ fun appEntryProvider(
                 onGuestBrowsingClosed = { startSignedOut(SignInRoute) },
             )
         }
-        entry<GuestHomeRoute> {
+        entry<GuestHomeRoute>(metadata = wholeWindow) {
             // Going back from the sign-in screen can leave a session stored but never navigated to, and a
             // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
             // RootRoute applies the normal cold-start routing to both.
@@ -164,7 +167,7 @@ fun appEntryProvider(
                 onBack = if (backStack.indexOf(SignInRoute) > 0) ({ backStack.close(SignInRoute) }) else null,
             )
         }
-        entry<HomeRoute> {
+        entry<HomeRoute>(metadata = besideSideBar) {
             // The bottom-nav section shell is the authenticated root entry (mobile-home-tab-host §
             // "Bottom navigation is a top-level section shell"). The shell hosts HomeScreen for the Home
             // section; BOTH root-stack pushes live HERE at the call site (the shell + HomeScreen hold no
@@ -189,6 +192,10 @@ fun appEntryProvider(
             AppShellScreen(
                 feedReloadKey = feedReloadKey,
                 isTopEntry = backStack.lastOrNull() == HomeRoute,
+                openConversation =
+                    (backStack.getOrNull(1) as? ChatThreadRoute)
+                        ?.takeIf { LocalConversationPanes.current }
+                        ?.let { OpenConversation(it.conversationId, conversationChanges.intValue) },
                 onOpenComposer = { backStack.add(PostCreationRoute) },
                 // chat-bottom-nav-section: the Pesan section's new-message button pushes "Pesan baru" over the shell.
                 onNewMessage = { backStack.add(NewMessageRoute) },
@@ -198,7 +205,7 @@ fun appEntryProvider(
                 // Notification chat_message deep-link (mobile-notifications-deep-link-targets): push the
                 // thread directly atop the shell (the VM resolved the partner identity via user-profile-read).
                 onOpenChatThread = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
-                    backStack.add(
+                    backStack.openConversation(
                         ChatThreadRoute(
                             conversationId = conversationId,
                             partnerUsername = partnerUsername,
@@ -410,22 +417,27 @@ fun appEntryProvider(
                 onBack = { backStack.close(NewMessageRoute) },
                 onOpenThread = { target ->
                     if (backStack.lastOrNull() == NewMessageRoute) {
-                        backStack[backStack.lastIndex] =
+                        backStack.close(NewMessageRoute)
+                        backStack.openConversation(
                             ChatThreadRoute(
                                 conversationId = target.conversationId,
                                 partnerUsername = target.partnerUsername,
                                 partnerDisplayName = target.partnerDisplayName,
                                 partnerIsPremium = target.partnerIsPremium,
-                            )
+                            ),
+                        )
                     }
                 },
             )
         }
-        entry<ChatThreadRoute> { route ->
+        entry<ChatThreadRoute>(metadata = besideConversations) { route ->
             // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it.
+            // Beside the conversation list it has no arrow.
+            val back: () -> Unit = { backStack.close(route) }
             ChatThreadScreen(
                 route = route,
-                onBack = { backStack.close(route) },
+                onBack = back.takeUnless { LocalConversationPanes.current },
+                onListChange = { conversationChanges.intValue++ },
                 // chat-embedded-posts: tapping a live shared-post context card opens that post's detail.
                 // The PostDetailRoute is built from the immutable snapshot's display fields (the nav-arg
                 // pattern a feed-card tap uses). The snapshot holds no like state, counts or image: the detail's
