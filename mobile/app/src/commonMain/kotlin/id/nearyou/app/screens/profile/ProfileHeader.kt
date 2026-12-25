@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -172,11 +171,12 @@ internal fun ProfileDetails(
     }
 }
 
+/** [label] says what a tap does. It is no content description: that would keep a screen reader from saying the count. */
 @Composable
 private fun Modifier.opens(
-    description: String,
+    label: String,
     onClick: () -> Unit,
-): Modifier = clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick).semantics { contentDescription = description }
+): Modifier = clip(MaterialTheme.shapes.extraSmall).clickable(onClickLabel = label, onClick = onClick)
 
 /** One grouped count ("1.204") with its label behind it. */
 @Composable

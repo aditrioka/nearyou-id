@@ -2,6 +2,10 @@ package id.nearyou.app.screens.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -13,6 +17,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -416,6 +421,40 @@ class SettingsScreenTest {
             val delete = onNodeWithText(DELETE_ACCOUNT).getUnclippedBoundsInRoot()
             assertTrue(logout.top - export.bottom >= 4.dp, "$export, then $logout")
             assertEquals(logout.bottom, delete.top)
+        }
+    }
+
+    @Test
+    fun confirmingDeletion_bringsTheRestoreBannerIntoView_once() {
+        // "Hapus akun" is the last row, the banner the first thing on the screen.
+        installKoin()
+        var shown by mutableStateOf(true)
+        runComposeUiTest {
+            setContent {
+                val entry = rememberSaveableStateHolder()
+                if (shown) {
+                    entry.SaveableStateProvider("settings") {
+                        KoinContext {
+                            NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) }
+                        }
+                    }
+                }
+            }
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            assertTrue(onNodeWithText("Akun").getUnclippedBoundsInRoot().top < 0.dp, "the top of the list is out of view")
+            onNodeWithText(DELETE_ACCOUNT).performClick()
+            onNodeWithText("Ya, hapus akun").performClick()
+            waitForIdle()
+            onNodeWithText("Akun dijadwalkan dihapus.", substring = true).assertIsDisplayed()
+            onNodeWithText("Batalkan").assertIsDisplayed()
+
+            // Back from another screen the list stands where the user left it.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            onNodeWithText(DELETE_ACCOUNT).assertIsDisplayed()
         }
     }
 

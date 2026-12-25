@@ -36,6 +36,10 @@ class SettingsAccountDeletionViewModel(
     private val _terminal401 = MutableStateFlow(false)
     val terminal401: StateFlow<Boolean> = _terminal401.asStateFlow()
 
+    /** A one-shot "deletion was just scheduled" signal — the screen brings the banner into view, then consumes. */
+    private val _justScheduled = MutableStateFlow(false)
+    val justScheduled: StateFlow<Boolean> = _justScheduled.asStateFlow()
+
     /** A one-shot "deletion request failed" signal — the screen renders a non-trapping snackbar then consumes. */
     private val _requestError = MutableStateFlow(false)
     val requestError: StateFlow<Boolean> = _requestError.asStateFlow()
@@ -93,8 +97,10 @@ class SettingsAccountDeletionViewModel(
                     AccountDeletionOutcome.RetryableError
                 }
             when (outcome) {
-                is AccountDeletionOutcome.Scheduled ->
+                is AccountDeletionOutcome.Scheduled -> {
                     _banner.value = DeletionBannerState(scheduledHardDeleteAt = outcome.scheduledHardDeleteAt)
+                    _justScheduled.value = true
+                }
                 AccountDeletionOutcome.RetryableError -> _requestError.value = true
                 AccountDeletionOutcome.Terminal401 -> _terminal401.value = true
             }
@@ -127,6 +133,10 @@ class SettingsAccountDeletionViewModel(
             }
             _inFlight.value = false
         }
+    }
+
+    fun consumeJustScheduled() {
+        _justScheduled.value = false
     }
 
     fun consumeRequestError() {
