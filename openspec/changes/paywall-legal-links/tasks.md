@@ -1,0 +1,18 @@
+Order within a section: the test first, seen failing, then the code. "Screen tests" are Robolectric tests in `mobile/app/src/androidUnitTest`.
+
+## 1. The Premium page (spec `mobile-paywall`, design D1 to D4)
+
+- [ ] 1.1 `PaywallScreenTest`: each link opens its own address and the page stays; a handler that throws does not close the app; both stay while a payment is pending; none in the restored, not-on-sale and failed states; 48 dp high and wholly in view after scrolling at font scale 2 on a 360 dp phone; reachable in a low window. Then `openOrIgnore`, `SettingsScreen.kt` and `PaywallScreen.kt`.
+- [ ] 1.2 `PaywallFlowIosTest`: both links open their addresses on the iOS simulator; none without a RevenueCat key.
+
+## 2. Docs and mockup board
+
+- [ ] 2.1 `docs/03-UX-Design.md` § Paywall, `docs/08-Roadmap-Risk.md`, `docs/10-Setup-Checklist.md` § 7.
+- [ ] 2.2 `dev/mockups/nearyou-screens-mockup.html`: frame 17.
+
+## 3. Gates and verification
+
+- [ ] 3.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` and the mobile unit test variants.
+- [ ] 3.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [ ] 3.3 Android emulator: before and after, light and dark, text at 100% and 200%; both links open the live pages and back returns to the Premium page.
+- [ ] 3.4 Review; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
