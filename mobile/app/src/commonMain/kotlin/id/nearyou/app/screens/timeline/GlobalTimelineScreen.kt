@@ -16,6 +16,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -115,6 +116,7 @@ fun GlobalTimelineScreen(
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     val viewModel =
         viewModel {
             GlobalTimelineViewModel(
@@ -124,6 +126,7 @@ fun GlobalTimelineScreen(
                 selfUserIdProvider,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 chatFlow,
             )
         }

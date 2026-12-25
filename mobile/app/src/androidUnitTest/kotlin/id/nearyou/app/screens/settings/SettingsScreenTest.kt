@@ -1204,9 +1204,9 @@ class SettingsScreenTest {
             setContent {
                 KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
             }
-            waitUntil { onAllNodesWithText("2026-07-01", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            // The banner references the download deadline (date portion of downloadExpiresAt) ...
-            onNodeWithText("2026-07-01", substring = true).assertExists()
+            waitUntil { onAllNodesWithText("1 Jul 2026", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            // The banner references the download deadline (local date of downloadExpiresAt) ...
+            onNodeWithText("1 Jul 2026", substring = true).assertExists()
             // ... and offers an in-app affordance to open the signed download.
             onNodeWithText(DATA_EXPORT_READY_OPEN).assertExists()
         }

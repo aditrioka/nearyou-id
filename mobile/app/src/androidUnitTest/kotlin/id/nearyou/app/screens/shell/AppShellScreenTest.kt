@@ -83,6 +83,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
@@ -1917,6 +1918,7 @@ class AppShellScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     // The shell's real notifications graph over the recording MockEngine (the badge's
                     // unread-count request is captured here). The deep-link resolution clients reuse the
                     // recording client; they are not exercised by these shell tests.

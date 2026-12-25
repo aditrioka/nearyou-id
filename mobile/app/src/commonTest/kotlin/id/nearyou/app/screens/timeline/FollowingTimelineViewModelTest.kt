@@ -5,6 +5,7 @@ import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.LikeOutcome
@@ -50,6 +51,7 @@ class FollowingTimelineViewModelTest {
         FakeReportSubmitter(),
         FakeSelfUserId("self"),
         FakeBlockSubmitter(),
+        PostChanges(),
         chatFlow = chatFlow,
     )
 
@@ -163,6 +165,7 @@ class FollowingTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -190,6 +193,7 @@ class FollowingTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -238,6 +242,7 @@ class FollowingTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)

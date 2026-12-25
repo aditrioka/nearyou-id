@@ -26,6 +26,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -236,6 +237,7 @@ private fun NearbyFeed(
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     // premium-entitlement-lifecycle: the confirmed-purchase signal (fail-safe: never-confirmed when unbound).
     val premiumConfirmed = rememberPremiumConfirmed()
     val viewModel =
@@ -248,6 +250,7 @@ private fun NearbyFeed(
                 reportSubmitter,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 premiumConfirmed,
                 chatFlow,
             )

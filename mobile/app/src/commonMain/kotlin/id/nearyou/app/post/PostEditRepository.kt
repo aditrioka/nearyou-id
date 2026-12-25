@@ -1,5 +1,8 @@
 package id.nearyou.app.post
 
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
+
 /**
  * Orchestrates the `mobile-post-editing` operations: delegates to [PostEditApiClient] (PATCH + history) and
  * [SinglePostApiClient] (the freshness GET) and maps each low-level `*ApiResult` to EXACTLY one member of
@@ -13,6 +16,7 @@ package id.nearyou.app.post
 class PostEditRepository(
     private val editApiClient: PostEditApiClient,
     private val singlePostApiClient: SinglePostApiClient,
+    private val postChanges: PostChanges,
     private val diagnosticLog: (status: Int, errorCode: String?) -> Unit = { _, _ -> },
 ) : PostEditFlow {
     override suspend fun editPost(
@@ -20,7 +24,10 @@ class PostEditRepository(
         content: String,
     ): PostEditOutcome =
         when (val result = editApiClient.editPost(postId, content)) {
-            is EditPostApiResult.Success -> PostEditOutcome.Success(result.content)
+            is EditPostApiResult.Success -> {
+                postChanges.record(PostChange(postId, content = result.content))
+                PostEditOutcome.Success(result.content)
+            }
             is EditPostApiResult.NetworkError -> PostEditOutcome.Network
             is EditPostApiResult.HttpError -> mapEditHttpError(result)
         }

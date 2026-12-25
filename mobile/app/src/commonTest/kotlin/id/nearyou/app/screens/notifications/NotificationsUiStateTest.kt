@@ -108,9 +108,9 @@ class NotificationsUiStateTest {
                     isInitialLoad = false,
                 ),
             ).rows
-        assertEquals("2026-07-14", rows.first { it.id == "a" }.flipDeadlineDate)
-        assertNull(rows.first { it.id == "b" }.flipDeadlineDate, "a missing deadline yields the dateless fallback")
-        assertNull(rows.first { it.id == "c" }.flipDeadlineDate, "the deadline projects for privacy_flip_warning only")
+        assertEquals("2026-07-14T10:31:00Z", rows.first { it.id == "a" }.flipDeadlineIso)
+        assertNull(rows.first { it.id == "b" }.flipDeadlineIso, "a missing deadline yields the dateless fallback")
+        assertNull(rows.first { it.id == "c" }.flipDeadlineIso, "the deadline projects for privacy_flip_warning only")
     }
 
     @Test

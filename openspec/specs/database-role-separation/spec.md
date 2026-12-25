@@ -143,7 +143,7 @@ The staging deploy SHALL:
 
 The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
 
-Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account's access SHALL be revoked by an operator step after the first deploy that runs the migrate job as the migrate account, and not before: until then the serving revision binds `DB_PASSWORD`. After that step, code running in a serving container cannot read `staging-db-password` directly. An indirect path remains while the runtime account holds project `roles/editor` (it can act as other service accounts); a least-privilege runtime account is tracked in #710.
+Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account SHALL never be granted that slot. Code running in a serving container SHALL NOT be able to reach it indirectly either: neither the runtime account nor any account whose key the service holds can act as the migrate account (see the runtime-account requirement).
 
 #### Scenario: The migrate argument applies migrations and exits
 - **GIVEN** a database with pending migrations and the migrator credentials in `DB_URL` / `DB_USER` / `DB_PASSWORD`
@@ -178,7 +178,6 @@ Read access to `staging-db-password` SHALL belong to the migrate service account
 - **THEN** the process SHALL exit with a non-zero status
 
 #### Scenario: The runtime service account cannot read the owner password
-- **GIVEN** the post-merge revoke step has run
 - **WHEN** the IAM policy of `staging-db-password` is read
 - **THEN** `roles/secretmanager.secretAccessor` SHALL list the migrate service account
 - **AND** it SHALL NOT list the service's runtime service account
@@ -242,7 +241,7 @@ Suites whose subject is schema or owner behaviour SHALL use migrator connections
 
 ### Requirement: Production provisioning is deferred
 
-When production is provisioned, the production deploy SHALL run the same split as staging: a pre-deploy Cloud Run Job `nearyou-migrate-prod`, running as its own service account with the unprefixed `db-url` / `db-user` / `db-password` slots and the `migrate` argument, then the service binding `MAIN_APP_DB_CONNECTION_STRING` from `main-app-db-connection-string` and no `DB_*`, with the production `main_app` login provisioned like staging's.
+When production is provisioned, the production deploy SHALL run the same split as staging: a pre-deploy Cloud Run Job `nearyou-migrate-prod`, running as its own service account with the unprefixed `db-url` / `db-user` / `db-password` slots and the `migrate` argument, then the service binding `MAIN_APP_DB_CONNECTION_STRING` from `main-app-db-connection-string` and no `DB_*`, with the production `main_app` login provisioned like staging's. The production service SHALL run as its own least-privilege account, `nearyou-api-prod`, under the same rules as staging's runtime account, and never as the default compute account.
 
 Until then this change SHALL NOT add a production deploy workflow, and a production revision SHALL refuse to boot without the slot (see the main-pool requirement); that refusal is the gate.
 
@@ -252,4 +251,50 @@ Blocker category (c), a product decision pending with the operator: production s
 - **GIVEN** `ktor.environment` is `production`
 - **WHEN** `MAIN_APP_DB_CONNECTION_STRING` is unset
 - **THEN** boot SHALL fail with an error naming `main-app-db-connection-string`
+
+#### Scenario: No production deploy exists yet
+- **WHEN** `.github/workflows/` is listed
+- **THEN** it SHALL contain no production deploy workflow, so no production service runs as any account
+
+### Requirement: The staging service runs as a least-privilege runtime account
+
+The staging deploy SHALL run the service as the dedicated service account `nearyou-api-staging`, never as the default compute service account. That account SHALL hold `roles/secretmanager.secretAccessor` on exactly the Secret Manager slots the deploy binds to the service, granted per slot, and no project-level role.
+
+No service account whose key the service holds SHALL be able to act as another service account. The Firebase Admin account (`staging-firebase-admin-sa`) SHALL NOT hold `roles/iam.serviceAccountTokenCreator`, `roles/iam.serviceAccountUser` or another role that grants it, on the project. Removing that role and the compute account's slot access are operator steps after the merge deploy (docs/07); until `check` exits 0, the path through the Firebase key remains (#710).
+
+`dev/scripts/provision-api-sa-staging.sh` SHALL be idempotent, SHALL never read a secret value, and SHALL take the slot list from `.github/workflows/deploy-staging.yml`. It SHALL:
+
+- print the slots the service binds (`slots`);
+- create the account when it is absent and grant it those slots (`grant`);
+- report, read-only, whether the end state holds, and exit non-zero when it does not (`check`);
+- remove the default compute account's access from every slot (`revoke-compute`), and refuse to do so while a revision that has traffic or a tag runs as another account;
+- give the default compute account the service's slots back for a rollback (`restore-compute`).
+
+#### Scenario: The deploy names the runtime account
+- **WHEN** `.github/workflows/deploy-staging.yml` is read
+- **THEN** the `gcloud run deploy` step SHALL pass `--service-account` set to the `nearyou-api-staging` account
+
+#### Scenario: The script's slots are the deploy's slots
+- **WHEN** `provision-api-sa-staging.sh slots` runs
+- **THEN** it SHALL print exactly the slots in that step's `--set-secrets`
+- **AND** the list SHALL NOT contain `staging-db-password`
+
+#### Scenario: No provisioning script grants the default compute account
+- **WHEN** the scripts in `dev/scripts/` are read
+- **THEN** only `provision-api-sa-staging.sh` SHALL name the default compute account
+
+#### Scenario: The end state is checked on staging
+- **GIVEN** the rollout steps in docs/07 have run
+- **WHEN** the operator runs `provision-api-sa-staging.sh check`
+- **THEN** it SHALL exit with status 0: the runtime account has no project role and reads exactly the bound slots, the service runs as it, and the compute account reads no slot
+
+#### Scenario: An unexpected grant fails the check
+- **GIVEN** the end state, plus one of: an account other than the migrate account that can read `staging-db-password`, through the slot or through a project-level Secret Manager role; a project role of the Firebase Admin account beyond its three Firebase roles; a project role of the default compute account beyond `roles/editor`; a group, domain or public member on the project or a slot; a binding on a service account itself
+- **WHEN** the operator runs `provision-api-sa-staging.sh check`
+- **THEN** it SHALL name the unexpected grant and exit non-zero
+
+#### Scenario: Revoking too early is refused
+- **GIVEN** a revision with traffic that runs as the default compute account
+- **WHEN** the operator runs `provision-api-sa-staging.sh revoke-compute`
+- **THEN** it SHALL exit non-zero without changing a binding
 

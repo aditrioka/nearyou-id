@@ -15,6 +15,7 @@ concurrency:
 env:
   GAR_REPO: nearyou-backend
   SERVICE: nearyou-backend-staging
+  API_SA: nearyou-api-staging
   MIGRATE_JOB: nearyou-migrate-staging
 
 jobs:
@@ -83,8 +84,8 @@ jobs:
       # revision keeps serving. `jobs deploy` creates or updates; the deploy-staging
       # concurrency group keeps two runs from migrating at once.
       # The job runs as its own SA of the same name (dev/scripts/provision-main-app-staging.sh):
-      # once the post-merge revoke has run, only that SA reads staging-db-password, so the
-      # serving revision's runtime SA cannot read it directly (#657; roles/editor residue: #710).
+      # only that SA reads staging-db-password. The service below runs as API_SA, which can
+      # neither read it nor act as this SA (#657, #710).
       - name: Migrate (Cloud Run Job)
         run: |
           gcloud run jobs deploy "${MIGRATE_JOB}" \
@@ -197,7 +198,8 @@ jobs:
       #   CLOUDFLARE_IMAGES_API_TOKEN=staging-cloudflare-images-api-token:latest
       #   CLOUDFLARE_IMAGES_ACCOUNT_ID=staging-cloudflare-images-account-id:latest
       #   CLOUDFLARE_IMAGES_ACCOUNT_HASH=staging-cloudflare-images-account-hash:latest
-      #   GCP_VISION_SA=staging-gcp-vision-sa:latest
+      #   GCP_VISION_SA=staging-gcp-vision-sa:latest (its SA must hold no role that acts as
+      #     another SA; add it to `check` in provision-api-sa-staging.sh, #710)
       # CLOUDFLARE_ORIGIN_SECRET (live below, #530) must match the X-Origin-Verify value our
       # Cloudflare Transform Rule injects; the slot existed before this mapping merged (docs/07
       # § Secret Management Runbook → Cloudflare origin secret). Deleting the slot fails deploys.
@@ -211,6 +213,10 @@ jobs:
       # ADMIN_IP_ALLOWLIST (live below) is `off` or a list of address ranges allowed to reach
       # /admin or use an admin session. It is a slot and not an env var because this file and its run logs are public.
       # Turn it on or off, and break-glass: docs/07 § Secret Management Runbook → Admin IP allowlist.
+      # --service-account (#710): API_SA holds secretAccessor on the slots bound below and no
+      # project role. A new --set-secrets mapping needs its grant first, or the deploy fails:
+      # run dev/scripts/provision-api-sa-staging.sh grant (it reads the slots from this step).
+      # Keep the flag: without it gcloud keeps whatever SA the service already has.
       # REVENUECAT_SECRET_API_KEY (live below) is the server-side RevenueCat secret REST key for
       # promotional grants and for the check behind an EXPIRATION webhook. Never point it at staging-revenuecat-test-api-key: that slot holds the
       # publishable mobile SDK key, not a server secret.
@@ -220,6 +226,7 @@ jobs:
             --image="${IMAGE}" \
             --region="${{ secrets.GCP_REGION }}" \
             --platform=managed \
+            --service-account="${API_SA}@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --allow-unauthenticated \
             --min-instances=0 \
             --max-instances=1 \

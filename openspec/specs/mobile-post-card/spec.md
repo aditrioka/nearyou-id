@@ -328,3 +328,36 @@ On iOS, VoiceOver gets at most the first five text parts of one tappable element
 - **WHEN** a chat message with a shared post renders
 - **THEN** the shared-post card has no node with the content description "Akun Premium"
 
+### Requirement: Feed cards follow what happened to their post on another screen
+
+The Nearby, Following and Global feeds SHALL apply a confirmed change to a post to the row they already hold, without a refetch and without a pull to refresh. The changes travel through the app-wide `PostChanges` log (`docs/11-Engineering-Standards.md` §2.3). They are:
+
+- a like or unlike the server confirmed, from any screen;
+- an edit the server saved (the new content);
+- a reply the viewer sent or deleted on post detail (the new reply count);
+- post detail's fresh read of the post (content, `edited_at`, like state, like count, reply count), with the server's values and not the ones the screen shows.
+
+Rules:
+- A write that fails SHALL NOT change a feed row.
+- A reply that is confirmed after post detail closed SHALL still reach the feeds.
+- A change SHALL apply to a page that was requested before the change and arrives after it. It SHALL NOT apply to a page requested after it: that page already carries the server's newer values.
+- The same like recorded twice SHALL count once.
+- A fresh read SHALL leave out a part that was written while the read ran.
+- A reply count SHALL be sent to the feeds only when a real one is known: a post opened from a chat card or a search fallback has none until its fresh read.
+
+#### Scenario: Reply, like and edit show on return to Beranda
+
+- **GIVEN** a feed row for a post with 12 likes and 2 replies
+- **WHEN** the viewer opens the post, likes it, replies once, edits it, and goes back
+- **THEN** the row shows 13 likes in the liked state, 3 replies and the new content AND the feed made no new request
+
+#### Scenario: A refresh wins over older changes
+
+- **GIVEN** a reply count of 3 was applied to a row
+- **WHEN** the feed is refreshed and the server returns 9
+- **THEN** the row shows 9
+
+#### Scenario: A failed write leaves the feed alone
+
+- **WHEN** a like or a reply deletion started on post detail fails
+- **THEN** the feed row keeps its counts

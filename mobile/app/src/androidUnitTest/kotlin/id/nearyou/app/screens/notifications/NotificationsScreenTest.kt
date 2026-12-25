@@ -82,9 +82,9 @@ private const val COPY_AUTO_HIDDEN = "Postingan kamu disembunyikan otomatis" // 
 
 // Follow-up #343: the now-emitted types' specific copy (byte-identical to strings.xml).
 // COPY_PRIVACY_FLIP_DATED is notif_privacy_flip_warning with %1$s already substituted with the
-// date portion of the fake row's body_data.privacy_flip_scheduled_at.
+// local date of the fake row's body_data.privacy_flip_scheduled_at.
 private const val COPY_PRIVACY_FLIP_DATED =
-    "Profilmu akan jadi publik pada 2026-07-14 — perpanjang Premium untuk tetap privat"
+    "Profilmu akan jadi publik pada 14 Jul 2026 — perpanjang Premium untuk tetap privat"
 private const val COPY_PRIVACY_FLIP_SOON =
     "Profilmu akan segera jadi publik — perpanjang Premium untuk tetap privat" // notif_privacy_flip_warning_soon
 private const val COPY_BILLING_ISSUE =

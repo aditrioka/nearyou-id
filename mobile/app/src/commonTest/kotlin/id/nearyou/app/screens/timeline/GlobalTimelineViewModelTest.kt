@@ -6,6 +6,7 @@ import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.LikeOutcome
@@ -59,6 +60,7 @@ class GlobalTimelineViewModelTest {
         FakeSelfUserId("self"),
         FakeBlockSubmitter(),
         deleteBackend.repository,
+        PostChanges(),
         chatFlow = chatFlow,
     )
 
@@ -219,6 +221,7 @@ class GlobalTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -243,6 +246,7 @@ class GlobalTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -291,6 +295,7 @@ class GlobalTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)

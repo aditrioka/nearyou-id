@@ -15,6 +15,7 @@ import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
 import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
@@ -68,6 +69,7 @@ private val flowTestDefaults =
         single<ReportSubmitter> { FakeReportSubmitter() }
         single<BlockSubmitter> { FakeBlockSubmitter() }
         single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+        single { PostChanges() }
         single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
         single<PostEditFlow> { FakePostEditFlow() }
         single<ProfileFlow> { FakeProfileFlow() }
