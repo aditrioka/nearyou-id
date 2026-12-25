@@ -14,11 +14,11 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 3. The server's side of a move between accounts (spec `subscription-billing-webhook`, design D5)
 
-- [x] 3.1 `RevenueCatWebhookRoutesTest`: a `TRANSFER` event changes no status and writes no row. Test only.
+- [x] 3.1 `RevenueCatWebhookRoutesTest`: a `TRANSFER` event is answered with `200`, changes no status and writes no row. Then the branch in `RevenueCatWebhookRoutes.kt`.
 
 ## 4. Docs and mockup board
 
-- [x] 4.1 `docs/03-UX-Design.md` § Paywall, `docs/08-Roadmap-Risk.md` (where the button is), `docs/10-Setup-Checklist.md` § 3.4 (the setting to choose) and § 7 (the links waiting for the pages).
+- [x] 4.1 `docs/03-UX-Design.md` § Paywall, `docs/08-Roadmap-Risk.md` (where the button is), `docs/10-Setup-Checklist.md` § 3.4 (the setting to make) and § 7 (the links waiting for the pages).
 - [x] 4.2 `dev/mockups/nearyou-screens-mockup.html`: frame 17.
 
 ## 5. Gates and verification

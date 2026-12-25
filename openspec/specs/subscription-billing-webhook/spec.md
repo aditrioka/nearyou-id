@@ -50,7 +50,7 @@ For every authenticated, well-formed event, the backend SHALL record exactly one
 
 The `revenuecat_event_id` column is `UNIQUE`. A re-delivered event carrying a `revenuecat_event_id` already present MUST NOT create a second row and MUST NOT re-apply its `subscription_status` transition; the handler returns HTTP `200` signalling a duplicate. The event-row write, the `subscription_status` update, and any notification write for a single event MUST occur within one database transaction.
 
-A malformed body MUST be rejected `400` without partial writes. A malformed body is one that cannot be parsed into an envelope, or that lacks a non-blank `type`, `id`, or `app_user_id`. A present, non-blank `app_user_id` that is not a UUID is NOT malformed. For example, a RevenueCat anonymous id `$RCAnonymousID:…` belongs to a purchase made before the mobile client bound its identity. Such an id is an identifier that maps to no `users.id`, so it SHALL be handled as an unknown user: `200` acknowledged (so RevenueCat does not retry), no writes, and a WARN log that records the RevenueCat event id but never the raw anonymous id.
+A malformed body MUST be rejected `400` without partial writes. A malformed body is one that cannot be parsed into an envelope, or that lacks a non-blank `type`, `id`, or `app_user_id`. A `TRANSFER` event is the exception: RevenueCat sends it without an `app_user_id` (§ "A subscription that moves between accounts changes no status"). A present, non-blank `app_user_id` that is not a UUID is NOT malformed. For example, a RevenueCat anonymous id `$RCAnonymousID:…` belongs to a purchase made before the mobile client bound its identity. Such an id is an identifier that maps to no `users.id`, so it SHALL be handled as an unknown user: `200` acknowledged (so RevenueCat does not retry), no writes, and a WARN log that records the RevenueCat event id but never the raw anonymous id.
 
 Event-level recording exists because revenue analytics MUST reconstruct transitions from events (a user-level flag loses information). MRR/ARR queries filter `WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')`.
 
@@ -216,20 +216,19 @@ Idempotency follows the event-ingestion contract: a re-delivered `GRANT` carryin
 - **WHEN** an authenticated `NON_RENEWING_PURCHASE` event with a `store` other than `PROMOTIONAL` is processed
 - **THEN** the response status is `200` AND no `subscription_events` row is written AND no `subscription_status` is changed
 
-### Requirement: Following a subscription that moves between accounts is deferred
+### Requirement: A subscription that moves between accounts changes no status
 
-The backend SHALL NOT change any `subscription_status` because of a RevenueCat `TRANSFER` event until the operator has chosen what a transfer means.
+The backend SHALL acknowledge an authenticated RevenueCat `TRANSFER` event with `200` and status `ignored`, and SHALL NOT change any `subscription_status` or write a `subscription_events` row because of it. It SHALL log the RevenueCat event id, never the ids of the accounts.
 
-RevenueCat can move a store subscription from one NearYouID account to another, on a restore or on a purchase, and reports that with a `TRANSFER` event. Whether an active subscription can move at all is a setting of the RevenueCat project ("Transferring purchases seen on multiple App User IDs"). The event carries no `app_user_id`, so the route refuses it as malformed (`400`) and RevenueCat delivers it again a few times.
+RevenueCat can move a store subscription from one NearYouID account to another, on a restore or on a purchase, and reports that with a `TRANSFER` event. The setting "Transferring purchases seen on multiple App User IDs" of the RevenueCat project decides which ones move. The operator chose "Transfer if there are no active subscriptions" (2026-12-25, #770):
 
-Blocker category (`docs/12-Integration-Contracts.md` § 3): (c) product decision pending with the operator, tracked in #770. Once it is decided, one of these SHALL hold before the first purchase through a real store:
+- an active subscription stays with its account;
+- only an expired one moves. Its account becomes Free with the `EXPIRATION` event, which can arrive after the move. The other account becomes Premium only when it buys again (`INITIAL_PURCHASE` or `RENEWAL`).
 
-- the setting keeps an active subscription with its account, and the backend acknowledges `TRANSFER` (`200`, only expired subscriptions still move) without a change; or
-- the backend acts on `TRANSFER`: the receiving account becomes Premium only when its entitlement is active, the other one becomes Free, and both changes are in the `subscription_events` ledger.
+This SHALL be the setting of every RevenueCat project that serves real store purchases. With the default setting an active subscription moves, and the first account would stay Premium.
 
-#### Scenario: A transfer changes nothing yet
+#### Scenario: A transfer is acknowledged and changes nothing
 
 - **GIVEN** user A with `subscription_status = 'premium_active'` and user B with `free`
-- **WHEN** an authenticated `TRANSFER` event with `transferred_from` = [A] and `transferred_to` = [B] is delivered
-- **THEN** the response is `400` AND A stays `premium_active` AND B stays `free` AND no `subscription_events` row is written
-
+- **WHEN** an authenticated `TRANSFER` event with `transferred_from` = [A], `transferred_to` = [B] and no `app_user_id` is delivered
+- **THEN** the response is `200` with status `ignored` AND A stays `premium_active` AND B stays `free` AND no `subscription_events` row is written

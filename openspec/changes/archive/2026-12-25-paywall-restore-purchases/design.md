@@ -40,7 +40,9 @@ A text button of 48 dp, centered below the plans, inside the scrolling part. It 
 
 RevenueCat decides by a dashboard setting what happens when account B restores the subscription of account A (https://www.revenuecat.com/docs/projects/restore-behavior). With the default it moves to B, and the `TRANSFER` event that reports it is not acted on by our webhook. This is not new with the button: the setting applies to purchases too, and `premium-entitlement-lifecycle` noted that it should be chosen before a restore button ships.
 
-The app side is right for every choice (D1). The server side is not written now, because it depends on the choice. With the recommended one, "Transfer if there are no active subscriptions", an active subscription never moves and the webhook only has to acknowledge `TRANSFER`, which it now refuses with `400` (RevenueCat then tries a few more times, without harm). If the operator keeps the default, the webhook has to act on it, with a check of the entitlement and a change to the ledger. #770 holds the choice. It has to be made before the first purchase through a real store; until then only RevenueCat's Test Store exists.
+The operator chose "Transfer if there are no active subscriptions" (2026-12-25, #770): an active subscription stays with its account, only an expired one moves. So the webhook acknowledges `TRANSFER` with `200` and changes nothing. Before, it refused the event as malformed, because the event has no `app_user_id`, and RevenueCat delivered it five more times. With the default setting the webhook would have to move the Premium status itself, with a check of the entitlement and a change to the ledger. The app side is right for every choice (D1).
+
+The setting has to be made in the RevenueCat project before the first purchase through a real store; until then only RevenueCat's Test Store exists.
 
 ## Standards conformance
 
@@ -48,16 +50,17 @@ The app side is right for every choice (D1). The server side is not written now,
 - Vendor SDK only in `:infra:revenuecat`, behind the existing interface.
 - Reuse: `ListScrollableState`, `ListMessageContent` (new: `announced`), `PurchaseMessage`, the store names. No new component, no Compose 1.12 API.
 
-**Layers (docs/12):** mobile, plus RevenueCat behind its interface. The backend needs nothing for a restore into the same account: the subscription never left it. The other-account case is a deferred requirement in `subscription-billing-webhook`. Admin: none, the subscription status it shows does not change shape.
+**Layers (docs/12):** mobile, plus RevenueCat behind its interface. The backend needs nothing for a restore into the same account: the subscription never left it. When a subscription moves to another account, the webhook acknowledges the event and changes nothing (D5). Admin: none, the subscription status it shows does not change shape.
 
 ## Preflight
 
-- **Human-required tasks:** choose the RevenueCat restore behavior (#770) before the first real store purchase; write and publish the two legal pages (#769). Neither blocks this change on staging.
+- **Human-required tasks:** set the chosen RevenueCat restore behavior (#770) before the first real store purchase; write and publish the two legal pages (#769). Neither blocks this change on staging.
 - **Cohesion:** no field is added or read. `purchaseConfirmed` already drives every gated surface.
 - **Tests:** every scenario maps to a unit, Robolectric, iOS or backend route test. A restore against Google Play or the App Store cannot be tested before those store accounts exist; the operator's check is listed in `tasks.md`.
 
 ## Risks / Trade-offs
 
-- [The default RevenueCat setting lets a subscription move while the server does not follow] → D5; recorded in `docs/10` as a step before the first real purchase.
+- [The default RevenueCat setting lets a subscription move while the server does not follow] → D5: another setting is chosen; `docs/10` § 3.4 lists it for each project.
+- [RevenueCat may report an expiry up to about an hour late. If the subscription moves within that time, its documentation does not say which account the `EXPIRATION` event names. If it names the second account, the first one could stay Premium, and the second one could lose a Premium it has just bought] → to be checked on a store sandbox with #770.
 - [Which error the SDK gives for a subscription that stays with another account is only known from its documentation] → both candidates are mapped; if RevenueCat answers without an error instead, the user reads that no active subscription was found. To be checked with #770.
 - [Built on an unmerged change] → the pull request says so and is merged after it.
