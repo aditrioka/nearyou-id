@@ -72,6 +72,7 @@ class RootRouterFlowIosTest {
                 }
                 // The unauthenticated route lands on GuestHomeScreen.
                 single<GuestFeedFlow> { FakeGuestFeedFlow() }
+                single { PendingSignupIdentity() }
                 // Authenticated route lands on Home → NearbyTimelineScreen, which koinInjects a
                 // NearbyTimelineFlow + a LocationPermissionController; a fast GRANTED fake lets the
                 // route reach the feed (its top-bar title is the HOME_MARKER).

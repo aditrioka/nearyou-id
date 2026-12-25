@@ -40,8 +40,7 @@ class RevenueCatPurchaseController(
             val packages = current.toPaywallPackages()
             if (packages.isEmpty()) OfferingsResult.Unavailable else OfferingsResult.Loaded(packages)
         } catch (e: PurchasesException) {
-            // Network / SDK / no-offering error → fail-soft (never throws across the seam).
-            OfferingsResult.Unavailable
+            offeringsFailureResult(e.code)
         }
     }
 
@@ -153,4 +152,19 @@ internal fun transactionFailureResult(
         userCancelled -> PurchaseResult.Cancelled
         code == PurchasesErrorCode.PaymentPendingError -> PurchaseResult.Pending
         else -> PurchaseResult.Error(message = message)
+    }
+
+/**
+ * Maps a failed offerings fetch: a wrong or missing setup is [OfferingsResult.Unavailable] (trying again changes
+ * nothing for the user), anything else (network, store, server) is a retryable [OfferingsResult.Failed]. Pure, like
+ * [transactionFailureResult].
+ */
+internal fun offeringsFailureResult(code: PurchasesErrorCode): OfferingsResult =
+    when (code) {
+        PurchasesErrorCode.ConfigurationError,
+        PurchasesErrorCode.InvalidCredentialsError,
+        PurchasesErrorCode.PurchaseNotAllowedError,
+        -> OfferingsResult.Unavailable
+
+        else -> OfferingsResult.Failed
     }

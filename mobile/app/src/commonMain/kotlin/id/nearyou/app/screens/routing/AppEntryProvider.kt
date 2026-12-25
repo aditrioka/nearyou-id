@@ -104,9 +104,12 @@ fun appEntryProvider(
             // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
             // RootRoute applies the normal cold-start routing to both.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    // Two quick backs from the age gate skip the SignInRoute entry, which normally does this.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() || authFlow.isGuestBrowsingClosed()) backStack.replaceAll(RootRoute)
                 }
             }
@@ -125,10 +128,13 @@ fun appEntryProvider(
             // so nothing stays below. The session check needs the flag: a screen recreated during a sign-in also
             // finds a stored session, and that sign-in must be left to finish.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             var openedAgeGate by rememberSaveable { mutableStateOf(false) }
             val isOnTop = onTop()
             LaunchedEffect(isOnTop) {
                 if (isOnTop && openedAgeGate) {
+                    // The user came back: a new attempt starts with a new Google sign-in.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() && onTop()) {
                         pendingReturnDestination.clear()
                         backStack.replaceAll(RootRoute)
@@ -240,6 +246,8 @@ fun appEntryProvider(
                     backStack.replaceAll(ConsentRoute)
                 },
                 onExitToSignIn = { backStack.replaceAll(SignInRoute) },
+                // The same as system back: what follows happens in the SignInRoute entry.
+                onBack = { backStack.close(AgeGateRoute) },
             )
         }
         entry<ConsentRoute> {

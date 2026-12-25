@@ -20,15 +20,14 @@ import kotlinx.coroutines.launch
  * [PurchaseController] seam (production `RevenueCatPurchaseController`; a `FakePurchaseController` in tests).
  *
  * On construction it loads the current offering's packages → [PaywallUiState.Content] (price cards from
- * [derivePaywallPricing], Monthly pre-selected) or [PaywallUiState.Unconfigured] (fail-soft, the
- * pre-provisioning / fetch-failure state). [onSubscribe] binds the RevenueCat identity, drives the purchase,
- * and confirms the entitlement: the client-side entitlement (RevenueCat `CustomerInfo`) is authoritative for
- * the one-shot [PaywallUiState.Content.purchaseSucceeded] return signal (an unconfirmed / payment-pending
- * purchase is [PaywallUiState.Content.purchasePending] instead), while the server's `subscription_status`
- * syncs independently via the webhook (#291, design D5). The one-shot success signal is consumed via
- * [onReturnConsumed]; the
- * [PaywallUiState.Content.purchaseError] flag is sticky (cleared on the next [onSubscribe] retry). Both are
- * state on the [PaywallUiState.Content], not event streams (docs/11 §2.2).
+ * [derivePaywallPricing], Monthly pre-selected), [PaywallUiState.Unconfigured] (fail-soft, the
+ * pre-provisioning state) or [PaywallUiState.LoadFailed] (retry with [loadOfferings]). [onSubscribe] binds the
+ * RevenueCat identity, drives the purchase, and confirms the entitlement: the client-side entitlement (RevenueCat
+ * `CustomerInfo`) is authoritative for the one-shot [PaywallUiState.Content.purchaseSucceeded] return signal (an
+ * unconfirmed / payment-pending purchase is [PaywallUiState.Content.purchasePending] instead), while the server's
+ * `subscription_status` syncs independently via the webhook (#291, design D5). The one-shot success signal is
+ * consumed via [onReturnConsumed]; the [PaywallUiState.Content.purchaseError] flag is sticky (cleared on the next
+ * [onSubscribe] retry). Both are state on the [PaywallUiState.Content], not event streams (docs/11 §2.2).
  */
 class PaywallViewModel(
     private val purchaseController: PurchaseController,
@@ -45,7 +44,7 @@ class PaywallViewModel(
         loadOfferings()
     }
 
-    /** (Re)load the current offering. Retryable from the Unconfigured surface. */
+    /** (Re)load the current offering. "Coba lagi" of the LoadFailed surface. */
     fun loadOfferings() {
         mutableState.value = PaywallUiState.Loading
         viewModelScope.launch {
@@ -69,6 +68,11 @@ class PaywallViewModel(
                 OfferingsResult.Unavailable -> {
                     loadedPackages = emptyList()
                     mutableState.value = PaywallUiState.Unconfigured
+                }
+
+                OfferingsResult.Failed -> {
+                    loadedPackages = emptyList()
+                    mutableState.value = PaywallUiState.LoadFailed
                 }
             }
         }
