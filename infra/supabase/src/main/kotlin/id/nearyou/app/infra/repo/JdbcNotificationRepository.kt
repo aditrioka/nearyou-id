@@ -300,8 +300,8 @@ class JdbcNotificationRepository(
         /**
          * The list read's `body_data`, without text that was removed since the emit
          * (in-app-notifications § "body_data shape per emitted type"): `preview` is null once an admin has redacted
-         * the message, and `reply_excerpt` is null once the reply is deleted or while moderation hides it. The stored
-         * row stays as emitted.
+         * the message, and `reply_excerpt` is null once the reply is deleted, while moderation hides it, and while its
+         * author's name is masked: `vu` is [ACTOR_IDENTITY_JOIN]'s alias. The stored row stays as emitted.
          */
         @AllowMissingBlockJoin("tests the state of the row's own message or reply; returns no data from either")
         private const val BODY_DATA_FOR_RECIPIENT = """(CASE
@@ -309,11 +309,11 @@ class JdbcNotificationRepository(
                                SELECT 1 FROM chat_messages cm
                                 WHERE cm.id = n.target_id AND cm.redacted_at IS NOT NULL
                              ) THEN jsonb_set(n.body_data, '{preview}', 'null')
-                             WHEN n.type = 'post_replied' AND NOT EXISTS (
+                             WHEN n.type = 'post_replied' AND (vu.id IS NULL OR NOT EXISTS (
                                SELECT 1 FROM post_replies pr
                                 WHERE pr.id = (n.body_data->>'reply_id')::uuid AND pr.deleted_at IS NULL
                                   AND pr.is_auto_hidden = FALSE
-                             ) THEN jsonb_set(n.body_data, '{reply_excerpt}', 'null', false)
+                             )) THEN jsonb_set(n.body_data, '{reply_excerpt}', 'null', false)
                              ELSE n.body_data
                            END)"""
 
