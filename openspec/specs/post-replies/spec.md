@@ -418,7 +418,7 @@ The emit is subject to the `NotificationEmitter` suppression rules (see `in-app-
 
 Note: `target_type = 'post'` (the parent post) rather than `'reply'`. The notification points the recipient to the post whose comment thread got a new reply; the `reply_id` inside `body_data` lets the client deep-link to the specific reply if desired. This is the documented event-catalog shape at `docs/05-Implementation.md:856`.
 
-Reply deletion (`DELETE /api/v1/posts/{post_id}/replies/{reply_id}`) MUST NOT emit a counter-notification (no `reply_deleted` type in the enum). The previously-written `post_replied` notification MAY remain in the parent author's feed as a historical record; `target_id` continues to point to the parent post (still exists), though `body_data.reply_id` points to a now-soft-deleted reply. Client handling of stale `reply_id` deep-links is the mobile app's responsibility (redirect to parent post).
+Reply deletion (`DELETE /api/v1/posts/{post_id}/replies/{reply_id}`) MUST NOT emit a counter-notification (no `reply_deleted` type in the enum). The previously-written `post_replied` notification MAY remain in the parent author's feed as a historical record; `target_id` continues to point to the parent post (still exists), though `body_data.reply_id` points to a now-soft-deleted reply, and the notification list no longer returns the reply's text (`in-app-notifications` § "body_data shape per emitted type"). Client handling of stale `reply_id` deep-links is the mobile app's responsibility (redirect to parent post).
 
 If the notification INSERT fails (e.g. parent post author hard-deleted between request and emit), the encompassing transaction rolls back; the `post_replies` INSERT does NOT persist.
 

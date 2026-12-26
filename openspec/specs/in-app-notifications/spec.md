@@ -281,7 +281,10 @@ For the **five types written by `chat-message-notification`** (the sixth written
 
 Excerpts and previews SHALL be the first 80 code points of the source content (post content for `post_liked`, reply content for `post_replied`, chat message content for `chat_message`), taken at emit time. The excerpt / preview MUST NOT be regenerated on read; subsequent edits to the source content do NOT update the already-written `body_data`.
 
-One exception applies on read: once an admin has redacted a chat message (`chat_messages.redacted_at` is set), `GET /api/v1/notifications` SHALL return that message's `chat_message` row with `preview` JSON `null`, so the text that the conversation no longer shows is not shown in the list either. The row stays in the list with its other fields and its other `body_data` keys, and the stored `body_data` is not rewritten. A push that was already sent is not recalled.
+Two exceptions apply on read, both for text that was removed after the emit. In both, the row stays in the list with its other fields and its other `body_data` keys, the stored `body_data` is not rewritten, and a push that was already sent is not recalled.
+
+- Once an admin has redacted a chat message (`chat_messages.redacted_at` is set), `GET /api/v1/notifications` SHALL return that message's `chat_message` row with `preview` JSON `null`.
+- Once a reply is deleted (`post_replies.deleted_at` is set, or the row is no longer stored), `GET /api/v1/notifications` SHALL return its `post_replied` row with `reply_excerpt` JSON `null`.
 
 For `chat_message` specifically, `preview` SHALL be JSON `null` when the source `chat_messages.content` is `NULL` (an embedded-only message — schema-permitted per [`docs/05-Implementation.md:1285`](../../../../../docs/05-Implementation.md)). `null` is the canonical signal for "no text to preview"; mobile UI is responsible for rendering a localized fallback (e.g., "Sent a post") via Compose Multiplatform Resources. Since `null` can also mean that the message was redacted, the fallback MUST NOT claim that a post was sent unless the client knows that it was.
 
@@ -328,6 +331,11 @@ The `chat_message` `body_data` SHALL NOT carry `embedded_post_id`, `embedded_pos
 - **GIVEN** the same notification row; an admin later redacts the message via the `admin-chat-message-redaction` capability's `POST /admin/chat-messages/{id}/redact` (simulated in test by a direct UPDATE of `redacted_at` and `redacted_by`)
 - **WHEN** Alice subsequently queries `GET /api/v1/notifications`
 - **THEN** the row is still in the list with the same `conversation_id` AND its `body_data.preview` is JSON `null`
+
+#### Scenario: post_replied excerpt is null once the reply is deleted
+- **GIVEN** Bob replied "ayo ketemu" to Alice's post; the notification row has `body_data.reply_excerpt = "ayo ketemu"`; Bob later deletes the reply
+- **WHEN** Alice subsequently queries `GET /api/v1/notifications`
+- **THEN** the row is still in the list with the same `reply_id` AND its `body_data.reply_excerpt` is JSON `null` AND the stored `body_data` is unchanged
 
 ### Requirement: chat_message_redacted emit site and body_data shape
 

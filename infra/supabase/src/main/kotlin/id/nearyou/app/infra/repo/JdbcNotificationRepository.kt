@@ -22,7 +22,7 @@ import javax.sql.DataSource
  * `user_blocks` existence check, [listByUser]'s actor identity LEFT JOIN over
  * `visible_users` (shadow-ban + soft-delete safe) with a bidirectional `user_blocks`
  * exclusion between the recipient and the actor, its [BODY_DATA_FOR_RECIPIENT] over
- * `chat_messages`, and [VISIBLE_TO_RECIPIENT_PREDICATE], which every read and
+ * `chat_messages` and `post_replies`, and [VISIBLE_TO_RECIPIENT_PREDICATE], which every read and
  * mark-read statement for a recipient carries. [findById] does not:
  * it resolves the row for the push that follows its own insert.
  */
@@ -298,16 +298,20 @@ class JdbcNotificationRepository(
                    )"""
 
         /**
-         * The list read's `body_data`: a `chat_message` row whose message an admin has redacted since the emit
-         * comes back with `preview` null, like the conversation, which no longer shows that text either
-         * (in-app-notifications § "body_data shape per emitted type"). The stored row stays as emitted.
+         * The list read's `body_data`, without text that was removed since the emit
+         * (in-app-notifications § "body_data shape per emitted type"): `preview` is null once an admin has redacted
+         * the message, and `reply_excerpt` is null once the reply is deleted. The stored row stays as emitted.
          */
-        @AllowMissingBlockJoin("tests whether the row's own message is redacted; returns no message data")
+        @AllowMissingBlockJoin("tests the state of the row's own message or reply; returns no data from either")
         private const val BODY_DATA_FOR_RECIPIENT = """(CASE
                              WHEN n.type = 'chat_message' AND EXISTS (
                                SELECT 1 FROM chat_messages cm
                                 WHERE cm.id = n.target_id AND cm.redacted_at IS NOT NULL
                              ) THEN jsonb_set(n.body_data, '{preview}', 'null')
+                             WHEN n.type = 'post_replied' AND NOT EXISTS (
+                               SELECT 1 FROM post_replies pr
+                                WHERE pr.id = (n.body_data->>'reply_id')::uuid AND pr.deleted_at IS NULL
+                             ) THEN jsonb_set(n.body_data, '{reply_excerpt}', 'null', false)
                              ELSE n.body_data
                            END)"""
 
