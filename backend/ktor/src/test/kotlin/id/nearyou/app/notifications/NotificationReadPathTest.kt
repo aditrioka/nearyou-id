@@ -950,7 +950,7 @@ class NotificationReadPathTest : StringSpec({
         }
     }
 
-    "reply excerpt: null once the reply is deleted; the row and every other row stay" {
+    "reply excerpt: null once the reply is deleted or hidden by moderation; the row and every other row stay" {
         val (alice, ta) = seedUser()
         val (bob, _) = seedUser()
         val post = UUID.randomUUID()
@@ -992,12 +992,13 @@ class NotificationReadPathTest : StringSpec({
             asEmitted.getValue(row).str("reply_excerpt") shouldBe "halo tetangga"
             val withoutText = asEmitted + (row to JsonObject(asEmitted.getValue(row) + ("reply_excerpt" to JsonNull)))
 
-            // Only a deletion counts here: a reply hidden by moderation still has its excerpt.
             exec("UPDATE post_replies SET is_auto_hidden = TRUE WHERE id = ?", reply)
-            bodies() shouldBe asEmitted
-            exec("UPDATE post_replies SET is_auto_hidden = FALSE, deleted_at = NOW() WHERE id = ?", reply)
             bodies() shouldBe withoutText
-            // The stored row was not rewritten.
+            // The stored row was not rewritten: the text returns when moderation restores the reply.
+            exec("UPDATE post_replies SET is_auto_hidden = FALSE WHERE id = ?", reply)
+            bodies() shouldBe asEmitted
+            exec("UPDATE post_replies SET deleted_at = NOW() WHERE id = ?", reply)
+            bodies() shouldBe withoutText
             exec("UPDATE post_replies SET deleted_at = NULL WHERE id = ?", reply)
             bodies() shouldBe asEmitted
             exec("DELETE FROM post_replies WHERE id = ?", reply)
