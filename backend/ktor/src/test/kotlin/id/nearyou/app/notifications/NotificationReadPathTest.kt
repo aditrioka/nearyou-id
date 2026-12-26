@@ -950,7 +950,7 @@ class NotificationReadPathTest : StringSpec({
         }
     }
 
-    "reply excerpt: null once the reply is deleted or hidden by moderation; the row and every other row stay" {
+    "reply excerpt: null while the reply is deleted or hidden, or its author is masked; every row stays" {
         val (alice, ta) = seedUser()
         val (bob, _) = seedUser()
         val post = UUID.randomUUID()
@@ -1001,6 +1001,21 @@ class NotificationReadPathTest : StringSpec({
             bodies() shouldBe withoutText
             exec("UPDATE post_replies SET deleted_at = NULL WHERE id = ?", reply)
             bodies() shouldBe asEmitted
+
+            // The author's state covers both replies, and never the like.
+            val authorMasked = withoutText + (otherRow to JsonObject(asEmitted.getValue(otherRow) + ("reply_excerpt" to JsonNull)))
+            listOf("is_shadow_banned" to ("TRUE" to "FALSE"), "deleted_at" to ("NOW()" to "NULL")).forEach { (column, values) ->
+                exec("UPDATE users SET $column = ${values.first} WHERE id = ?", bob)
+                bodies() shouldBe authorMasked
+                exec("UPDATE users SET $column = ${values.second} WHERE id = ?", bob)
+                bodies() shouldBe asEmitted
+            }
+            listOf(alice to bob, bob to alice).forEach { (blocker, blocked) ->
+                exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, blocked)
+                bodies() shouldBe authorMasked
+                exec("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", blocker, blocked)
+                bodies() shouldBe asEmitted
+            }
             exec("DELETE FROM post_replies WHERE id = ?", reply)
             bodies() shouldBe withoutText
         } finally {
