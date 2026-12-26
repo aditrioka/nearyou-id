@@ -1,6 +1,5 @@
 package id.nearyou.app.screens.post
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -8,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportSubmitter
@@ -42,6 +41,7 @@ import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.DeleteConfirmDialog
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_delete_body
@@ -77,7 +77,7 @@ import kotlin.time.Instant
  * This composable is the wiring only: every network operation, in-flight guard and one-shot lives in the
  * entry-scoped [PostDetailViewModel] (docs/11 § 2.2) and is read from its single `uiState`; nothing launches
  * from a composition scope. The screen keeps only UI element state: the saveable reply draft (cleared on the
- * VM's `replyPosted` one-shot), the consume-once autofocus marker, and the edit-history overlay flag. It holds
+ * VM's `replyPosted` one-shot), the consume-once autofocus marker, and the edit-history sheet flag. It holds
  * NO back-stack reference — back, Edit, share, profile and paywall are hoisted lambdas. PII discipline: no
  * `author_id` and no coordinate is rendered; this screen never logs.
  */
@@ -100,6 +100,7 @@ fun PostDetailScreen(
     val reportSubmitter = koinInject<ReportSubmitter>()
     val blockSubmitter = koinInject<BlockSubmitter>()
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     val profileFlow = koinInject<ProfileFlow>()
     val selfProfileCache = koinInject<SelfProfileCache>()
     val viewModel =
@@ -112,6 +113,7 @@ fun PostDetailScreen(
                 reportSubmitter,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 profileFlow,
                 selfProfileCache,
             )
@@ -211,57 +213,55 @@ fun PostDetailScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                PostDetailTopBar(
-                    onBack = onBack,
-                    editEligible = editEligible,
-                    onEdit = { onEditPost(route.postId, uiState.content) },
-                    // mobile-content-report: the post report item shows only for a non-authored post.
-                    reportEligible = !uiState.isAuthor,
-                    onReportPost = viewModel::onReportPostClicked,
-                    // mobile-block-from-content: a NON-authored post + the freshness-read author UUID + a payload
-                    // username; any missing → the item is simply absent (graceful degradation).
-                    onBlockPost =
-                        if (uiState.authorUserId != null && !uiState.isAuthor && route.authorUsername.isNotEmpty()) {
-                            viewModel::onBlockPostClicked
-                        } else {
-                            null
-                        },
-                    blockUsername = route.authorUsername,
-                    onShareToChat = { onShareToChat(route.postId) },
-                    // mobile-post-deletion: the viewer's own post only (server-authoritative `isAuthor`).
-                    onDeletePost = if (uiState.isAuthor) viewModel::onDeletePostClicked else null,
-                )
-            },
-            bottomBar = {
-                ReplyComposer(
-                    content = replyContent,
-                    onContentChange = { replyContent = it },
-                    inFlight = uiState.replyInFlight,
-                    banner = replyBanner(uiState.replyOutcome),
-                    onSubmit = { viewModel.onSubmitReply(replyContent) },
-                    focusRequester = replyFocusRequester,
-                    selfIdentity = uiState.selfIdentity,
-                )
-            },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { padding ->
-            PostDetailContent(
-                route = route,
-                uiState = uiState,
-                viewModel = viewModel,
-                onOpenHistory = { historyOpen = true },
+    Scaffold(
+        topBar = {
+            PostDetailTopBar(
+                onBack = onBack,
+                editEligible = editEligible,
+                onEdit = { onEditPost(route.postId, uiState.content) },
+                // mobile-content-report: the post report item shows only for a non-authored post.
+                reportEligible = !uiState.isAuthor,
+                onReportPost = viewModel::onReportPostClicked,
+                // mobile-block-from-content: a NON-authored post + the freshness-read author UUID + a payload
+                // username; any missing → the item is simply absent (graceful degradation).
+                onBlockPost =
+                    if (uiState.authorUserId != null && !uiState.isAuthor && route.authorUsername.isNotEmpty()) {
+                        viewModel::onBlockPostClicked
+                    } else {
+                        null
+                    },
+                blockUsername = route.authorUsername,
                 onShareToChat = { onShareToChat(route.postId) },
-                onOpenProfile = onOpenProfile,
-                modifier = Modifier.fillMaxSize().padding(padding),
+                // mobile-post-deletion: the viewer's own post only (server-authoritative `isAuthor`).
+                onDeletePost = if (uiState.isAuthor) viewModel::onDeletePostClicked else null,
             )
-            // The dialogs are hosted inside the Scaffold content (each is its own Dialog window, so z-order is
-            // unaffected) — NOT as Scaffold siblings, which triggered an infinite measure loop in the LazyColumn.
-            PostDetailDialogs(uiState = uiState, viewModel = viewModel, onActivatePremium = onActivatePremium)
-        }
-        // mobile-post-editing: the screen-local "Riwayat edit" overlay (NOT a NavKey) over the detail.
+        },
+        bottomBar = {
+            ReplyComposer(
+                content = replyContent,
+                onContentChange = { replyContent = it },
+                inFlight = uiState.replyInFlight,
+                banner = replyBanner(uiState.replyOutcome),
+                onSubmit = { viewModel.onSubmitReply(replyContent) },
+                focusRequester = replyFocusRequester,
+                selfIdentity = uiState.selfIdentity,
+            )
+        },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
+    ) { padding ->
+        PostDetailContent(
+            route = route,
+            uiState = uiState,
+            viewModel = viewModel,
+            onOpenHistory = { historyOpen = true },
+            onShareToChat = { onShareToChat(route.postId) },
+            onOpenProfile = onOpenProfile,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        )
+        // The dialogs are hosted inside the Scaffold content (each is its own Dialog window, so z-order is
+        // unaffected) — NOT as Scaffold siblings, which triggered an infinite measure loop in the LazyColumn.
+        PostDetailDialogs(uiState = uiState, viewModel = viewModel, onActivatePremium = onActivatePremium)
+        // mobile-post-editing: the screen-local "Riwayat edit" sheet (NOT a NavKey).
         if (historyOpen) {
             EditHistorySheet(postId = route.postId, onDismiss = { historyOpen = false })
         }
@@ -305,14 +305,14 @@ private fun PostDetailContent(
         item(key = "header", contentType = "header") {
             PostHeader(
                 content = uiState.content,
-                cityName = route.cityName,
+                cityName = uiState.cityName,
                 createdAtIso = route.createdAtIso,
                 editedAtIso = uiState.editedAtIso,
                 onEditedLabelClick = onOpenHistory,
                 authorUsername = route.authorUsername,
                 authorDisplayName = route.authorDisplayName,
                 authorIsPremium = uiState.authorIsPremium,
-                imageUrl = route.imageUrl,
+                imageUrl = uiState.imageUrl,
                 // post-detail-tap-to-profile: tappable iff the freshness read resolved the author UUID.
                 onOpenProfile = uiState.authorUserId?.let { id -> { onOpenProfile(id) } },
                 // post-detail-follow-and-self-avatar: "Ikuti" / "Mengikuti" for another author's resolved post.
@@ -326,7 +326,6 @@ private fun PostDetailContent(
                 liked = uiState.liked,
                 likeCount = uiState.likeCount,
                 replyCount = uiState.replyCount,
-                likeInFlight = uiState.likeInFlight,
                 banner = likeBanner(uiState.likeOutcome),
                 onToggleLike = viewModel::onToggleLike,
                 onShare = onShareToChat,

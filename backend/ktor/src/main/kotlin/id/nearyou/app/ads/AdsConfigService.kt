@@ -2,6 +2,9 @@ package id.nearyou.app.ads
 
 import id.nearyou.app.config.RemoteConfig
 import id.nearyou.app.subscription.PREMIUM_STATES
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The resolved, per-viewer ad-serving configuration the `GET /api/v1/config/ads` route returns.
@@ -39,12 +42,14 @@ data class AdsConfig(
 class AdsConfigService(
     private val adsEnabledGate: AdsEnabledFlagGate,
     private val remoteConfig: RemoteConfig,
+    private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun resolve(subscriptionStatus: String): AdsConfig {
+        val frequency = withContext(dbDispatcher) { timelineFrequency() }
         if (subscriptionStatus in PREMIUM_STATES) {
-            return AdsConfig(adsEnabled = false, timelineFrequency = timelineFrequency())
+            return AdsConfig(adsEnabled = false, timelineFrequency = frequency)
         }
-        return AdsConfig(adsEnabled = adsEnabledGate.isEnabled(), timelineFrequency = timelineFrequency())
+        return AdsConfig(adsEnabled = adsEnabledGate.isEnabled(), timelineFrequency = frequency)
     }
 
     private fun timelineFrequency(): Int {

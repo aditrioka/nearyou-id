@@ -2,6 +2,8 @@ package id.nearyou.app.post
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -50,7 +52,7 @@ private const val REPLY_JSON_NO_IDENTITY =
 
 /**
  * MockEngine-backed coverage of `LikeApiClient` / `ReplyApiClient` / `PostDetailRepository` (task 9.2):
- * the like POST/DELETE → 204 mapping (DELETE never 404), the `GET /likes/count` parse, the reply 201 →
+ * the like POST/DELETE → 204 mapping (DELETE never 404), the reply 201 →
  * `ReplyDto` parse against the SHIPPED snake_case wire (incl. an `is_auto_hidden = true` fixture), the
  * camelCase `nextCursor` negative-guard, the replies-list parse + retained-not-consumed `next_cursor`,
  * each status → outcome (429 retry-after, 404 PostGone, 5xx/IO NetworkError, 400 invalid_request → the
@@ -73,9 +75,12 @@ class PostDetailApiTest {
 
     private fun replyApi(handler: MockRequestHandler) = ReplyApiClient(client(handler))
 
-    private fun repo(handler: MockRequestHandler): PostDetailRepository {
+    private fun repo(
+        postChanges: PostChanges = PostChanges(),
+        handler: MockRequestHandler,
+    ): PostDetailRepository {
         val c = client(handler)
-        return PostDetailRepository(LikeApiClient(c), ReplyApiClient(c))
+        return PostDetailRepository(LikeApiClient(c), ReplyApiClient(c), postChanges)
     }
 
     // ---- LikeApiClient ----
@@ -137,30 +142,6 @@ class PostDetailApiTest {
         runTest {
             val api = likeApi { throw RuntimeException("connection refused") }
             assertTrue(api.like(POST_ID) is LikeApiResult.NetworkError)
-        }
-
-    @Test
-    fun `likes count 200 parses the count on the likes-count path`() =
-        runTest {
-            var path = ""
-            val api =
-                likeApi { request ->
-                    path = request.url.encodedPath
-                    respond("""{"count":42}""", HttpStatusCode.OK, JSON_HEADERS)
-                }
-            val result = api.count(POST_ID)
-            assertTrue(result is LikeCountApiResult.Success)
-            assertEquals(42L, result.count)
-            assertEquals("/api/v1/posts/$POST_ID/likes/count", path)
-        }
-
-    @Test
-    fun `likes count non-200 maps to HttpError`() =
-        runTest {
-            val api = likeApi { respond("""{"error":{"code":"post_not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS) }
-            val result = api.count(POST_ID)
-            assertTrue(result is LikeCountApiResult.HttpError)
-            assertEquals(404, result.status)
         }
 
     // ---- ReplyApiClient ----
@@ -314,13 +295,6 @@ class PostDetailApiTest {
         }
 
     @Test
-    fun `likes count 200 with an unparseable body maps to NetworkError`() =
-        runTest {
-            val api = likeApi { respond("{ not json", HttpStatusCode.OK, JSON_HEADERS) }
-            assertTrue(api.count(POST_ID) is LikeCountApiResult.NetworkError)
-        }
-
-    @Test
     fun `like 429 with a non-numeric Retry-After yields a null retry-after`() =
         runTest {
             // An HTTP-date-format Retry-After (or any non-integer) must parse to null, not crash — the
@@ -347,6 +321,22 @@ class PostDetailApiTest {
             val r = repo { respond("", HttpStatusCode.NoContent) }
             assertEquals(LikeOutcome.Liked, r.toggleLike(POST_ID, currentlyLiked = false))
             assertEquals(LikeOutcome.Unliked, r.toggleLike(POST_ID, currentlyLiked = true))
+        }
+
+    @Test
+    fun `repo toggleLike records only a confirmed like for the feeds`() =
+        runTest {
+            val postChanges = PostChanges()
+            repo(postChanges) { respond("", HttpStatusCode.InternalServerError) }.toggleLike(POST_ID, currentlyLiked = false)
+            assertEquals(emptyList(), postChanges.changes.value)
+
+            val r = repo(postChanges) { respond("", HttpStatusCode.NoContent) }
+            r.toggleLike(POST_ID, currentlyLiked = false)
+            r.toggleLike(POST_ID, currentlyLiked = true)
+            assertEquals(
+                listOf(PostChange(POST_ID, likedByViewer = true), PostChange(POST_ID, likedByViewer = false)),
+                postChanges.changes.value,
+            )
         }
 
     @Test
@@ -391,19 +381,6 @@ class PostDetailApiTest {
 
             val gone = repo { respond("""{"error":{"code":"post_not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS) }
             assertEquals(RepliesOutcome.NetworkError, gone.loadReplies(POST_ID), "a 404 on the list folds into the retryable error state")
-        }
-
-    @Test
-    fun `repo likeCount maps 200 to Available and any failure to Unavailable - graceful degradation`() =
-        runTest {
-            val ok = repo { respond("""{"count":42}""", HttpStatusCode.OK, JSON_HEADERS) }
-            assertEquals(LikeCountOutcome.Available(42L), ok.likeCount(POST_ID))
-
-            val gone = repo { respond("", HttpStatusCode.NotFound) }
-            assertEquals(LikeCountOutcome.Unavailable, gone.likeCount(POST_ID))
-
-            val net = repo { throw RuntimeException("io") }
-            assertEquals(LikeCountOutcome.Unavailable, net.likeCount(POST_ID))
         }
 
     @Test

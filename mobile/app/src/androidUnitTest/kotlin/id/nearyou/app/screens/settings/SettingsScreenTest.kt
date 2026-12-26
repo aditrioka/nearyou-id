@@ -2,19 +2,30 @@ package id.nearyou.app.screens.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
@@ -22,12 +33,14 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -62,6 +75,7 @@ import id.nearyou.app.readreceipts.DefaultReadReceiptsRepository
 import id.nearyou.app.readreceipts.ReadReceiptsApiClient
 import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.screens.profileedit.editProfileSelf
+import id.nearyou.app.screens.routing.AppealRoute
 import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.HomeRoute
@@ -87,10 +101,12 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
@@ -105,6 +121,12 @@ private const val HIDE_DISTANCE_UPSELL = "Fitur Premium. Aktifkan Premium untuk 
 private const val ACTIVATING = "Pembelianmu berhasil dan Premium sedang diaktifkan. Coba lagi sebentar lagi ya." // premium_activating_body
 private const val HIDE_DISTANCE_ERROR = "Gagal memperbarui pengaturan. Coba lagi."
 private const val MANAGE_SUBSCRIPTION = "Kelola langganan"
+private const val MANAGE_SUBSCRIPTION_SUB = "Kelola lewat Google Play" // settings_row_manage_subscription_sub
+private const val DELETE_DIALOG_BODY = // delete_account_dialog_body
+    "Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. " +
+        "Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\n" +
+        "Langganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di Google Play.\n\n" +
+        "Postingan, balasan, dan chat lama tetap tersimpan tanpa namamu."
 private const val GANTI_USERNAME = "Ganti username"
 private const val COMING_SOON = "Segera hadir"
 private const val EDIT_PROFILE_ROW = "Edit profil" // settings_row_edit_profile
@@ -235,11 +257,24 @@ private const val LOGOUT_CANCEL = "Batal"
 // mobile-data-export-entry — canonical Bahasa copy (byte-identical to shared/resources strings.xml).
 private const val DATA_EXPORT = "Unduh Data Saya"
 private const val DATA_EXPORT_DIALOG_TITLE = "Unduh data kamu?"
+
+// data_export_dialog_body: the docs/03 § Data Export sentence, word for word. No email: the server stores no address.
+private const val DATA_EXPORT_DIALOG_BODY =
+    "Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. " +
+        "Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email."
 private const val DATA_EXPORT_CONFIRM = "Ya, minta export"
 private const val DATA_EXPORT_CANCEL = "Batal"
 private const val DATA_EXPORT_IN_PROGRESS = "Sedang diproses"
 private const val DATA_EXPORT_READY_OPEN = "Buka unduhan"
 private const val DATA_EXPORT_EXPIRED = "Tautan kedaluwarsa. Minta ulang."
+
+/** Records the address and then throws, as Android's handler does when no app can open it. */
+private class RecordingUriHandler(private val opened: MutableList<String>) : UriHandler {
+    override fun openUri(uri: String) {
+        opened += uri
+        throw IllegalArgumentException("Can't open $uri.")
+    }
+}
 
 /**
  * Render coverage of `SettingsScreen` (mockup frame 16). Verifies the grouped section headers + app bar,
@@ -309,10 +344,10 @@ class SettingsScreenTest {
                 KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
             }
             onNodeWithText(TITLE).assertExists()
-            onNodeWithText("AKUN").assertExists()
-            onNodeWithText("PREMIUM").assertExists()
-            onNodeWithText("PRIVASI").assertExists()
-            onNodeWithText("LAINNYA").assertExists()
+            onNodeWithText("Akun").assertExists()
+            onNodeWithText("Premium").assertExists()
+            onNodeWithText("Privasi").assertExists()
+            onNodeWithText("Lainnya").assertExists()
         }
     }
 
@@ -340,21 +375,86 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun sectionHeaders_arePrimaryAndExtraBold_rowTitlesSemibold() {
-        // #614 / mockup frame 16: headers 12/800 in the primary colour; row titles semibold.
+    fun sectionHeaders_arePrimaryBoldHeadings_rowTitlesSemibold() {
+        // Mockup frame 16: headers bold in the primary colour; row titles semibold (#614).
         installKoin()
         runComposeUiTest {
             val (primary, onSurface, _) = settingsWithThemeColors()
-            for (header in listOf("AKUN", "PREMIUM", "PRIVASI", "LAINNYA")) {
+            for (header in listOf("Akun", "Premium", "Privasi", "Lainnya")) {
                 val style = onNodeWithText(header).laidOutStyle()
                 assertEquals(primary, style.color, "$header is drawn in the primary colour")
-                assertEquals(FontWeight.ExtraBold, style.fontWeight, "$header is extra-bold")
+                assertEquals(FontWeight.Bold, style.fontWeight, "$header is bold")
+                onNodeWithText(header).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             }
             for (title in listOf(EDIT_PROFILE_ROW, GANTI_USERNAME, HIDE_DISTANCE, PRIVACY_DATA, BLOCKED)) {
                 val style = onNodeWithText(title, useUnmergedTree = true).laidOutStyle()
                 assertEquals(FontWeight.SemiBold, style.fontWeight, "the $title row title is semibold")
                 assertEquals(onSurface, style.color, "the $title row title keeps onSurface")
             }
+        }
+    }
+
+    // A 411 x 914 dp phone without its 24 dp status bar and 24 dp gesture area, which Robolectric does not draw.
+    @Test
+    @Config(qualifiers = "w411dp-h866dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun twelveWholeRows_fitOnAPhone_andEachIsAtLeast48DpHigh() {
+        installKoin(readReceipts = ReadReceiptsServer().repository)
+        runComposeUiTest {
+            settingsWithThemeColors()
+            awaitSeeded()
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().id
+            val rows =
+                onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { it.id != back }.map {
+                    with(density) { it.positionInRoot.y.toDp() to (it.positionInRoot.y + it.size.height).toDp() }
+                }
+            assertTrue(rows.all { (top, bottom) -> bottom - top >= 48.dp }, "$rows")
+            val (editTop, editBottom) = rows.first()
+            assertEquals(48.dp, editBottom - editTop, "a row without a subtitle")
+            assertTrue(rows.count { (_, bottom) -> bottom <= screen.bottom } >= 12, "whole rows on $screen: $rows")
+
+            // The line before "Keluar" keeps it apart; "Hapus akun" follows directly.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            val export = onNodeWithText(DATA_EXPORT, substring = true).getUnclippedBoundsInRoot()
+            val logout = onNodeWithText(LOGOUT_ROW).getUnclippedBoundsInRoot()
+            val delete = onNodeWithText(DELETE_ACCOUNT).getUnclippedBoundsInRoot()
+            assertTrue(logout.top - export.bottom >= 4.dp, "$export, then $logout")
+            assertEquals(logout.bottom, delete.top)
+        }
+    }
+
+    @Test
+    fun confirmingDeletion_bringsTheRestoreBannerIntoView_once() {
+        // "Hapus akun" is the last row, the banner the first thing on the screen.
+        installKoin()
+        var shown by mutableStateOf(true)
+        runComposeUiTest {
+            setContent {
+                val entry = rememberSaveableStateHolder()
+                if (shown) {
+                    entry.SaveableStateProvider("settings") {
+                        KoinContext {
+                            NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) }
+                        }
+                    }
+                }
+            }
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            assertTrue(onNodeWithText("Akun").getUnclippedBoundsInRoot().top < 0.dp, "the top of the list is out of view")
+            onNodeWithText(DELETE_ACCOUNT).performClick()
+            onNodeWithText("Ya, hapus akun").performClick()
+            waitForIdle()
+            onNodeWithText("Akun dijadwalkan dihapus.", substring = true).assertIsDisplayed()
+            onNodeWithText("Batalkan").assertIsDisplayed()
+
+            // Back from another screen the list stands where the user left it.
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo()
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            onNodeWithText(DELETE_ACCOUNT).assertIsDisplayed()
         }
     }
 
@@ -441,6 +541,34 @@ class SettingsScreenTest {
             assertEquals(1, blocked)
             assertEquals(1, consent)
         }
+    }
+
+    // mobile-settings § "Each legal row opens its own page" and § "Without an app for the address the page stays".
+    @Test
+    fun legalRows_openTheTermsAndThePrivacyPolicy() {
+        val hideDistance = FakeHideDistanceRepository()
+        val privateProfile = FakePrivateProfileRepository()
+        val export = FakeDataExportFlow(statusOutcome = DataExportStatusOutcome.Ready("2026-07-01T00:00:00Z", "https://r2.example/signed"))
+        installKoin(hideDistance = hideDistance, privateProfile = privateProfile, dataExport = export)
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides RecordingUriHandler(opened)) {
+                    KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+                }
+            }
+            waitUntil { onAllNodesWithText(DATA_EXPORT_READY_OPEN).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(DATA_EXPORT_READY_OPEN).performScrollTo().performClick()
+            onNodeWithText("Ketentuan Layanan").performScrollTo().performClick()
+            onNodeWithText("Kebijakan Privasi").performScrollTo().performClick()
+            onNodeWithText("Ketentuan & kebijakan privasi").assertDoesNotExist()
+        }
+        assertEquals(
+            listOf("https://r2.example/signed", "https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"),
+            opened,
+        )
+        assertEquals(emptyList(), hideDistance.setCalls + privateProfile.setCalls)
+        assertEquals(0, export.requestCount)
     }
 
     @Test
@@ -657,7 +785,7 @@ class SettingsScreenTest {
                     }
                 }
             }
-            // The AKUN "Edit profil" row is BACKED (profile-edit): it pushes EditProfileRoute, no "Segera hadir".
+            // The Akun "Edit profil" row is BACKED (profile-edit): it pushes EditProfileRoute, no "Segera hadir".
             onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
             assertEquals(1, opened, "the Edit profil row pushes EditProfileRoute")
             onNodeWithText(COMING_SOON).assertDoesNotExist()
@@ -737,6 +865,22 @@ class SettingsScreenTest {
         }
     }
 
+    // The arrow stays pressable while the page slides away: without the guard, quick presses emptied the back stack and
+    // closed the app. FaqRoute stands in for the pages below: it needs no server.
+    @Test
+    fun quickPressesOnTheBackArrow_leaveOnlySettings() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(AppealRoute, FaqRoute, SettingsRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FAQ_ROW).fetchSemanticsNodes().isNotEmpty() }
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread { repeat(4) { back() } }
+            waitForIdle()
+            assertEquals(listOf(AppealRoute, FaqRoute), backStack.toList())
+        }
+    }
+
     @Test
     fun deferredRow_showsComingSoon_andDoesNotNavigate() {
         installKoin()
@@ -756,15 +900,50 @@ class SettingsScreenTest {
                     }
                 }
             }
-            // "Profil privat" is now BACKED (private-profile capability) — the deferred-row contract is
-            // asserted on a remaining deferred row, "Kelola langganan".
-            onNodeWithText(MANAGE_SUBSCRIPTION).performScrollTo().performClick()
+            // "Perjalanan Premium" is the only deferred row left.
+            onNodeWithText(PREMIUM_JOURNEY).performScrollTo().performClick()
             waitUntil { onAllNodesWithText(COMING_SOON).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(COMING_SOON).assertExists()
             // A deferred row performs NO navigation and NO logout (and structurally no backend write).
             assertEquals(0, blocked)
             assertEquals(0, consent)
             assertEquals(0, loggedOut)
+        }
+    }
+
+    // honest-settings-copy: the subtitle promised Google Play while the tap only said "Segera hadir" (#502).
+    @Test
+    fun manageSubscriptionRow_opensTheGooglePlaySubscriptionPage() {
+        installKoin()
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalUriHandler provides RecordingUriHandler(opened)) {
+                            SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {})
+                        }
+                    }
+                }
+            }
+            onNodeWithText(MANAGE_SUBSCRIPTION_SUB).assertExists()
+            onNodeWithText(MANAGE_SUBSCRIPTION).performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf("https://play.google.com/store/account/subscriptions"), opened)
+            onNodeWithText(COMING_SOON).assertDoesNotExist()
+            onNodeWithText(MANAGE_SUBSCRIPTION).assertExists() // the handler threw: the page is still there
+        }
+    }
+
+    @Test
+    fun deleteDialog_saysTheSubscriptionKeepsRunning() {
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+            }
+            onNodeWithText(DELETE_ACCOUNT).performScrollTo().performClick()
+            onNodeWithText(DELETE_DIALOG_BODY).assert(hasScrollAction())
         }
     }
 
@@ -1070,6 +1249,7 @@ class SettingsScreenTest {
             waitForIdle() // let the seed GET (fetchStatus → None) settle so the row is requestable
             onNodeWithText(DATA_EXPORT).performScrollTo().performClick()
             onNodeWithText(DATA_EXPORT_DIALOG_TITLE).assertExists()
+            onNodeWithText(DATA_EXPORT_DIALOG_BODY).assert(hasScrollAction())
             onNodeWithText(DATA_EXPORT_CONFIRM).performClick()
             waitUntil { dataExportFlow.requestCount == 1 }
             assertEquals(1, dataExportFlow.requestCount, "confirming the dialog issues exactly one POST")
@@ -1149,9 +1329,9 @@ class SettingsScreenTest {
             setContent {
                 KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
             }
-            waitUntil { onAllNodesWithText("2026-07-01", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            // The banner references the download deadline (date portion of downloadExpiresAt) ...
-            onNodeWithText("2026-07-01", substring = true).assertExists()
+            waitUntil { onAllNodesWithText("1 Jul 2026", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            // The banner references the download deadline (local date of downloadExpiresAt) ...
+            onNodeWithText("1 Jul 2026", substring = true).assertExists()
             // ... and offers an in-app affordance to open the signed download.
             onNodeWithText(DATA_EXPORT_READY_OPEN).assertExists()
         }

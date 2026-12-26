@@ -101,6 +101,19 @@ class SinglePostApiClientTest {
         }
 
     @Test
+    fun `fetchFullPost reads like_count and hands it to the by-id target`() =
+        runTest {
+            suspend fun count(extra: String): Int? {
+                val body = MIXED_CASE_BODY.dropLast(1) + extra + "}"
+                val api = SinglePostApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return (api.fetchFullPost("p1").toPostTargetResolution() as PostTargetResolution.Resolved).likeCount
+            }
+            assertEquals(12, count(""","like_count":12"""))
+            assertEquals(0, count(""","like_count":0"""))
+            assertEquals(null, count(""))
+        }
+
+    @Test
     fun `fetchFullPost does NOT bind the snake fields from all-camelCase keys - regression guard`() =
         runTest {
             val api = SinglePostApiClient(client { respond(ALL_CAMEL_CASE_BODY, HttpStatusCode.OK, JSON_HEADERS) })
@@ -197,12 +210,12 @@ class SinglePostApiClientTest {
     fun `the minimal fetchPost projection is undisturbed`() =
         runTest {
             // The post-detail freshness fetch still parses its minimal projection (content / editedAt /
-            // isAuthor) — the full-projection addition did not change it.
+            // isAuthor / city_name) — the full-projection addition did not change it.
             val api =
                 SinglePostApiClient(
                     client {
                         respond(
-                            """{"content":"teks baru","editedAt":"2026-06-01T00:00:00Z","isAuthor":true}""",
+                            """{"content":"teks baru","editedAt":"2026-06-01T00:00:00Z","isAuthor":true,"city_name":"Bandung"}""",
                             HttpStatusCode.OK,
                             JSON_HEADERS,
                         )
@@ -213,5 +226,6 @@ class SinglePostApiClientTest {
             assertEquals("teks baru", result.post.content)
             assertEquals("2026-06-01T00:00:00Z", result.post.editedAt)
             assertTrue(result.post.isAuthor)
+            assertEquals("Bandung", result.post.cityName)
         }
 }

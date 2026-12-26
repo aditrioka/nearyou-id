@@ -1,7 +1,7 @@
 # subscription-billing-webhook Specification
 
 ## Purpose
-The subscription-billing-webhook capability turns RevenueCat billing events into the authoritative writer of `users.subscription_status`. It exposes the vendor-authenticated (`Authorization: Bearer` + optional HMAC) `POST /internal/revenuecat-webhook` endpoint — mounted outside the OIDC `/internal` gate — which idempotently records every event in the `subscription_events` ledger (keyed by `revenuecat_event_id UNIQUE`) and drives the paid-path 3-state status machine (`free` / `premium_active` / `premium_billing_retry`), writing the billing-issue and expiry notifications. Premium-gated features (e.g. premium search) read the status this capability owns. On `EXPIRATION` it also schedules the 72h privacy flip for private profiles (and clears it on re-activation) — the acting worker is owned by the `privacy-flip-worker` capability. Referral `GRANT` entitlement stacking, the time-based grace-elapse worker, the cancellation confirmation notification, and mandatory production signing remain deferred to their owning changes.
+The subscription-billing-webhook capability turns RevenueCat billing events into the authoritative writer of `users.subscription_status`. It exposes the vendor-authenticated (`Authorization: Bearer` + optional HMAC) `POST /internal/revenuecat-webhook` endpoint — mounted outside the OIDC `/internal` gate — which idempotently records every event in the `subscription_events` ledger (keyed by `revenuecat_event_id UNIQUE`) and drives the paid-path 3-state status machine (`free` / `premium_active` / `premium_billing_retry`), writing the billing-issue and expiry notifications. Premium-gated features (e.g. premium search) read the status this capability owns. An `EXPIRATION` ends Premium only when RevenueCat confirms that no other period is active; it then also schedules the 72h privacy flip for private profiles (cleared on re-activation) — the acting worker is owned by the `privacy-flip-worker` capability. Referral `GRANT` entitlement stacking, the time-based grace-elapse worker, the cancellation confirmation notification, and mandatory production signing remain deferred to their owning changes.
 ## Requirements
 ### Requirement: RevenueCat webhook authenticates via shared-secret Bearer token and HMAC signature
 
@@ -50,7 +50,7 @@ For every authenticated, well-formed event, the backend SHALL record exactly one
 
 The `revenuecat_event_id` column is `UNIQUE`. A re-delivered event carrying a `revenuecat_event_id` already present MUST NOT create a second row and MUST NOT re-apply its `subscription_status` transition; the handler returns HTTP `200` signalling a duplicate. The event-row write, the `subscription_status` update, and any notification write for a single event MUST occur within one database transaction.
 
-A malformed body MUST be rejected `400` without partial writes. A malformed body is one that cannot be parsed into an envelope, or that lacks a non-blank `type`, `id`, or `app_user_id`. A present, non-blank `app_user_id` that is not a UUID is NOT malformed. For example, a RevenueCat anonymous id `$RCAnonymousID:…` belongs to a purchase made before the mobile client bound its identity. Such an id is an identifier that maps to no `users.id`, so it SHALL be handled as an unknown user: `200` acknowledged (so RevenueCat does not retry), no writes, and a WARN log that records the RevenueCat event id but never the raw anonymous id.
+A malformed body MUST be rejected `400` without partial writes. A malformed body is one that cannot be parsed into an envelope, or that lacks a non-blank `type`, `id`, or `app_user_id`. A `TRANSFER` event is the exception: RevenueCat sends it without an `app_user_id` (§ "A subscription that moves between accounts changes no status"). A present, non-blank `app_user_id` that is not a UUID is NOT malformed. For example, a RevenueCat anonymous id `$RCAnonymousID:…` belongs to a purchase made before the mobile client bound its identity. Such an id is an identifier that maps to no `users.id`, so it SHALL be handled as an unknown user: `200` acknowledged (so RevenueCat does not retry), no writes, and a WARN log that records the RevenueCat event id but never the raw anonymous id.
 
 Event-level recording exists because revenue analytics MUST reconstruct transitions from events (a user-level flag loses information). MRR/ARR queries filter `WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')`.
 
@@ -112,11 +112,73 @@ The backend SHALL set `users.subscription_status = 'premium_billing_retry'` when
 
 ### Requirement: Expiration events downgrade the user to Free
 
-The backend SHALL set `users.subscription_status = 'free'` when it processes an `EXPIRATION` event — the `EXPIRATION` event is the authoritative terminal billing signal. Any `EXPIRATION` event is terminal **regardless of its `expiration_reason`** (per `docs/01` § Payment Stack: "only EXPIRATION flips to free" — a `BILLING_ERROR` lapse and a voluntary lapse alike); the reason MUST NOT gate the downgrade and is NOT persisted in this change (`subscription_events` carries no reason column per `docs/05`). The handler SHALL write a `subscription_expired` notification for the user and record an `expiration` event.
+An `EXPIRATION` event reports the end of one Premium period, and a user can have several at once (a paid plan and a promotional grant, or two grants). On an `EXPIRATION` the backend SHALL ask RevenueCat for the customer (`GET /v1/subscribers/{app_user_id}`) and decide by the `premium` entitlement in the answer. It SHALL ask before it opens the database transaction, and only for this event type.
+
+- **The entitlement has ended.** The backend SHALL set `users.subscription_status = 'free'`, write a `subscription_expired` notification for the user and record an `expiration` event. This holds **regardless of the event's `expiration_reason`** (a `BILLING_ERROR` lapse, a voluntary lapse, a refund and a revoked grant alike); the reason MUST NOT gate the downgrade and is NOT persisted (`subscription_events` carries no reason column per `docs/05`).
+- **The entitlement is still active through another period.** The backend SHALL record the `expiration` event, set `users.subscription_status = 'premium_active'` and clear `users.privacy_flip_scheduled_at`, in one transaction. It MUST NOT write a `subscription_expired` or a `privacy_flip_warning` notification.
+- **There is no usable answer**: the request fails, is refused, takes longer than 10 seconds or cannot be read, or the answer is older than the event. It is older when it still shows the period that the event reports as ended (same purchase moment, to the second), when it shows an active entitlement and the event has no purchase moment to compare, or when another event of the same user, other than a `CANCELLATION`, was recorded after the question was sent. The backend MUST NOT write anything. It SHALL log an error without the user's id and answer the webhook with a `5xx` status, so that RevenueCat sends the event again. This also applies to an event that is already recorded and to one for an unknown user: they get their `200` once RevenueCat answers. If every delivery fails, the account keeps its status; no later event corrects it.
+
+The entitlement is active when it has no end date, or when its end date or the end of its grace period is later than the time of the answer. An answer without a `premium` entitlement means that it has ended.
+
+When no RevenueCat API key is configured, the backend SHALL treat every `EXPIRATION` as the end of Premium. Such an environment cannot make promotional grants either. It SHALL log a warning.
+
+Idempotency follows the event-ingestion contract: a re-delivered `EXPIRATION` whose `revenuecat_event_id` is already recorded changes nothing, whatever the answer is.
 
 #### Scenario: Expiration downgrades to Free and notifies
-- **WHEN** an authenticated `EXPIRATION` event is processed for a `premium_billing_retry` user
+- **WHEN** an authenticated `EXPIRATION` event is processed for a `premium_billing_retry` user AND RevenueCat answers that the `premium` entitlement has ended
 - **THEN** that user's `subscription_status` becomes `free` AND a `subscription_expired` notification is written AND an `expiration` `subscription_events` row is recorded
+
+#### Scenario: A paid plan ends while a grant is active
+- **GIVEN** a private user with a paid plan and a promotional grant that ends later
+- **WHEN** the `EXPIRATION` of the paid plan is processed
+- **THEN** `subscription_status` is `premium_active` AND one `expiration` `subscription_events` row is recorded AND `privacy_flip_scheduled_at` is `NULL` AND no `subscription_expired` and no `privacy_flip_warning` notification is written
+
+#### Scenario: A grant ends while a paid plan is active
+- **WHEN** the `EXPIRATION` of a promotional grant is processed for a user whose paid plan is still active
+- **THEN** `subscription_status` is `premium_active` AND one `expiration` row is recorded AND no notification is written
+
+#### Scenario: The first of two grants ends
+- **WHEN** the `EXPIRATION` of the first grant is processed while the second grant is active
+- **THEN** `subscription_status` is `premium_active` AND one `expiration` row is recorded AND no notification is written
+
+#### Scenario: Both periods have ended
+- **WHEN** the `EXPIRATION` of the last active period is processed
+- **THEN** `subscription_status` becomes `free` AND that event writes one `subscription_expired` notification
+
+#### Scenario: A refund during a grant keeps the grant
+- **WHEN** a paid plan is refunded, its `EXPIRATION` arrives, and a promotional grant is still active
+- **THEN** `subscription_status` is `premium_active` AND no notification is written
+
+#### Scenario: A refunded or revoked period does not keep Premium alive
+- **GIVEN** a user whose only remaining period was refunded or revoked before its original end date
+- **WHEN** its `EXPIRATION` is processed
+- **THEN** `subscription_status` becomes `free`, although `subscription_events` holds a row of that period with a later `entitlement_end`
+
+#### Scenario: RevenueCat gives no usable answer
+- **WHEN** an `EXPIRATION` is delivered AND RevenueCat refuses the request, does not answer in time or answers with something unreadable
+- **THEN** the response status is `5xx` AND no `subscription_events` row, no status change and no notification is written AND an error is logged
+- **AND WHEN** the same event is delivered again and RevenueCat answers
+- **THEN** it is processed as a first delivery
+
+#### Scenario: The answer still shows the ended period as active
+- **WHEN** an `EXPIRATION` is delivered AND the answer shows the entitlement as active through the period with the same purchase moment as the event
+- **THEN** the response status is `5xx` AND nothing is written
+
+#### Scenario: Another event is recorded while RevenueCat is asked
+- **WHEN** an `EXPIRATION` is delivered AND another event of the same user that is not a `CANCELLATION` is recorded between the question to RevenueCat and the write
+- **THEN** the response status is `5xx` AND the `EXPIRATION` changes nothing AND the next delivery is decided by a new answer
+
+#### Scenario: The cancellation of a refund arrives together with the expiration
+- **WHEN** a `CANCELLATION` of the same user is recorded while RevenueCat is asked about the `EXPIRATION`
+- **THEN** the `EXPIRATION` is processed normally
+
+#### Scenario: A repeated expiration while Premium stays on
+- **WHEN** an `EXPIRATION` that is already recorded is delivered again AND RevenueCat answers
+- **THEN** the response status is `200` indicating a duplicate AND there is still one `expiration` row AND the status is unchanged
+
+#### Scenario: No API key is configured
+- **WHEN** an `EXPIRATION` event is processed in an environment without a RevenueCat API key
+- **THEN** `subscription_status` becomes `free` AND a `subscription_expired` notification is written
 
 ### Requirement: Cancellation preserves access until the period ends
 
@@ -136,7 +198,9 @@ This change SHALL set `premium_billing_retry` and record the grace-window end on
 
 ### Requirement: EXPIRATION schedules and re-activation clears the 72h privacy flip
 
-On an `EXPIRATION` event for a live user whose `private_profile_opt_in = TRUE`, the backend SHALL — within the SAME transaction that downgrades `subscription_status` to `free` — set `users.privacy_flip_scheduled_at = COALESCE(users.privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours')` and emit a `privacy_flip_warning` in-app notification for that user. The `COALESCE` makes scheduling idempotent: a re-delivered or subsequent `EXPIRATION` MUST NOT move an already-set deadline. There are two exceptions: a pending deletion (below), and a deadline that passed while `subscription_status` still read as premium (a `BILLING_ISSUE` that arrived after the `EXPIRATION`). Such a profile was private until this event, so the backend SHALL schedule a fresh `NOW() + INTERVAL '72 hours'`. The `privacy_flip_warning` notification SHALL carry `actor_user_id = NULL`, `target_type = NULL`, `target_id = NULL`, and `body_data` carrying the scheduled deadline as `privacy_flip_scheduled_at` (per the V10 notification catalog); its FCM push SHALL be dispatched after the transaction commits (mirroring the existing `subscription_expired` dispatch path), so a rolled-back transaction pushes nothing.
+This requirement applies to an `EXPIRATION` event that ends Premium. One that leaves Premium active through another period SHALL schedule nothing and clear a pending flip (§ "Expiration events downgrade the user to Free").
+
+On such an `EXPIRATION` event for a live user whose `private_profile_opt_in = TRUE`, the backend SHALL — within the SAME transaction that downgrades `subscription_status` to `free` — set `users.privacy_flip_scheduled_at = COALESCE(users.privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours')` and emit a `privacy_flip_warning` in-app notification for that user. The `COALESCE` makes scheduling idempotent: a re-delivered or subsequent `EXPIRATION` MUST NOT move an already-set deadline. There are two exceptions: a pending deletion (below), and a deadline that passed while `subscription_status` still read as premium (a `BILLING_ISSUE` that arrived after the `EXPIRATION`). Such a profile was private until this event, so the backend SHALL schedule a fresh `NOW() + INTERVAL '72 hours'`. The `privacy_flip_warning` notification SHALL carry `actor_user_id = NULL`, `target_type = NULL`, `target_id = NULL`, and `body_data` carrying the scheduled deadline as `privacy_flip_scheduled_at` (per the V10 notification catalog); its FCM push SHALL be dispatched after the transaction commits (mirroring the existing `subscription_expired` dispatch path), so a rolled-back transaction pushes nothing.
 
 For a user whose `private_profile_opt_in = FALSE`, the backend SHALL NOT set `privacy_flip_scheduled_at` and SHALL NOT emit a `privacy_flip_warning` notification — the `subscription_status` downgrade to `free` and the `subscription_expired` notification are unchanged for all users.
 
@@ -174,7 +238,7 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 
 #### Scenario: Cancellation neither schedules nor clears a privacy flip
 - **WHEN** an authenticated `CANCELLATION` event is processed for a user (whose `subscription_status` stays `premium_active`)
-- **THEN** `users.privacy_flip_scheduled_at` is left unchanged — only an `EXPIRATION` schedules and only an `INITIAL_PURCHASE`/`RENEWAL` clears; a cancellation touches the column in neither direction (a private user keeps any pending deadline, a user with none stays NULL)
+- **THEN** `users.privacy_flip_scheduled_at` is left unchanged — only an `EXPIRATION` that ends Premium schedules, and only an event that leaves Premium active clears; a cancellation touches the column in neither direction (a private user keeps any pending deadline, a user with none stays NULL)
 
 #### Scenario: Expiration for a deleted account schedules nothing
 - **WHEN** an authenticated `EXPIRATION` event is processed for a deleted account with `private_profile_opt_in = TRUE`
@@ -186,7 +250,9 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 
 ### Requirement: Referral GRANT events activate Premium and record a referral-source event
 
-The backend SHALL handle a RevenueCat `GRANT` event by recording exactly one `subscription_events` row with `event_type = 'grant'`, `source = 'referral'`, the event's `revenuecat_event_id`, and the available entitlement window (`entitlement_start` / `entitlement_end`), and by setting the resolved user's `users.subscription_status = 'premium_active'` — all within one database transaction. `GRANT` events originate from the referral grant dispatch (the `referral-grant-worker` capability calls the RevenueCat promotional-entitlement API; RevenueCat then echoes a `GRANT` webhook); this requirement covers only the webhook's handling of that echo, not the decision to grant.
+The backend SHALL handle a `GRANT` event by recording exactly one `subscription_events` row with `event_type = 'grant'`, `source = 'referral'`, the event's `revenuecat_event_id`, and the available entitlement window (`entitlement_start` / `entitlement_end`), and by setting the resolved user's `users.subscription_status = 'premium_active'` — all within one database transaction. `GRANT` events originate from the grant dispatch (the `referral-grant-worker` and `admin-referral-manual-grant` capabilities call the RevenueCat promotional-entitlement API; RevenueCat then echoes the grant as a webhook); this requirement covers only the webhook's handling of that echo, not the decision to grant.
+
+In this specification a `GRANT` event is the event RevenueCat sends for a promotional grant: type `NON_RENEWING_PURCHASE` with `store = PROMOTIONAL`. RevenueCat has no event type named `GRANT`. A `NON_RENEWING_PURCHASE` from any other store is an event type the handler does not act on, because the app sells no one-time purchase.
 
 Idempotency follows the event-ingestion contract: a re-delivered `GRANT` carrying a `revenuecat_event_id` already present MUST NOT write a second row and MUST NOT re-apply the status transition (the handler returns `200`, the duplicate signal). A `GRANT` event whose RevenueCat app-user identifier maps to no `users.id` MUST be acknowledged `200` with a WARN log and no writes (the orphan-event contract). Because the row carries `source = 'referral'`, these grants are excluded from the paid-only MRR/ARR query (`WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')`).
 
@@ -206,3 +272,27 @@ Idempotency follows the event-ingestion contract: a re-delivered `GRANT` carryin
 - **WHEN** the analytics query `SELECT ... FROM subscription_events WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')` is run after a referral `GRANT` event has been recorded
 - **THEN** the `source = 'referral'` grant row is NOT returned (it counts toward engagement, not revenue)
 
+#### Scenario: The grant arrives as a promotional one-time purchase
+- **WHEN** an authenticated event with `type = NON_RENEWING_PURCHASE`, `store = PROMOTIONAL` and `environment = PRODUCTION` is processed for a resolvable user
+- **THEN** it is handled as a `GRANT`: the user becomes `premium_active` AND the row records `event_type = 'grant'` with the event's entitlement window
+
+#### Scenario: A one-time purchase from a store is ignored
+- **WHEN** an authenticated `NON_RENEWING_PURCHASE` event with a `store` other than `PROMOTIONAL` is processed
+- **THEN** the response status is `200` AND no `subscription_events` row is written AND no `subscription_status` is changed
+
+### Requirement: A subscription that moves between accounts changes no status
+
+The backend SHALL acknowledge an authenticated RevenueCat `TRANSFER` event with `200` and status `ignored`, and SHALL NOT change any `subscription_status` or write a `subscription_events` row because of it. It SHALL log the RevenueCat event id, never the ids of the accounts.
+
+RevenueCat can move a store subscription from one NearYouID account to another, on a restore or on a purchase, and reports that with a `TRANSFER` event. The setting "Transferring purchases seen on multiple App User IDs" of the RevenueCat project decides which ones move. The operator chose "Transfer if there are no active subscriptions" (2026-12-25, #770):
+
+- an active subscription stays with its account;
+- only an expired one moves. Its account becomes Free with the `EXPIRATION` event, unless another period of that account is active (§ "Expiration events downgrade the user to Free"). The event can arrive after the move. The other account becomes Premium only when it buys again (`INITIAL_PURCHASE` or `RENEWAL`).
+
+This SHALL be the setting of every RevenueCat project that serves real store purchases. With the default setting an active subscription moves, and the first account would stay Premium.
+
+#### Scenario: A transfer is acknowledged and changes nothing
+
+- **GIVEN** user A with `subscription_status = 'premium_active'` and user B with `free`
+- **WHEN** an authenticated `TRANSFER` event with `transferred_from` = [A], `transferred_to` = [B] and no `app_user_id` is delivered
+- **THEN** the response is `200` with status `ignored` AND A stays `premium_active` AND B stays `free` AND no `subscription_events` row is written

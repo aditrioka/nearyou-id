@@ -4,7 +4,7 @@
   Source: Google Material Symbols / Material Icons (Apache-2.0). Bundled as an
   Android XML vector drawable per mobile-home-shell-redesign D4 (CMP Resources;
   cross-platform via VectorPainter). fillColor is a placeholder — the Compose
-  `Icon` tints it with the NavigationBarItem content color at render time.
+  `Icon` tints it at render time.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

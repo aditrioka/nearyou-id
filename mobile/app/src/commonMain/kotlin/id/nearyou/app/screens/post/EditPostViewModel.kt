@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.PostEditOutcome
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -20,7 +22,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * Reactive premium gate (design D2): the screen does NOT read a client premium flag — it submits the PATCH
  * and reacts to the outcome ([PostEditOutcome.PremiumRequired] → the upsell). One in-flight submit at a
  * time: [submit] claims the in-flight slot synchronously (the post-detail double-tap precedent) so a
- * same-frame double-tap can't double-PATCH; the result is committed when the coroutine returns.
+ * same-frame double-tap can't double-PATCH; the result is committed when the coroutine returns. The PATCH runs to its
+ * end also when the viewer leaves meanwhile (docs/11 § 2.2 must-complete writes).
  * `CancellationException` is rethrown (structured-concurrency unwind); any other throwable maps to
  * [PostEditOutcome.Network] (never a crash). No PII is held or logged.
  */
@@ -57,7 +60,7 @@ class EditPostViewModel(
         viewModelScope.launch {
             val outcome =
                 try {
-                    flow.editPost(postId, content)
+                    withContext(NonCancellable) { flow.editPost(postId, content) }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Throwable) {

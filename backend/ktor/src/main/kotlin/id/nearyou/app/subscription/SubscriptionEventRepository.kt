@@ -10,20 +10,19 @@ import java.util.UUID
  * alongside the `subscription_status` write (privacy-flip-worker capability —
  * the webhook owns scheduling/clearing; the acting worker owns applying). The
  * privacy action is keyed off the EVENT, not the resulting status, so the
- * coupling stays explicit even though only `EXPIRATION` produces `free` and
- * only purchase/renewal produce `premium_active` today.
+ * coupling stays explicit.
  */
 enum class PrivacyFlipAction {
     /** No privacy-flip column change (BILLING_ISSUE, CANCELLATION). */
     NONE,
 
     /**
-     * EXPIRATION: schedule a 72h flip for private profiles. Keeps a deadline that is already set, unless it
+     * EXPIRATION that ends Premium: schedule a 72h flip for private profiles. Keeps a deadline that is already set, unless it
      * passed while the row still read premium. Never for a deleted account.
      */
     SCHEDULE_IF_PRIVATE,
 
-    /** INITIAL_PURCHASE / RENEWAL: clear any pending flip on re-activation. */
+    /** Premium is on (purchase, renewal, grant, or an EXPIRATION that another period outlasts): clear any pending flip. */
     CLEAR,
 }
 
@@ -43,10 +42,11 @@ data class StatusApplyResult(
 )
 
 /**
- * Transactional SQL for the RevenueCat webhook. Both methods take an explicit
+ * Transactional SQL for the RevenueCat webhook. The methods take an explicit
  * [Connection] so they ride [SubscriptionService]'s single per-event
  * transaction (status apply + event insert + notification commit/rollback
- * together — `subscription-billing-webhook` spec § "ingestion is idempotent").
+ * together — `subscription-billing-webhook` spec § "ingestion is idempotent"). Only
+ * [countStatusEvents] also runs once before it.
  *
  * No `SELECT ... FROM users` is issued: user existence is read off the
  * status `UPDATE ... RETURNING` (design D6, read-free path). An `UPDATE users`
@@ -141,6 +141,21 @@ class SubscriptionEventRepository {
             ps.setObjectOrNull(7, amountRupiah, Types.BIGINT)
             ps.setObjectOrNull(8, platform, Types.VARCHAR)
             ps.executeQuery().use { rs -> rs.next() }
+        }
+
+    /** The user's recorded events that can change the status. A `cancellation` never does. */
+    fun countStatusEvents(
+        conn: Connection,
+        userId: UUID,
+    ): Int =
+        conn.prepareStatement(
+            "SELECT COUNT(*) FROM subscription_events WHERE user_id = ? AND event_type <> 'cancellation'",
+        ).use { ps ->
+            ps.setObject(1, userId)
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1)
+            }
         }
 
     private fun java.sql.PreparedStatement.setObjectOrNull(

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Material Symbols "edit" (outlined) — the leading icon of the self profile's "Edit Profil" tonal button
-  (profile-edit, mockup frame 3). Source: Google Material Symbols / Material Icons (Apache-2.0). Bundled
-  per the shared-resources Material-glyph idiom. fillColor placeholder — `Icon` tints at render.
+  Material Symbols "edit" (outlined) — the pencil of the date-of-birth picker, which switches from the
+  year list to typing the date. Source: Google Material Symbols / Material Icons (Apache-2.0). Bundled per
+  the shared-resources Material-glyph idiom. fillColor placeholder — `Icon` tints at render.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"

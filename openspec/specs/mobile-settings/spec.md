@@ -1,7 +1,7 @@
 # mobile-settings Specification
 
 ## Purpose
-The `mobile-settings` capability is the `:mobile:app` **Settings** surface (mockup frame 16 "Pengaturan") — the last screen of the mobile critical-path live menu. It is reached from the settings gear on the self-profile section. It ships the grouped settings list (AKUN / PREMIUM / PRIVASI / LAINNYA) with these backed rows: the Premium username change (→ `mobile-premium-username`), **blocked-users management** (list + unblock over `GET` / `DELETE /api/v1/blocks`), the post-onboarding **analytics-consent toggles** (seeded from the device mirror, refreshed from `GET /api/v1/user/consent` on entry, and saved through the existing `ConsentFlow` `PATCH /api/v1/user/consent` seam), the Premium-gated **hide-distance** and **private-profile** toggles, the all-tier **read-receipts** toggle ("Tanda dibaca", `GET` / `PATCH /api/v1/user/read-receipts`, `chat-read-receipts`), the device-local chat-preview toggle, the legal link, and **logout** (best-effort server revoke → token wipe → sign-in, per `logout-revocation`). It also ships the off-frame **data export** and **account deletion** (30-day grace + restore) rows, and hosts the "Undang teman" referral entry (`mobile-referral`), the "Pertanyaan umum" row (`mobile-faq`) and the AKUN "Edit profil" row, which pushes the Edit Profil screen (`profile-edit`). The remaining frame-16 rows ("Perjalanan Premium", "Kelola langganan") show a non-writing "Segera hadir" affordance. It owns the `SettingsRoute` root-stack contract + push semantics. No Flyway migration; each backend endpoint it calls is owned by its own capability.
+The `mobile-settings` capability is the `:mobile:app` **Settings** surface (mockup frame 16 "Pengaturan") — the last screen of the mobile critical-path live menu. It is reached from the settings gear on the self-profile section. It ships the grouped settings list (Akun / Premium / Privasi / Lainnya) with these backed rows: the Premium username change (→ `mobile-premium-username`), **blocked-users management** (list + unblock over `GET` / `DELETE /api/v1/blocks`), the post-onboarding **analytics-consent toggles** (seeded from the device mirror, refreshed from `GET /api/v1/user/consent` on entry, and saved through the existing `ConsentFlow` `PATCH /api/v1/user/consent` seam), the Premium-gated **hide-distance** and **private-profile** toggles, the all-tier **read-receipts** toggle ("Tanda dibaca", `GET` / `PATCH /api/v1/user/read-receipts`, `chat-read-receipts`), the device-local chat-preview toggle, the two legal links (terms and privacy policy), and **logout** (best-effort server revoke → token wipe → sign-in, per `logout-revocation`). It also ships the off-frame **data export** and **account deletion** (30-day grace + restore) rows, and hosts the "Undang teman" referral entry (`mobile-referral`), the "Pertanyaan umum" row (`mobile-faq`) and the Akun "Edit profil" row, which pushes the Edit Profil screen (`profile-edit`). "Kelola langganan" opens the subscription page of the store. The remaining frame-16 row ("Perjalanan Premium") shows a non-writing "Segera hadir" affordance. It owns the `SettingsRoute` root-stack contract + push semantics. No Flyway migration; each backend endpoint it calls is owned by its own capability.
 ## Requirements
 ### Requirement: SettingsRoute and its sub-routes are serializable parameterless NavKeys pushed onto the root back stack
 
@@ -48,12 +48,21 @@ The `mobile-settings` capability SHALL own the `SettingsRoute` contract and its 
 
 ### Requirement: SettingsScreen renders the frame-16 grouped list with its own Scaffold and app bar
 
-`SettingsScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/SettingsScreen.kt`) SHALL render as a **pushed root-stack overlay surface** owning its OWN Material 3 `Scaffold` with a top app bar titled via `stringResource(Res.string.settings_title)` ("Pengaturan") and a leading `arrow_back` icon (whose tap pops the back stack), following the `PostDetailScreen` pushed-overlay precedent — this does NOT violate the `mobile-design-system` "the app shell owns a single Scaffold and window insets" requirement, which governs shell-rendered *section* surfaces; root-stack overlay screens keep their own chrome (per `design.md` D2). The screen body SHALL be a scrollable grouped settings list with the canonical mockup-frame-16 section headers — **AKUN**, **PREMIUM**, **PRIVASI**, **LAINNYA** (`dev/mockups/nearyou-screens-mockup.html` frame 16, binding for look/layout per docs/11 § 2.8) — each header sourced via `stringResource`, each row a settings list item (Material leading icon + title + optional subtitle + trailing chevron OR M3 `Switch`). Every row title/subtitle/header SHALL be sourced via `:shared:resources` Compose Multiplatform Resources — NO hardcoded UI string literals SHALL appear in the settings source. The surface SHALL render under `NearYouTheme` correctly in both light and dark schemes, built from theme tokens only (no color/typography literals).
+`SettingsScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/SettingsScreen.kt`) SHALL render as a **pushed root-stack overlay surface** owning its OWN Material 3 `Scaffold` with the shared 48 dp top bar (`mobile-design-system` § "One 48 dp top bar for every screen") titled via `stringResource(Res.string.settings_title)` ("Pengaturan") and a leading `arrow_back` icon (whose tap pops the back stack), following the `PostDetailScreen` pushed-overlay precedent — this does NOT violate the `mobile-design-system` "the app shell owns a single Scaffold and window insets" requirement, which governs shell-rendered *section* surfaces; root-stack overlay screens keep their own chrome (per `design.md` D2). The screen body SHALL be a scrollable grouped settings list with the canonical mockup-frame-16 section headers — **"Akun"**, **"Premium"**, **"Privasi"**, **"Lainnya"**, in sentence case (other requirements name these sections in capitals) (`dev/mockups/nearyou-screens-mockup.html` frame 16, binding for look/layout per docs/11 § 2.8) — each header sourced via `stringResource`, each row a settings list item (Material leading icon + title + optional subtitle + trailing chevron OR M3 `Switch`). Every row title/subtitle/header SHALL be sourced via `:shared:resources` Compose Multiplatform Resources — NO hardcoded UI string literals SHALL appear in the settings source. The surface SHALL render under `NearYouTheme` correctly in both light and dark schemes, built from theme tokens only (no color/typography literals).
+
+The look:
+
+- A 1 dp line in `surfaceContainerHighest` SHALL stand directly below the top bar, above every section except the first, and above "Keluar", which "Hapus Akun" follows. No line stands between other rows.
+- A section header SHALL be bold, in `primary`, and a heading for screen readers.
+- A row SHALL be at least 48 dp high, with a 22 dp leading icon, a semibold title of 15 sp on lines of 20 sp and a subtitle of 13 sp. A row without a subtitle, with or without a switch, is not higher than that at font scale 1.0 while its title fits on one line.
+- The whole row is the target, on a switch row too.
+
+The pages that Pengaturan opens, and the appeal page, SHALL use the same bar with the same line.
 
 #### Scenario: Settings renders the four section headers and the app bar
 
 - **WHEN** `SettingsScreen` is composed under `NearYouTheme`
-- **THEN** the tree contains a top app bar node with text `stringResource(Res.string.settings_title)` and an `arrow_back` affordance AND nodes matching the four section-header strings (AKUN / PREMIUM / PRIVASI / LAINNYA)
+- **THEN** the tree contains a top app bar node with text `stringResource(Res.string.settings_title)` and an `arrow_back` affordance AND nodes matching the four section-header strings ("Akun" / "Premium" / "Privasi" / "Lainnya")
 
 #### Scenario: No hardcoded UI strings in the settings source
 
@@ -65,9 +74,27 @@ The `mobile-settings` capability SHALL own the `SettingsRoute` contract and its 
 - **WHEN** `SettingsScreen` is composed under `NearYouTheme` light and again under dark
 - **THEN** it renders without crash in both AND the source contains no hex color literals (theme tokens only)
 
+#### Scenario: Twelve rows fit on a phone
+
+- **GIVEN** a 411 × 914 dp screen with a 24 dp status bar, a 24 dp gesture area and font scale 1.0, and no banner
+- **WHEN** `SettingsScreen` is shown
+- **THEN** at least twelve settings rows are completely visible
+
+#### Scenario: The whole switch row toggles
+
+- **WHEN** the user taps the title of "Tampilkan preview pesan chat di notifikasi"
+- **THEN** the setting changes once AND the row is one screen-reader stop with its on/off state
+
+#### Scenario: A line separates the account rows
+
+- **WHEN** `SettingsScreen` is scrolled to its end
+- **THEN** "Keluar" starts at least 4 dp further below the row before it than "Hapus Akun" starts below "Keluar"
+
 ### Requirement: Backed rows are wired; deferred rows show a non-writing "Segera hadir" affordance and ship no dead control
 
-Per the operator's mockup-faithful-shell scope decision, `SettingsScreen` SHALL render ALL frame-16 rows, partitioned into **backed** rows (wired to a real destination/action) and **deferred** rows (no backend yet). The backed rows are exactly: AKUN > "Edit profil" (→ `EditProfileRoute`, per the `profile-edit` capability — pushed for every tier; the edit screen reads the self profile itself, so `SettingsScreen` adds no read for it), AKUN > "Ganti username" (→ `UsernameCustomizationRoute`; the route-scoped screen owns the Free/Premium gate, so the row never diverts a Free user to the paywall itself. The row reflects the `mobile-premium-username` § "The Settings entry shows the proactive cooldown and the downgrade banner" entry state, read by a NavEntry-scoped `SettingsUsernameEntryViewModel` over the self profile: during the proactive 30-day cooldown it is disabled with the day countdown as its subtitle and pushes nothing; otherwise it pushes the route, and a previously-customized Free user also sees the retained-username banner at the top of the list. That self read is the screen's only self-profile read and drives nothing but this row and banner), PRIVASI > "Pengguna diblokir" (→ `BlockedUsersRoute`), PRIVASI > "Privasi & data" (→ `ConsentSettingsRoute`), **PRIVASI > "Sembunyikan jarak" (a Premium-gated toggle wired to `PATCH /api/v1/user/hide-distance`, per the `hide-distance` capability)**, **PRIVASI > "Profil privat" (a Premium-gated toggle wired to `PATCH /api/v1/user/private-profile`, per the `private-profile` capability)**, **PRIVASI > "Tampilkan preview pesan chat di notifikasi" (a local, all-tiers toggle wired to `NotificationContentPreference`, per the `mobile-push-message-handling` capability — no backend call)**, **PRIVASI > "Tanda dibaca" (an all-tiers toggle wired to `PATCH /api/v1/user/read-receipts`, per the `chat-read-receipts` capability and § "Settings offers the read-receipts switch")**, LAINNYA > "Ketentuan & kebijakan privasi" (→ the static legal/privacy URL), **LAINNYA > "Pertanyaan umum" (→ `FaqRoute`, per the `mobile-faq` capability — a static page, for every tier)**, and LAINNYA > "Keluar" (logout). The deferred rows are exactly: PREMIUM > "Perjalanan Premium", PREMIUM > "Kelola langganan". A deferred row SHALL render its mockup icon/title/subtitle but its activation SHALL surface a non-trapping "Segera hadir" affordance (a snackbar / inert state via `stringResource(Res.string.settings_coming_soon)`) and SHALL perform **no backend write and no navigation to a non-existent destination**. Each deferred row SHALL be tracked by a follow-up GitHub issue (label `follow-up` + `mobile`).
+Per the operator's mockup-faithful-shell scope decision, `SettingsScreen` SHALL render ALL frame-16 rows, partitioned into **backed** rows (wired to a real destination/action) and **deferred** rows (no backend yet). The backed rows are exactly: Akun > "Edit profil" (→ `EditProfileRoute`, per the `profile-edit` capability — pushed for every tier; the edit screen reads the self profile itself, so `SettingsScreen` adds no read for it), Akun > "Ganti username" (→ `UsernameCustomizationRoute`; the route-scoped screen owns the Free/Premium gate, so the row never diverts a Free user to the paywall itself. The row reflects the `mobile-premium-username` § "The Settings entry shows the proactive cooldown and the downgrade banner" entry state, read by a NavEntry-scoped `SettingsUsernameEntryViewModel` over the self profile: during the proactive 30-day cooldown it is disabled with the day countdown as its subtitle and pushes nothing; otherwise it pushes the route, and a previously-customized Free user also sees the retained-username banner at the top of the list. That self read is the screen's only self-profile read and drives nothing but this row and banner), **Premium > "Kelola langganan" (→ the subscription page of the device's store, see below)**, Privasi > "Pengguna diblokir" (→ `BlockedUsersRoute`), Privasi > "Privasi & data" (→ `ConsentSettingsRoute`), **Privasi > "Sembunyikan jarak" (a Premium-gated toggle wired to `PATCH /api/v1/user/hide-distance`, per the `hide-distance` capability)**, **Privasi > "Profil privat" (a Premium-gated toggle wired to `PATCH /api/v1/user/private-profile`, per the `private-profile` capability)**, **Privasi > "Tampilkan preview pesan chat di notifikasi" (a local, all-tiers toggle wired to `NotificationContentPreference`, per the `mobile-push-message-handling` capability — no backend call)**, **Privasi > "Tanda dibaca" (an all-tiers toggle wired to `PATCH /api/v1/user/read-receipts`, per the `chat-read-receipts` capability and § "Settings offers the read-receipts switch")**, Lainnya > "Ketentuan Layanan" and Lainnya > "Kebijakan Privasi" (→ the two published pages, per § "The legal rows open the published pages"), **Lainnya > "Pertanyaan umum" (→ `FaqRoute`, per the `mobile-faq` capability — a static page, for every tier)**, and Lainnya > "Keluar" (logout). The only deferred row is Premium > "Perjalanan Premium". A deferred row SHALL render its mockup icon/title/subtitle but its activation SHALL surface a non-trapping "Segera hadir" affordance (a snackbar / inert state via `stringResource(Res.string.settings_coming_soon)`) and SHALL perform **no backend write and no navigation to a non-existent destination**. Each deferred row SHALL be tracked by a follow-up GitHub issue (label `follow-up` + `mobile`).
+
+The "Kelola langganan" row SHALL open the store's own subscription page through the platform URL opener (`LocalUriHandler`), for every tier: `https://play.google.com/store/account/subscriptions` on Android, `https://apps.apple.com/account/subscriptions` on iOS. Its subtitle SHALL name that same store ("Kelola lewat Google Play" / "Kelola lewat App Store"), with the store name from `store_name_android` / `store_name_ios`. The app changes no subscription itself and issues no backend request for this row. When no app on the device can open the address, the tap SHALL do nothing and the page stays, as for the legal rows (§ "The legal rows open the published pages").
 
 The "Sembunyikan jarak" row is a Material 3 `Switch` row reflecting the caller's current `hide_distance_opt_in` state, **seeded on screen open via `GET /api/v1/user/hide-distance`** (which also returns whether the caller is effectively Premium). For an **effectively-Premium** caller it is interactive: toggling it issues `PATCH /api/v1/user/hide-distance` with the new value and reflects the persisted result; on write failure (5xx / network) it reverts to the prior state and surfaces a non-trapping error (no optimistic stick). For a **Free** caller it is NOT interactive — it renders the Premium upsell / disabled affordance (mirroring the username-customization Premium-entry pattern) and issues no write. Its title/subtitle SHALL be sourced via `:shared:resources` Compose Multiplatform Resources (no hardcoded literals).
 
@@ -80,8 +107,20 @@ The "Tampilkan preview pesan chat di notifikasi" row (`docs/03` § "User Toggle 
 #### Scenario: A deferred row surfaces "Segera hadir" and writes nothing
 
 - **GIVEN** `SettingsScreen` composed over a MockEngine that records all outbound requests
-- **WHEN** a deferred row (e.g. "Kelola langganan") is activated
+- **WHEN** the deferred row "Perjalanan Premium" is activated
 - **THEN** the "Segera hadir" affordance (`stringResource(Res.string.settings_coming_soon)`) is shown AND no outbound request is recorded (no write, no navigation to a missing destination)
+
+#### Scenario: The "Kelola langganan" row opens the store's subscription page
+
+- **GIVEN** `SettingsScreen` composed with a recording URL opener
+- **WHEN** "Kelola langganan" is activated
+- **THEN** exactly one URL is opened: `https://play.google.com/store/account/subscriptions` on Android, `https://apps.apple.com/account/subscriptions` on iOS AND the subtitle names the same store AND no "Segera hadir" affordance is shown
+
+#### Scenario: "Kelola langganan" without an app for the address keeps the page
+
+- **GIVEN** a URL opener that throws, as Android's does when no app can open the address
+- **WHEN** "Kelola langganan" is activated
+- **THEN** Pengaturan is still shown and the app does not close
 
 #### Scenario: Backed rows navigate to their wired destinations
 
@@ -169,7 +208,7 @@ The "Tampilkan preview pesan chat di notifikasi" row (`docs/03` § "User Toggle 
 
 ### Requirement: Block-list management lists the viewer's blocked users and unblocks them
 
-`BlockedUsersScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/BlockedUsersScreen.kt`) SHALL list the authenticated viewer's outbound blocks by issuing `GET /api/v1/blocks` (via the existing `Auth { bearer }`-interceptor `HttpClient`) and SHALL allow unblocking a listed user by issuing `DELETE /api/v1/blocks/{user_id}`. Each list row SHALL render the blocked user's **display name** and **@username handle** (handle via a `stringResource` format) and an unblock affordance; the row SHALL NOT render the blocked user's UUID or any raw coordinate (PII discipline — the `userId` is held only as the `DELETE` path parameter, never displayed or logged). A successful unblock SHALL remove the row from the list; unblocking is reversible by re-blocking from the user's profile (no undo control is shipped). If the unblock `DELETE` fails (5xx / network), the row SHALL remain in — or be restored to — the list and a non-trapping error SHALL surface: the list SHALL NOT optimistically drop a row whose unblock did not succeed. The screen SHALL render the loading / empty / error states per the `mobile-design-system` loading-refresh + empty-error state contract — the empty state SHALL show `stringResource(Res.string.blocked_users_empty)` ("Belum ada pengguna yang diblokir"). A terminal `401` on either call SHALL route to the sign-in surface (token-invalid), consistent with the other authenticated screens. The blocked user's `userId` (UUID) SHALL never be logged anywhere in the block package.
+`BlockedUsersScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/BlockedUsersScreen.kt`) SHALL list the authenticated viewer's outbound blocks by issuing `GET /api/v1/blocks` (via the existing `Auth { bearer }`-interceptor `HttpClient`) and SHALL allow unblocking a listed user by issuing `DELETE /api/v1/blocks/{user_id}`. Each list row SHALL be the shared user row (`mobile-design-system` § "One user row for every list of people") with the blocked user's **display name** and **@username handle** (handle via a `stringResource` format) and, at its end, an outlined "Buka blokir" pill. Only the pill reacts to a tap, and it is disabled while its request is in flight; the row SHALL NOT render the blocked user's UUID or any raw coordinate (PII discipline — the `userId` is held only as the `DELETE` path parameter, never displayed or logged). A successful unblock SHALL remove the row from the list; unblocking is reversible by re-blocking from the user's profile (no undo control is shipped). If the unblock `DELETE` fails (5xx / network), the row SHALL remain in — or be restored to — the list and a non-trapping error SHALL surface: the list SHALL NOT optimistically drop a row whose unblock did not succeed. The screen SHALL render the loading / empty / error states with the shared list-state kit (`mobile-design-system` § "List states share one centered look") — the empty state SHALL show `stringResource(Res.string.blocked_users_empty)` ("Belum ada pengguna yang diblokir"). A terminal `401` on either call SHALL route to the sign-in surface (token-invalid), consistent with the other authenticated screens. The blocked user's `userId` (UUID) SHALL never be logged anywhere in the block package.
 
 #### Scenario: Block list renders the viewer's blocks without UUIDs
 
@@ -206,6 +245,18 @@ The "Tampilkan preview pesan chat di notifikasi" row (`docs/03` § "User Toggle 
 - **WHEN** `BlockedUsersScreen` loads
 - **THEN** a navigation event routing to the sign-in surface is emitted AND no blocked-user rows are rendered
 
+#### Scenario: Only the pill of a blocked user reacts
+
+- **GIVEN** a rendered block list with one blocked user
+- **WHEN** the user taps the name on that row
+- **THEN** nothing happens: no request, no navigation, AND the row has no click action for a screen reader
+
+#### Scenario: A failed block-list read can be retried
+
+- **GIVEN** a MockEngine returning `GET /api/v1/blocks` → `500` first and one blocked user the second time
+- **WHEN** the user taps "Coba lagi" on the failed state
+- **THEN** the list is read again AND the blocked user is shown
+
 ### Requirement: The block-list data seam mirrors the established ApiClient → Repository → sealed-Outcome pattern
 
 The block-list read/unblock SHALL be implemented behind the project's standard mobile data seam (docs/11 § 2.6, the pattern the timeline + consent seams already use): a `BlockedUsersApiClient` (the HTTP boundary), a `BlockedUsersRepository` (mapping DTOs → domain + exposing a sealed outcome), and a sealed `BlockedUsersOutcome` (success / terminal-401 / retryable-error) — NOT a second bespoke networking pattern (anti-patchwork, docs/11 Pattern Registry). The response DTO SHALL match the shipped wire shape of `GET /api/v1/blocks` field-for-field: `BlockListResponse { blocks: List<BlockListItem>, nextCursor: String? }` where `BlockListItem { userId: String, username: String, displayName: String, isPremium: Boolean, createdAt: String }` — all bare camelCase (the shipped `BlockRoutes.kt` wire), parsed with `ignoreUnknownKeys`. The `nextCursor` cursor SHALL be threaded for load-more pagination (append the next page on scroll-end); if pagination wiring is deferred, the first page SHALL still render and the deferral SHALL be recorded as a follow-up GitHub issue (label `follow-up`).
@@ -223,7 +274,11 @@ The block-list read/unblock SHALL be implemented behind the project's standard m
 
 ### Requirement: Consent settings reuse the existing mobile consent seam and submit via PATCH
 
-The PRIVASI > "Privasi & data" sub-screen `ConsentSettingsScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/ConsentSettingsScreen.kt`) SHALL present the three Material 3 toggles — Analytics, Crash Reporting, Ads Personalization — and SHALL submit the toggle triple via `PATCH /api/v1/user/consent` by **reusing the existing mobile consent seam** (`consent/ConsentApiClient`, `ConsentFlow`, `ConsentOutcome` from `mobile-analytics-consent`) — it SHALL NOT introduce a second consent networking path (anti-patchwork). The submit-outcome mapping SHALL be status-driven with no generic fallthrough (`200` → persist + confirm; `401` → terminal sign-in redirect; `5xx`/IO/`400` → retryable in-screen error), and a double-tap on submit SHALL issue exactly one `PATCH`. The screen and its repository SHALL never log the bearer token, the JWT `sub`, or the PATCH request/response body (PII discipline, reusing the `mobile-analytics-consent` posture; the Ktor `LogLevel` on this path MUST NOT include bodies).
+The Privasi > "Privasi & data" sub-screen `ConsentSettingsScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/ConsentSettingsScreen.kt`) SHALL present the three Material 3 toggles — Analytics, Crash Reporting, Ads Personalization — as settings rows without an icon, the whole row being the target, and SHALL submit the toggle triple via `PATCH /api/v1/user/consent` by **reusing the existing mobile consent seam** (`consent/ConsentApiClient`, `ConsentFlow`, `ConsentOutcome` from `mobile-analytics-consent`) — it SHALL NOT introduce a second consent networking path (anti-patchwork). The submit-outcome mapping SHALL be status-driven with no generic fallthrough (`200` → persist + confirm; `401` → terminal sign-in redirect; `5xx`/IO/`400` → retryable in-screen error), and a double-tap on submit SHALL issue exactly one `PATCH`. The screen and its repository SHALL never log the bearer token, the JWT `sub`, or the PATCH request/response body (PII discipline, reusing the `mobile-analytics-consent` posture; the Ktor `LogLevel` on this path MUST NOT include bodies).
+
+The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is visible wherever the page is scrolled. While a save is in flight it SHALL be disabled and keep its text. The retryable error SHALL stand between the top bar and the scrolling content, SHALL be announced by a screen reader and SHALL go away while the next save is in flight, so that a second failure is announced too.
+
+After a successful save the screen SHALL show "Pilihan tersimpan" (`settings_consent_saved`, via `:shared:resources`) in a Material snackbar whose text is itself a polite live region, so TalkBack and VoiceOver announce it. It SHALL show it once per successful save: a second successful save SHALL show it again, also when the message of the first one is still visible, and neither a rotation nor a return to the page SHALL show it again. Starting a save SHALL take the message of the previous one away, so the confirmation and the retryable error never stand together. A save that is refused because the save of an earlier visit is still running was not sent, and SHALL show the retryable error. The consent page at sign-up is not part of this: it moves on after saving.
 
 #### Scenario: Consent submit issues the canonical PATCH with the toggle triple
 
@@ -247,6 +302,53 @@ The PRIVASI > "Privasi & data" sub-screen `ConsentSettingsScreen` (file: `mobile
 
 - **WHEN** the `screens/settings/**` consent sources and the reused `consent/**` package are scanned
 - **THEN** no logging call site passes the bearer token, the `Authorization` header, the JWT `sub`, or the PATCH request/response body as a logged argument
+
+#### Scenario: Save and its error stay visible on a scrolled page
+
+- **GIVEN** `ConsentSettingsScreen` at font scale 2.0 on a 360 × 640 dp screen, scrolled to its end, and a MockEngine returning `PATCH /api/v1/user/consent` → `503`
+- **WHEN** the user taps "Simpan"
+- **THEN** the error text is visible without scrolling AND "Simpan" is visible and enabled again
+
+#### Scenario: A second failed save is announced again
+
+- **GIVEN** the retryable error is shown
+- **WHEN** the user taps "Simpan" again and that save fails too
+- **THEN** the error is not shown while the save is in flight AND it is shown again after it
+
+#### Scenario: The whole consent row toggles
+
+- **WHEN** the user taps the label "Analitik penggunaan"
+- **THEN** the Analytics toggle changes AND the row is one screen-reader stop with its on/off state
+
+#### Scenario: A successful save is confirmed and announced
+
+- **GIVEN** `ConsentSettingsScreen` and a server answering `PATCH /api/v1/user/consent` with `200`
+- **WHEN** the user taps "Simpan"
+- **THEN** "Pilihan tersimpan" is visible AND its text is a polite live region AND no retryable error is shown
+
+#### Scenario: A second successful save is confirmed again
+
+- **GIVEN** "Pilihan tersimpan" is still visible after a successful save
+- **WHEN** the user taps "Simpan" again and that save succeeds too
+- **THEN** the message is not shown while the save is in flight AND it is shown again after it
+
+#### Scenario: The confirmation is not repeated by a rotation or a return to the page
+
+- **GIVEN** "Pilihan tersimpan" was shown after a successful save
+- **WHEN** the screen is composed anew with the same view model
+- **THEN** the message is not shown
+
+#### Scenario: A failed save shows no confirmation
+
+- **GIVEN** "Pilihan tersimpan" is still visible after a successful save
+- **WHEN** the user taps "Simpan" again and that save fails with `503`
+- **THEN** the retryable error is shown AND "Pilihan tersimpan" is not
+
+#### Scenario: A save refused because another one is running shows the error
+
+- **GIVEN** a save started on an earlier visit to the page is still in flight
+- **WHEN** the user opens the page again and taps "Simpan"
+- **THEN** no second `PATCH` is sent AND the retryable error is shown
 
 ### Requirement: Consent settings initialize from the last-submitted snapshot, falling back to the V2 safe defaults
 
@@ -324,7 +426,7 @@ The persisted snapshot value SHALL always be a server-acknowledged triple: the s
 
 ### Requirement: Logout clears the token store and routes to sign-in
 
-The LAINNYA > "Keluar" row SHALL, after a confirmation dialog (`stringResource` copy: title + body + confirm/cancel), first best-effort revoke the session server-side and then clear the persisted session by wiping `SecureTokenStore` and emit a navigation event routing to the sign-in surface via `replaceAll` (so the authenticated back stack is cleared and a system back gesture cannot return to the authenticated surface). The confirm and cancel affordances SHALL be sourced via `:shared:resources`.
+The Lainnya > "Keluar" row SHALL, after a confirmation dialog (`stringResource` copy: title + body + confirm/cancel), first best-effort revoke the session server-side and then clear the persisted session by wiping `SecureTokenStore` and emit a navigation event routing to the sign-in surface via `replaceAll` (so the authenticated back stack is cleared and a system back gesture cannot return to the authenticated surface). The confirm and cancel affordances SHALL be sourced via `:shared:resources`.
 
 The server-side revoke SHALL be a single `POST /api/v1/auth/logout` call carrying the stored refresh token and, when `FcmTokenProvider` yields one, the device's current FCM token as `fcm_token` — issued BEFORE the token wipe (the call needs the still-stored Bearer). The call is best-effort: any transport failure, timeout, or non-2xx response SHALL be swallowed (a token-free diagnostic line MAY be logged) and SHALL NOT block, delay indefinitely, or abort the local wipe and re-route — logout MUST complete locally even when fully offline. No retry is attempted; a missed revoke degrades to client-side-only logout (the refresh token expires naturally).
 
@@ -345,16 +447,6 @@ The server-side revoke SHALL be a single `POST /api/v1/auth/logout` call carryin
 - **GIVEN** the logout confirmation dialog shown over a populated `SecureTokenStore`
 - **WHEN** the cancel affordance is activated
 - **THEN** `SecureTokenStore` is unchanged AND no logout request is issued AND no navigation event is emitted (the dialog dismisses)
-
-### Requirement: The legal/privacy row opens the static policy URL
-
-The LAINNYA > "Ketentuan & kebijakan privasi" row SHALL open the static Terms / Privacy Policy URL via the platform's external-link mechanism (the URL sourced as a non-secret build/string constant). It SHALL render its title via `stringResource`. This row performs no backend call.
-
-#### Scenario: Legal row activation opens the policy URL
-
-- **GIVEN** `SettingsScreen` with a recording external-link handler
-- **WHEN** the "Ketentuan & kebijakan privasi" row is activated
-- **THEN** the handler is invoked with the configured policy URL AND no backend request is issued
 
 ### Requirement: Settings state holders are scoped to their NavEntry routes
 
@@ -404,12 +496,21 @@ The change SHALL ship: (1) Robolectric `*ScreenTest`s for `SettingsScreen` and `
 
 ### Requirement: Settings offers account deletion with a 30-day grace and in-grace restore
 
-`SettingsScreen` SHALL render a destructive-styled "Hapus Akun" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md`; `docs/03-UX-Design.md` § Account Deletion governs behavior: "Hapus Akun button in Settings"). Activating it SHALL present a confirmation dialog (all copy via `:shared:resources`) explaining the 30-day grace and that the account can be restored within the window; confirming SHALL issue `POST /api/v1/account/deletion-request` through the standard mobile data seam (an `AccountDeletionApiClient` → `AccountDeletionRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). A terminal `401` SHALL route to the sign-in surface; a retryable error SHALL surface a non-trapping in-screen error. No user-visible UI string SHALL be a hardcoded literal.
+`SettingsScreen` SHALL render a destructive-styled "Hapus Akun" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md`; `docs/03-UX-Design.md` § Account Deletion governs behavior: "Hapus Akun button in Settings"). Activating it SHALL present a confirmation dialog (all copy via `:shared:resources`) explaining the 30-day grace, that the account can be restored within the window, that old posts, replies and chat messages stay stored without the user's name (`account-hard-delete-worker` retains authored content), and that deleting the account does NOT stop a Premium subscription: the user has to cancel it in the store, named by `store_name_android` / `store_name_ios`. The hard-delete worker contacts neither the store nor RevenueCat, so the dialog SHALL NOT suggest otherwise. The body SHALL scroll, so that the sentence about the subscription stays reachable at 200% text size. Confirming SHALL issue `POST /api/v1/account/deletion-request` through the standard mobile data seam (an `AccountDeletionApiClient` → `AccountDeletionRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). A terminal `401` SHALL route to the sign-in surface; a retryable error SHALL surface a non-trapping in-screen error. No user-visible UI string SHALL be a hardcoded literal.
 
 #### Scenario: Confirming deletion issues the request
 - **GIVEN** `SettingsScreen` over a MockEngine recording requests, with the Hapus Akun confirmation dialog shown
 - **WHEN** the confirm affordance is activated and the server responds success
 - **THEN** exactly one `POST /api/v1/account/deletion-request` request was recorded AND a scheduled-deletion state is reflected in the UI
+
+#### Scenario: The dialog says what stays after the deletion
+- **WHEN** the Hapus Akun confirmation dialog is shown
+- **THEN** its body says that old posts, replies and chat messages stay stored without the user's name
+
+#### Scenario: The dialog says that a subscription keeps running
+- **GIVEN** `SettingsScreen` on Android
+- **WHEN** the Hapus Akun confirmation dialog is shown
+- **THEN** its body says that the Premium subscription does not stop with the account AND that the user cancels it in Google Play AND the body can be scrolled
 
 #### Scenario: Cancelling the confirmation issues nothing
 - **GIVEN** the Hapus Akun confirmation dialog shown
@@ -428,6 +529,8 @@ The change SHALL ship: (1) Robolectric `*ScreenTest`s for `SettingsScreen` and `
 ### Requirement: A pending deletion shows a non-blocking restore banner
 
 When the account has a pending deletion (`GET /api/v1/account/deletion-request` reports a scheduled hard-delete), `SettingsScreen` SHALL show a **non-blocking** banner stating the account is scheduled for deletion and the restore-by date (`scheduled_hard_delete_at`, formatted via `:shared:resources`), with a "Batalkan" action that issues `DELETE /api/v1/account/deletion-request` to restore. The account is otherwise fully functional during grace (the deletion request is NOT a suspension — see `account-deletion`). A successful cancel SHALL clear the banner; a failed cancel SHALL keep the banner and surface a non-trapping error (no optimistic clear).
+
+The banner is the first thing on the screen and "Hapus akun" the last row. When the user confirms a deletion on this screen and the server schedules it, the screen SHALL therefore scroll to the banner, once. A deletion that was already pending when the screen opened SHALL NOT move the list, and neither SHALL coming back to the screen afterwards, also when a finger on the list stopped the scroll.
 
 #### Scenario: Pending deletion renders the restore banner with the deadline
 - **GIVEN** a MockEngine returning `GET /api/v1/account/deletion-request` → a pending schedule with a `scheduled_hard_delete_at`
@@ -448,6 +551,16 @@ When the account has a pending deletion (`GET /api/v1/account/deletion-request` 
 - **GIVEN** a MockEngine returning `GET /api/v1/account/deletion-request` → no pending schedule
 - **WHEN** `SettingsScreen` is rendered
 - **THEN** no scheduled-deletion banner is shown
+
+#### Scenario: Confirming a deletion brings the banner into view
+- **GIVEN** `SettingsScreen` scrolled down to "Hapus akun"
+- **WHEN** the user confirms the deletion and the server responds with a schedule
+- **THEN** the restore banner is within the visible part of the screen AND the list can be scrolled down again afterwards
+
+#### Scenario: Coming back to the screen leaves the list where it was
+- **GIVEN** a deletion confirmed on `SettingsScreen` AND the user has scrolled down again since
+- **WHEN** the screen leaves the composition and comes back
+- **THEN** the list is where the user left it
 
 ### Requirement: The account-deletion data seam follows the established ApiClient → Repository → sealed-Outcome pattern
 
@@ -474,36 +587,9 @@ This `mobile-settings` capability SHALL NOT implement a suspension-countdown sur
 - **WHEN** `SettingsScreen` is rendered and its tree inspected
 - **THEN** it contains no suspension-countdown control (that surface remains deferred, not shipped as a dead row) — but it DOES contain the notification chat-preview toggle (see the "Backed rows are wired…" requirement), the data-export ("Unduh Data Saya") affordance (see the "Settings offers data export" requirement) AND the account-deletion ("Hapus Akun") affordance (see the account-deletion requirement)
 
-### Requirement: Settings offers data export with the canonical email-delivery disclosure
-
-`SettingsScreen` SHALL render a non-destructive "Unduh Data Saya" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md` § D5, mirroring the "Hapus Akun" precedent; `docs/03-UX-Design.md` § Data Export governs behavior: "Settings > Unduh Data Saya"; all copy via `:shared:resources` Compose Multiplatform Resources, no hardcoded literals). This row is **no longer a deferred "Segera hadir" row**. Activating it SHALL present a confirmation dialog whose body carries the canonical Bahasa disclosure — "Export akan dikirim sebagai link download via email dalam 7 hari. Link berlaku 24 jam setelah dikirim." — and confirming SHALL issue `POST /api/v1/account/export` through the standard mobile data seam (a `DataExportApiClient` → `DataExportRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). Cancelling the dialog SHALL issue no request. A terminal `401` SHALL route to the sign-in surface; a retryable error (`5xx`/IO) SHALL surface a non-trapping in-screen error (no crash, no optimistic stick). The request is **single-active** server-side (the endpoint is idempotent — an existing `pending`/`processing` request is returned, not duplicated), so the UI SHALL NOT re-issue a `POST` while a request is already in progress (see the status requirement).
-
-#### Scenario: Confirming export issues the request
-
-- **GIVEN** `SettingsScreen` over a MockEngine recording requests, with the data-export confirmation dialog shown
-- **WHEN** the confirm affordance is activated and the server responds `202` with `{"requestId":"…","status":"pending"}`
-- **THEN** exactly one `POST /api/v1/account/export` request was recorded AND a pending/in-progress state is reflected in the UI
-
-#### Scenario: Cancelling the confirmation issues nothing
-
-- **GIVEN** the data-export confirmation dialog shown
-- **WHEN** the cancel affordance is activated
-- **THEN** no outbound request is recorded and the dialog dismisses
-
-#### Scenario: A 401 on the export request routes to sign-in
-
-- **GIVEN** a MockEngine returning `POST /api/v1/account/export` → `401`
-- **WHEN** the user confirms the export
-- **THEN** a navigation event routing to the sign-in surface is emitted
-
-#### Scenario: No hardcoded strings in the data-export affordance
-
-- **WHEN** the data-export row + confirmation dialog sources are scanned for user-visible text
-- **THEN** every label/title/body/confirm/cancel resolves through `Res.string.*`
-
 ### Requirement: A data-export request shows non-blocking status driven by GET /api/v1/account/export
 
-On screen open `SettingsScreen` SHALL seed the data-export status via `GET /api/v1/account/export` and SHALL reflect the caller's latest request as a **non-blocking** affordance/banner, with copy + dates formatted via `:shared:resources`. The status projection SHALL be status-driven with no generic fallthrough over the shipped vocabulary: `none` → only the request affordance is offered (no banner); `pending`/`processing` → a non-blocking "sedang diproses" state AND the request is NOT re-issuable (single-active); `ready` → a banner referencing the download deadline (`downloadExpiresAt`) with an affordance to open the freshly-signed `downloadUrl` the read returns (the in-app path the `account-data-export` GET requirement provides, complementing the email delivery in the confirm-dialog copy); `expired`/`failed` → a note allowing a fresh request. A `GET` failure (`5xx`/IO) SHALL surface the screen's error state (no crash); a terminal `401` on the read SHALL route to the sign-in surface. The seam SHALL never display or log the `downloadUrl` beyond handing it to the platform open-URL affordance, and SHALL NOT persist it to DataStore / preferences / disk / any cache — it is held only transiently in UI state for the duration of the open-URL hand-off.
+On screen open `SettingsScreen` SHALL seed the data-export status via `GET /api/v1/account/export` and SHALL reflect the caller's latest request as a **non-blocking** affordance/banner, with copy + dates formatted via `:shared:resources`. The status projection SHALL be status-driven with no generic fallthrough over the shipped vocabulary: `none` → only the request affordance is offered (no banner); `pending`/`processing` → a non-blocking "sedang diproses" state AND the request is NOT re-issuable (single-active); `ready` → a banner referencing the download deadline (`downloadExpiresAt`) with an affordance to open the freshly-signed `downloadUrl` the read returns (the in-app path the `account-data-export` GET requirement provides, and the only place where the user gets the link); `expired`/`failed` → a note allowing a fresh request. A `GET` failure (`5xx`/IO) SHALL surface the screen's error state (no crash); a terminal `401` on the read SHALL route to the sign-in surface. The seam SHALL never display or log the `downloadUrl` beyond handing it to the platform open-URL affordance, and SHALL NOT persist it to DataStore / preferences / disk / any cache — it is held only transiently in UI state for the duration of the open-URL hand-off.
 
 #### Scenario: A ready export shows the deadline and an in-app download affordance
 
@@ -594,7 +680,7 @@ The data-export request / status calls SHALL be implemented behind the project's
 
 ### Requirement: Settings offers the read-receipts switch
 
-The PRIVASI section SHALL render a Material 3 `Switch` row placed right after "Tampilkan preview pesan chat di notifikasi". The row has:
+The Privasi section SHALL render a Material 3 `Switch` row placed right after "Tampilkan preview pesan chat di notifikasi". The row has:
 - the leading icon `Res.drawable.ic_done_all`;
 - the title `stringResource(Res.string.settings_row_read_receipts)` ("Tanda dibaca");
 - the subtitle `stringResource(Res.string.settings_row_read_receipts_sub)` ("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain").
@@ -642,4 +728,52 @@ It SHALL be available to every tier, with no Premium gate and no upsell.
 - **GIVEN** the row seeded on and a PATCH that has not answered yet
 - **WHEN** the switch is tapped twice more
 - **THEN** exactly one PATCH has been recorded
+
+### Requirement: The legal rows open the published pages
+
+Lainnya SHALL have one row for each legal page, "Ketentuan Layanan" (`legal_terms`) and "Kebijakan Privasi" (`legal_privacy_policy`), in that order and next to each other. They SHALL open `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi` via the platform's external-link mechanism; the addresses and the names are the ones the age check uses (`mobile-age-gate` § "Creating an account accepts the terms and the privacy policy"). The rows perform no backend call. When no app on the device can open an address, the tap SHALL do nothing and the page stays; the same holds for "Buka unduhan" in the data-export banner.
+
+#### Scenario: Each legal row opens its own page
+
+- **GIVEN** `SettingsScreen` with a recording external-link handler
+- **WHEN** "Ketentuan Layanan" and then "Kebijakan Privasi" are activated
+- **THEN** the handler receives `https://nearyou.id/ketentuan-layanan` and then `https://nearyou.id/kebijakan-privasi` AND no backend request is issued AND no row named "Ketentuan & kebijakan privasi" exists
+
+#### Scenario: Without an app for the address the page stays
+
+- **GIVEN** an external-link handler that throws, as Android's does when no app can open the address
+- **WHEN** a legal row is activated, or "Buka unduhan" while an export is ready
+- **THEN** Pengaturan is still shown and the app does not close
+
+### Requirement: Settings offers data export and says where the link appears
+
+`SettingsScreen` SHALL render a non-destructive "Unduh Data Saya" affordance (this row is intentionally absent from mockup frame 16 — a docs-vs-mockup divergence recorded in `design.md` § D5, mirroring the "Hapus Akun" precedent; `docs/03-UX-Design.md` § Data Export governs behavior: "Settings > Unduh Data Saya"; all copy via `:shared:resources` Compose Multiplatform Resources, no hardcoded literals). This row is **no longer a deferred "Segera hadir" row**. Activating it SHALL present a confirmation dialog whose body carries the Bahasa disclosure of `docs/03-UX-Design.md` § Data Export, word for word: "Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email." The body SHALL NOT promise an email: the server stores no email address for a user, so the worker skips that step (`reason=no_email`). Confirming SHALL issue `POST /api/v1/account/export` through the standard mobile data seam (a `DataExportApiClient` → `DataExportRepository` → sealed outcome, per docs/11 § 2.6 — NOT a second bespoke networking pattern). Cancelling the dialog SHALL issue no request. A terminal `401` SHALL route to the sign-in surface; a retryable error (`5xx`/IO) SHALL surface a non-trapping in-screen error (no crash, no optimistic stick). The request is **single-active** server-side (the endpoint is idempotent — an existing `pending`/`processing` request is returned, not duplicated), so the UI SHALL NOT re-issue a `POST` while a request is already in progress (see the status requirement).
+
+#### Scenario: Confirming export issues the request
+
+- **GIVEN** `SettingsScreen` over a MockEngine recording requests, with the data-export confirmation dialog shown
+- **WHEN** the confirm affordance is activated and the server responds `202` with `{"requestId":"…","status":"pending"}`
+- **THEN** exactly one `POST /api/v1/account/export` request was recorded AND a pending/in-progress state is reflected in the UI
+
+#### Scenario: The dialog names the app, not email, as the place of the link
+
+- **WHEN** the data-export confirmation dialog is shown
+- **THEN** its body is the `docs/03-UX-Design.md` § Data Export sentence, word for word
+
+#### Scenario: Cancelling the confirmation issues nothing
+
+- **GIVEN** the data-export confirmation dialog shown
+- **WHEN** the cancel affordance is activated
+- **THEN** no outbound request is recorded and the dialog dismisses
+
+#### Scenario: A 401 on the export request routes to sign-in
+
+- **GIVEN** a MockEngine returning `POST /api/v1/account/export` → `401`
+- **WHEN** the user confirms the export
+- **THEN** a navigation event routing to the sign-in surface is emitted
+
+#### Scenario: No hardcoded strings in the data-export affordance
+
+- **WHEN** the data-export row + confirmation dialog sources are scanned for user-visible text
+- **THEN** every label/title/body/confirm/cancel resolves through `Res.string.*`
 

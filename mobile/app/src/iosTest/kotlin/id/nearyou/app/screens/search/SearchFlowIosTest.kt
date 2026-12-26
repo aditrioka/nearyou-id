@@ -39,7 +39,7 @@ private const val GATE_BODY =
 
 /**
  * iOS counterpart to the Robolectric [SearchScreenTest] — the Cari surface run natively on the iOS
- * simulator (`:mobile:app:iosSimulatorArm64Test`), proving the new `SearchRoute` + data seam compile +
+ * simulator (`:mobile:app:iosSimulatorArm64Test`), proving the section + data seam compile +
  * run on Kotlin/Native (the universal per-screen `*FlowIosTest` convention). Focused on the states this
  * change adds: the Idle prompt, a content render, the terminal-401 redirect placeholder (NOT the
  * connectivity copy), and the on-entry Premium upsell a known-Free viewer sees before typing (#253). Reuses the commonTest [FakeSearchFlow]; the fetch is driven by the keyboard submit
@@ -79,7 +79,7 @@ class SearchFlowIosTest {
     fun idle_showsPromptBeforeTyping() {
         installKoin(SearchOutcome.Results(emptyList(), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             onNodeWithText(IDLE_PROMPT).assertExists()
         }
     }
@@ -88,7 +88,7 @@ class SearchFlowIosTest {
     fun onEntry_freeViewer_showsUpsellBeforeTyping() {
         installKoin(SearchOutcome.Results(emptyList(), null), selfPremium = false)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GATE_BODY).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(IDLE_PROMPT).assertDoesNotExist()
         }
@@ -98,7 +98,7 @@ class SearchFlowIosTest {
     fun content_showsHit() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_IOS")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText("HALO_IOS").assertExists()
         }
@@ -108,7 +108,7 @@ class SearchFlowIosTest {
     fun sessionExpired_showsRedirect_noRetry_notNetworkCopy() {
         installKoin(SearchOutcome.SessionExpired)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(SESSION_REDIRECT).assertExists()
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()

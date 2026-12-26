@@ -6,6 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.notif_account_action_applied
 import id.nearyou.resources.generated.resources.notif_appeal_approved
@@ -28,6 +29,8 @@ import id.nearyou.resources.generated.resources.notif_privacy_flip_warning
 import id.nearyou.resources.generated.resources.notif_privacy_flip_warning_soon
 import id.nearyou.resources.generated.resources.notif_subscription_billing_issue
 import id.nearyou.resources.generated.resources.notif_subscription_expired
+import id.nearyou.resources.generated.resources.notif_username_release_scheduled
+import id.nearyou.resources.generated.resources.notif_username_release_scheduled_soon
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -36,31 +39,36 @@ import org.jetbrains.compose.resources.stringResource
  * (`post_liked` / `post_replied` / `followed` / `post_auto_hidden` / `chat_message`) plus the six
  * now-emitted types (follow-up #343: `privacy_flip_warning` / `subscription_billing_issue` /
  * `subscription_expired` / `chat_message_redacted` / `account_action_applied` / `data_export_ready`)
- * and `apple_relay_email_changed` (follow-up #433, the Apple S2S email-relay writer)
- * get specific copy; `appeal_decided` (#390) is keyed by [NotificationRow.appealDecision] — approved /
- * rejected, or the neutral appeal copy when the decision is absent/unknown; the still-unemitted reserved
- * value (`username_release_scheduled`) AND any unknown/future `type` fall back to the generic copy (no crash).
- * `privacy_flip_warning` renders the flip deadline
- * date ([NotificationRow.flipDeadlineDate]) into its copy, degrading to the dateless `_soon` variant
- * when `body_data` carries no parseable deadline. These are wire-protocol keys matched against
- * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`. The four
+ * plus `apple_relay_email_changed` (follow-up #433, the Apple S2S email-relay writer) and
+ * `username_release_scheduled` (sent when a Premium user changes their username) get specific copy;
+ * `appeal_decided` (#390) is keyed by [NotificationRow.appealDecision] — approved / rejected, or the neutral
+ * appeal copy when the decision is absent/unknown; any unknown/future `type` falls back to the generic copy
+ * (no crash). `privacy_flip_warning` and `username_release_scheduled` render a date ([NotificationRow.copyDateIso])
+ * into their copy, degrading to the dateless `_soon` variant when `body_data` carries none. These are
+ * wire-protocol keys matched against `row.type`, NOT rendered UI literals — the rendered text is always a
+ * `stringResource`. The four
  * actor-bearing types (`post_liked` / `post_replied` / `followed` / `chat_message`) name the actor via
  * their `*_actor` strings when [NotificationRow.actorName] is set (notification-actor-identity); a null
  * name (system row, or an actor the backend masked) keeps the generic-actor copy.
  */
 @Composable
 internal fun notificationCopy(row: NotificationRow): AnnotatedString {
-    val actorCopy =
-        when (row.type) {
-            "post_liked" -> Res.string.notif_post_liked_actor
-            "post_replied" -> Res.string.notif_post_replied_actor
-            "followed" -> Res.string.notif_followed_actor
-            "chat_message" -> Res.string.notif_chat_message_actor
-            else -> null
-        }
+    val actorCopy = actorCopy(row.type)
     val name = row.actorName
     return if (actorCopy != null && name != null) actorNamedCopy(actorCopy, name) else AnnotatedString(typeCopy(row))
 }
+
+/** The person [notificationCopy] names, or null when it names nobody: the row shows an avatar for this person only. */
+internal fun namedActor(row: NotificationRow): String? = row.actorName.takeIf { actorCopy(row.type) != null }
+
+private fun actorCopy(type: String): StringResource? =
+    when (type) {
+        "post_liked" -> Res.string.notif_post_liked_actor
+        "post_replied" -> Res.string.notif_post_replied_actor
+        "followed" -> Res.string.notif_followed_actor
+        "chat_message" -> Res.string.notif_chat_message_actor
+        else -> null
+    }
 
 /**
  * The actor-named copy with the name bold at the `%1$s` slot (mockup frame 4). The template is formatted
@@ -99,7 +107,7 @@ private fun typeCopy(row: NotificationRow): String =
         "post_auto_hidden" -> stringResource(Res.string.notif_post_auto_hidden)
         "chat_message" -> stringResource(Res.string.notif_chat_message)
         "privacy_flip_warning" ->
-            row.flipDeadlineDate?.let { stringResource(Res.string.notif_privacy_flip_warning, it) }
+            row.copyDateIso?.let { stringResource(Res.string.notif_privacy_flip_warning, localDateLabel(it)) }
                 ?: stringResource(Res.string.notif_privacy_flip_warning_soon)
         "subscription_billing_issue" -> stringResource(Res.string.notif_subscription_billing_issue)
         "subscription_expired" -> stringResource(Res.string.notif_subscription_expired)
@@ -107,6 +115,9 @@ private fun typeCopy(row: NotificationRow): String =
         "account_action_applied" -> stringResource(Res.string.notif_account_action_applied)
         "data_export_ready" -> stringResource(Res.string.notif_data_export_ready)
         "apple_relay_email_changed" -> stringResource(Res.string.notif_apple_relay_email_changed)
+        "username_release_scheduled" ->
+            row.copyDateIso?.let { stringResource(Res.string.notif_username_release_scheduled, localDateLabel(it)) }
+                ?: stringResource(Res.string.notif_username_release_scheduled_soon)
         "appeal_decided" ->
             when (row.appealDecision) {
                 "approved" -> stringResource(Res.string.notif_appeal_approved)

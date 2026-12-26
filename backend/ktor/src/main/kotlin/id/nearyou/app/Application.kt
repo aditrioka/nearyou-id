@@ -77,6 +77,7 @@ import id.nearyou.app.common.installCallLogging
 import id.nearyou.app.common.installRequestBodyLimit
 import id.nearyou.app.common.installResponseCompression
 import id.nearyou.app.config.EnvVarSecretResolver
+import id.nearyou.app.config.OffSwitchMemory
 import id.nearyou.app.config.RemoteConfig
 import id.nearyou.app.config.RemoteConfigClientAdapter
 import id.nearyou.app.config.SecretResolver
@@ -647,7 +648,7 @@ fun Application.module() {
                             )
                         }
                 try {
-                    firebaseRemoteConfigClient(rcSecret)
+                    firebaseRemoteConfigClient(rcSecret) { OffSwitchMemory(it, redisStringCache) }
                 } catch (e: RemoteConfigInitException) {
                     org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
                         "event=remote_config_init_failed reason=parse_or_credential_error slot={} env={} message={}",
@@ -901,7 +902,7 @@ fun Application.module() {
     val remoteConfig: RemoteConfig =
         when (ktorEnv) {
             "test" -> StubRemoteConfig()
-            else -> RemoteConfigClientAdapter(remoteConfigClient)
+            else -> RemoteConfigClientAdapter(remoteConfigClient, redisStringCache)
         }
     // Post + social-graph services — constructed here (not at their repo
     // declarations above) because their mutation limiters (docs/05; 2026-06-10
@@ -973,6 +974,13 @@ fun Application.module() {
             dbDispatcher = dbDispatchers.db,
         )
     val subscriptionEventRepository = SubscriptionEventRepository()
+    // ONE RC port shared by the automated referral worker, the admin Referral Manual
+    // Grant surface (admin-referral-manual-grant) and the webhook, which asks it whether
+    // Premium has ended: the same fail-soft binding off the one secret slot.
+    // resolve() takes the UN-prefixed logical name (→ env var REVENUECAT_SECRET_API_KEY,
+    // which the deploy populates from the env-namespaced slot); passing secretKey() output
+    // into resolve() reads a STAGING_-prefixed env var no deploy sets → silent NoOp (#381).
+    val referralGranter = referralEntitlementGranter(secrets.resolve("revenuecat-secret-api-key"))
     val subscriptionService =
         SubscriptionService(
             dataSource = dataSource,
@@ -980,15 +988,9 @@ fun Application.module() {
             notifications = notificationEmitter,
             dispatcher = notificationDispatcher,
             dbDispatcher = dbDispatchers.db,
+            revenueCat = referralGranter,
         )
     val referralGrantRepository = ReferralGrantRepository()
-    // ONE RC promotional-grant port shared by the automated referral worker AND
-    // the admin Referral Manual Grant surface (admin-referral-manual-grant), so
-    // both dispatch through the same fail-soft binding off the one secret slot.
-    // resolve() takes the UN-prefixed logical name (→ env var REVENUECAT_SECRET_API_KEY,
-    // which the deploy populates from the env-namespaced slot); passing secretKey() output
-    // into resolve() reads a STAGING_-prefixed env var no deploy sets → silent NoOp (#381).
-    val referralGranter = referralEntitlementGranter(secrets.resolve("revenuecat-secret-api-key"))
     val referralActivityCheckWorker =
         ReferralActivityCheckWorker(
             dataSource = dataSource,
@@ -1172,8 +1174,9 @@ fun Application.module() {
     // no DB pool, no migration — it is a flag read.
     val adsConfigService =
         AdsConfigService(
-            adsEnabledGate = AdsEnabledFlagGate(redisStringCache, remoteConfig),
+            adsEnabledGate = AdsEnabledFlagGate(redisStringCache, remoteConfig, dbDispatcher = dbDispatchers.db),
             remoteConfig = remoteConfig,
+            dbDispatcher = dbDispatchers.db,
         )
     val fcmTokenRepository = FcmTokenRepository(dataSource, dbDispatchers.db)
     val consentRepository = ConsentRepository(dataSource, dbDispatchers.db)

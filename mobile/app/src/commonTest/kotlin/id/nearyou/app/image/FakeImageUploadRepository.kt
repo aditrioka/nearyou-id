@@ -10,13 +10,16 @@ import kotlinx.coroutines.awaitCancellation
  * resumes off the test scheduler, which would race an `advanceUntilIdle`).
  *
  * With [suspendForever] = true, [upload] never returns — the composer stays in the Uploading phase so the
- * "Posting" CTA-disabled-during-upload behavior can be asserted.
+ * "Posting" CTA-disabled-during-upload behavior can be asserted. [uploadsCancelled] counts such uploads that were stopped.
  */
 class FakeImageUploadRepository(
     private val outcome: ImageUploadOutcome = ImageUploadOutcome.Success(imageId = "img-abc", deliveryUrl = "https://img/abc/public"),
     private val suspendForever: Boolean = false,
 ) : ImageUploader {
     var uploadInvocationCount: Int = 0
+        private set
+
+    var uploadsCancelled: Int = 0
         private set
 
     var lastMime: String? = null
@@ -28,7 +31,13 @@ class FakeImageUploadRepository(
     ): ImageUploadOutcome {
         uploadInvocationCount++
         lastMime = mime
-        if (suspendForever) awaitCancellation()
+        if (suspendForever) {
+            try {
+                awaitCancellation()
+            } finally {
+                uploadsCancelled++
+            }
+        }
         return outcome
     }
 }

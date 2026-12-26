@@ -1,16 +1,37 @@
 package id.nearyou.app.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.theme.NearYouTheme
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -113,6 +134,99 @@ class ListStatesTest {
             onNodeWithText(RETRY).performClick()
             waitForIdle()
             assertEquals(1, retries, "the retry control fires the hoisted onRetry exactly once")
+        }
+    }
+
+    // mobile-design-system § "The first sentence is the title": drawn as two, read as one.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun message_isOneTextForAScreenReader_andItsFirstSentenceIsTheTitle() =
+        runComposeUiTest {
+            setContent {
+                NearYouTheme {
+                    Column {
+                        ListMessageContent(message = "Judul. Isi satu. Isi dua.", modifier = Modifier.testTag("two"))
+                        ListMessageContent(message = "Judul.", modifier = Modifier.testTag("one"))
+                        ListMessageContent(message = "Isi satu.", title = "Judul sendiri")
+                    }
+                }
+            }
+            for (text in listOf(
+                "Judul. Isi satu. Isi dua.",
+                "Judul.",
+                "Judul sendiri",
+                "Isi satu.",
+            )) onNodeWithText(text).assertIsDisplayed()
+            val height = { tag: String -> onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top } }
+            assertEquals(28f, (height("two") - height("one")).value, 1f, "8 dp and one line of text below the title")
+        }
+
+    // mobile-design-system § "A state scrolls when it does not fit".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aStateIsCentered_andScrollsWhenItDoesNotFit() {
+        var retries = 0
+        runComposeUiTest {
+            var fontScale by mutableStateOf(1f)
+            var height by mutableStateOf(460.dp)
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    NearYouTheme {
+                        Box(Modifier.height(height).testTag("space")) { ListErrorState(onRetry = { retries++ }, testTag = TAG) }
+                    }
+                }
+            }
+            val space = onNodeWithTag("space").getUnclippedBoundsInRoot()
+            val button = onNodeWithText(RETRY).getUnclippedBoundsInRoot()
+            val copy = onNodeWithText(ERROR_NETWORK).getUnclippedBoundsInRoot()
+            // Above the copy: 20 dp and the rings of 152 dp.
+            assertEquals((copy.top - 172.dp - space.top).value, (space.bottom - button.bottom).value, 1f, "centered")
+
+            fontScale = 2f
+            height = 300.dp
+            waitForIdle()
+            onNodeWithText(RETRY).performScrollTo().assertIsDisplayed().performClick()
+            assertEquals(1, retries)
+        }
+    }
+
+    // mobile-design-system § "Posts load as rows without a spinner".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun greyRows_areOneElementInProgress_andAsHighAsPosts() {
+        for (scale in listOf(1f, 2f)) {
+            runComposeUiTest {
+                val posts =
+                    listOf(3, 2, 4, 2, 3).map { lines ->
+                        PostCardModel(
+                            id = "p",
+                            authorUsername = "raka",
+                            authorDisplayName = "Raka",
+                            content = List(lines) { "Baris" }.joinToString("\n"),
+                            cityName = "Jakarta",
+                            distanceM = null,
+                            createdAt = "2026-01-01T00:00:00Z",
+                            likedByViewer = false,
+                            replyCount = 0,
+                        )
+                    }
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                        NearYouTheme {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Column(Modifier.testTag("posts")) { posts.forEach { PostCard(it, {}, {}, {}, {}) } }
+                                ListLoadingContent(message = "MEMUAT", showSkeleton = true, modifier = Modifier.testTag("rows"))
+                            }
+                        }
+                    }
+                }
+                onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(1)
+                onNodeWithTag("rows").assertTextEquals("MEMUAT")
+                val height = { tag: String -> onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }.value }
+                // The five rows have 3, 2, 4, 2 and 3 lines, like the posts. One pixel per row is rounding.
+                assertEquals(height("posts"), height("rows"), 5f, "at text scale $scale")
+            }
         }
     }
 

@@ -22,7 +22,7 @@ Full principle statement + cross-file reference map: [`docs/00-README.md`](../do
 | Layer | Choice |
 |---|---|
 | Mobile | Kotlin Multiplatform + Compose Multiplatform (Android + iOS). **Release sequencing (2026-10-03): Android first; the iOS target stays compile/link/test-green for free, the iOS *release* follows the apple-paid lane** (§ Priority below) |
-| Backend | Ktor on Google Cloud Run (Jakarta) |
+| Backend | Ktor on Google Cloud Run (`asia-southeast1`, Singapore) |
 | Admin Panel | Ktor server-side + Pebble/Freemarker + HTMX (stateful, NOT an SPA) |
 | DB | Supabase Pro (PostgreSQL + PostGIS), Flyway migrations via Cloud Run Jobs |
 | Auth | Google Sign-In (+ Apple Sign-In in the **apple-paid lane** — the backend already accepts `provider: "apple"`, the iOS client half is deferred) → Ktor RS256 JWT (REST) + HS256 (Supabase Realtime WSS) |

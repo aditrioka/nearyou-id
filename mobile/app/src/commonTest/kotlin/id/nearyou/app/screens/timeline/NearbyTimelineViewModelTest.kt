@@ -7,6 +7,7 @@ import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.LikeOutcome
@@ -68,6 +69,7 @@ class NearbyTimelineViewModelTest {
         FakeReportSubmitter(),
         FakeBlockSubmitter(),
         deleteBackend.repository,
+        PostChanges(),
         premiumConfirmed,
         chatFlow = chatFlow,
     )
@@ -185,10 +187,12 @@ class NearbyTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
         assertTrue(viewModel.likedOf("p1"), "the like flip lands in the retained Loaded outcome")
+        assertEquals(13, (viewModel.outcome.value as NearbyTimelineOutcome.Loaded).posts.single().likeCount, "the count follows the like")
         assertEquals("p1" to false, likeFlow.invocations.single(), "the like direction is currentlyLiked = false")
 
         likeFlow.outcome = LikeOutcome.Unliked
@@ -209,11 +213,13 @@ class NearbyTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
 
         assertFalse(viewModel.likedOf("p1"), "the optimistic flip is reverted on the 429")
+        assertEquals(12, (viewModel.outcome.value as NearbyTimelineOutcome.Loaded).posts.single().likeCount, "and so is the count")
         assertEquals(51540L, viewModel.likeCapRetryAfterSeconds.value, "the one-shot cap state carries Retry-After")
         viewModel.onLikeCapDialogDismissed()
         assertNull(viewModel.likeCapRetryAfterSeconds.value, "dismiss clears the one-shot state")
@@ -231,6 +237,7 @@ class NearbyTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -251,6 +258,7 @@ class NearbyTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -272,6 +280,7 @@ class NearbyTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
                 FakePostDeleteBackend().repository,
+                PostChanges(),
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -395,6 +404,35 @@ class NearbyTimelineViewModelTest {
         // A subsequent refresh reuses the selected radius (stable across the load path).
         viewModel.reload()
         assertEquals(listOf(20_000, 50_000, 50_000), fake.loadFirstPageRadii, "refresh reuses the selected 50 km")
+    }
+
+    // The radius sheet stays open after a selection, so the next one can come before the feed has loaded.
+    @Test
+    fun selectRadius_duringALoad_isLoadedNext() {
+        val fake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))
+        val viewModel = viewModelWith(fake, profileFlow = premiumProfile())
+        val gate = CompletableDeferred<Unit>()
+        fake.firstPageGate = gate
+        viewModel.selectRadius(50_000)
+        viewModel.selectRadius(100_000)
+        assertEquals(100_000, viewModel.selectedRadiusM.value)
+        assertEquals(listOf(20_000, 50_000), fake.loadFirstPageRadii, "one fetch at a time")
+        gate.complete(Unit)
+        assertEquals(listOf(20_000, 50_000, 100_000), fake.loadFirstPageRadii)
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun selectRadius_freeViewer_duringALoad_raisesTheUpsell() {
+        val fake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))
+        val viewModel = viewModelWith(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.firstPageGate = gate
+        viewModel.reload()
+        viewModel.selectRadius(50_000)
+        assertTrue(viewModel.radiusUpsell.value)
+        gate.complete(Unit)
+        assertEquals(listOf(20_000, 20_000), fake.loadFirstPageRadii)
     }
 
     @Test

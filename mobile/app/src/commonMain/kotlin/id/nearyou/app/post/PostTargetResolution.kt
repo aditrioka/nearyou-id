@@ -19,6 +19,7 @@ sealed interface PostTargetResolution {
         val createdAtIso: String,
         val likedByViewer: Boolean,
         val replyCount: Int,
+        val likeCount: Int?,
         // image-attached-posts (#388): the post's public image URL from the by-id read, or null for a
         // text-only post. NO default — every mapper states it explicitly (a silent default-null is how
         // the notification deep-link lost the image in the first place).
@@ -44,6 +45,7 @@ fun SinglePostFullResult.toPostTargetResolution(): PostTargetResolution =
                 createdAtIso = post.createdAt,
                 likedByViewer = post.likedByViewer,
                 replyCount = post.replyCount,
+                likeCount = post.likeCount,
                 imageUrl = post.imageUrl,
                 authorIsPremium = post.authorIsPremium,
             )

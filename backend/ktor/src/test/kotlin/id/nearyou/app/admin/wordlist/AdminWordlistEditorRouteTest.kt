@@ -358,6 +358,7 @@ class AdminWordlistEditorRouteTest : StringSpec({
             val getBody = client.get("/admin/feature-flags/wordlists/profanity") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
             getBody shouldContain "Writes unavailable"
             getBody shouldNotContain "name=\"entries\""
+            getBody shouldContain "— entries"
 
             val res =
                 client.post("/admin/feature-flags/wordlists/profanity") {
@@ -368,6 +369,37 @@ class AdminWordlistEditorRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.OK
             res.bodyAsText() shouldContain "Writes unavailable"
+            wordlistAuditRows(admin.id).shouldBeEmpty()
+        }
+    }
+
+    "a failed template read says so, shows no entry count, and refuses a publish" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val fake = FakeWordlistPublisher()
+        val unreadable =
+            object : RemoteConfigPublisher by fake {
+                override fun fetchServerTemplate(parameterNames: Set<String>): ServerTemplateSnapshot? = null
+            }
+        AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = unreadable) { client ->
+            val getBody = client.get("/admin/feature-flags/wordlists/profanity") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            getBody shouldContain "Remote Config could not be read"
+            getBody shouldNotContain "Writes unavailable"
+            getBody shouldNotContain ">0 entries<"
+            getBody shouldNotContain "name=\"entries\""
+
+            listOf("/admin/feature-flags/wordlists/profanity", "/admin/feature-flags/wordlists/profanity/preview").forEach { path ->
+                val res =
+                    client.post(path) {
+                        header(HttpHeaders.Cookie, cookie(token))
+                        header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                        contentType(ContentType.Application.FormUrlEncoded)
+                        setBody(formBody("entries" to "a\nb\nc", "reason" to "x", "etag" to "etag-1"))
+                    }
+                res.status shouldBe HttpStatusCode.OK
+                res.bodyAsText() shouldContain "could not be read from Remote Config. No change made."
+            }
+            fake.publishedKeys.shouldBeEmpty()
             wordlistAuditRows(admin.id).shouldBeEmpty()
         }
     }

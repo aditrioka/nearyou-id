@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteOutcome
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfIdentity
@@ -12,7 +14,6 @@ import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
-import id.nearyou.app.post.LikeCountOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
 import id.nearyou.app.post.PostEditFlow
@@ -28,6 +29,7 @@ import id.nearyou.app.screens.profile.settle
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.afterLikeChange
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,7 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * The NavEntry-scoped state holder for the whole post-detail surface (docs/11 § 2.2), resolved via
  * `viewModel { PostDetailViewModel(route, …) }` keyed to the `PostDetailRoute` entry. As of
  * `post-detail-vm-reply-delete-restyle` it owns EVERY post-detail network operation — the replies list +
- * cursor paging (via the shared [LoadMoreController]), the like toggle + like count, the reply POST, the
+ * cursor paging (via the shared [LoadMoreController]), the like toggle, the reply POST, the
  * own-reply DELETE, the resume-time freshness read ([refreshPost]), the session self-id read, and the
  * report / block submissions — and exposes ONE [uiState] (`stateIn(WhileSubscribed)`) over a single private
  * [VmState] (the `ProfileViewModel` shape). Nothing launches from the composable any more.
@@ -81,6 +83,7 @@ class PostDetailViewModel(
     private val reportSubmitter: ReportSubmitter,
     private val blockSubmitter: BlockSubmitter,
     private val postDeleteRepository: PostDeleteRepository,
+    private val postChanges: PostChanges,
     private val profileFlow: ProfileFlow,
     private val selfProfileCache: SelfProfileCache,
 ) : ViewModel() {
@@ -88,6 +91,7 @@ class PostDetailViewModel(
 
     private data class VmState(
         val content: String,
+        val cityName: String,
         val editedAtIso: String? = null,
         val isAuthor: Boolean = false,
         // The post author's UUID from the freshness read — the block target + profile nav arg only.
@@ -96,10 +100,20 @@ class PostDetailViewModel(
         // The session user id — stamps ReplyUi.isOwn; never projected itself.
         val selfUserId: String? = null,
         val liked: Boolean,
-        val likeCount: Long? = null,
+        // A count and the like state it was counted with. The shown number is derived from both and [liked], so a tap,
+        // its undo and a late answer can never pull the heart and the number apart.
+        val likeCount: Int?,
+        val likeCountedAs: Boolean,
+        // The viewer has pressed like here (and it did not fail): an answer that arrives later may be older.
+        val likeTouched: Boolean = false,
         val likeInFlight: Boolean = false,
         val likeOutcome: LikeOutcome? = null,
         val replyCount: Int,
+        // The viewer's own replies and reply deletes, sent and answered: a freshness read that overlapped one brings
+        // a reply count that may or may not hold it.
+        val replyWritesSent: Int = 0,
+        val replyWritesAnswered: Int = 0,
+        val imageUrl: String?,
         val repliesOutcome: RepliesOutcome? = null,
         val repliesInFlight: Boolean = true,
         val replyInFlight: Boolean = false,
@@ -129,11 +143,19 @@ class PostDetailViewModel(
         MutableStateFlow(
             VmState(
                 content = route.content,
+                cityName = route.cityName,
                 authorIsPremium = route.authorIsPremium,
                 liked = route.likedByViewer,
+                likeCount = route.likeCount,
+                likeCountedAs = route.likedByViewer,
                 replyCount = route.replyCount,
+                imageUrl = route.imageUrl,
             ),
         )
+
+    // The reply count the server is known to have, for the feeds: no optimistic delete in it, unlike the shown count.
+    // Null while unknown: an entry without a like count (a chat card, a search fallback) carries placeholder counts.
+    private var confirmedReplyCount: Int? = route.replyCount.takeIf { route.likeCount != null }
 
     private val loadMoreController =
         LoadMoreController<ReplyDto>(
@@ -183,14 +205,19 @@ class PostDetailViewModel(
 
     init {
         loadReplies()
-        // The like count is fetched once (no single-post GET); it degrades to null when unavailable.
+        // A text this screen does not show yet: a save that ended after the editor was closed. "Diedit" comes with a new
+        // read, of this screen or of another open one for the same post. A read of its own holds what is already shown.
         viewModelScope.launch {
-            val count =
-                when (val outcome = flow.likeCount(postId)) {
-                    is LikeCountOutcome.Available -> outcome.count
-                    LikeCountOutcome.Unavailable -> null
+            var applied = postChanges.changes.value.size
+            postChanges.changes.collect { log ->
+                val edit = log.drop(applied).lastOrNull { it.postId == postId && it.content != null }
+                applied = log.size
+                if (edit?.content != null) {
+                    val unseen = edit.content != state.value.content
+                    state.update { it.copy(content = edit.content, editedAtIso = edit.editedAt ?: it.editedAtIso) }
+                    if (unseen && edit.editedAt == null) refreshPost()
                 }
-            state.update { it.copy(likeCount = count) }
+            }
         }
         // The session user id for the reply authorship gates. Null (resolving / malformed token) keeps every
         // gate CLOSED: no delete item anywhere, and the block item never shows on an own reply.
@@ -216,29 +243,80 @@ class PostDetailViewModel(
 
     // ---- freshness read (mobile-post-editing) ----
 
-    /** The resume-time single-post freshness read (the screen forwards every `ON_RESUME`, incl. the return
-     *  from the editor): freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
-     *  gate) and `authorUserId` (the block target / profile arg). `Unavailable` degrades silently. */
+    /** The single-post freshness read, on every `ON_RESUME` (the screen forwards it, incl. the return from the
+     *  editor) and after a save that ended later: freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor`
+     *  (the Edit gate) and `authorUserId` (the block target / profile arg), and brings the like state, the counts, the
+     *  image and the city that a chat card or a search fallback did not know. `Unavailable` degrades silently. */
     fun refreshPost() {
-        val followVersion = state.value.followVersion
+        val before = state.value
+        val changesBefore = postChanges.changes.value.size
         viewModelScope.launch {
             when (val refresh = editFlow.refreshPost(postId)) {
-                is PostRefreshOutcome.Loaded ->
+                is PostRefreshOutcome.Loaded -> {
+                    val repliesFresh =
+                        before.replyWritesSent == before.replyWritesAnswered &&
+                            state.value.replyWritesSent == before.replyWritesSent
+                    val writtenMeanwhile = postChanges.changes.value.drop(changesBefore).filter { it.postId == postId }
+                    // An edit saved while this read ran: the answer may still hold the old text.
+                    val contentFresh = writtenMeanwhile.none { it.content != null }
                     state.update {
                         // A toggle in flight, or one tapped after this read started, outranks the read's value.
-                        val followFresh = !it.followInFlight && it.followVersion == followVersion
+                        val followFresh = !it.followInFlight && it.followVersion == before.followVersion
+                        // An entry without a like count does not know the like state. Any other one keeps its own:
+                        // a like tapped on the feed card may still be on its way to the server.
+                        val takesLikeState = route.likeCount == null && !it.likeTouched
+                        val liked = if (takesLikeState) refresh.likedByViewer ?: it.liked else it.liked
                         it.copy(
-                            content = refresh.content,
-                            editedAtIso = refresh.editedAt,
+                            content = if (contentFresh) refresh.content else it.content,
+                            cityName = refresh.cityName?.ifEmpty { null } ?: it.cityName,
+                            editedAtIso = if (contentFresh) refresh.editedAt else it.editedAtIso,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
                             authorIsPremium = refresh.authorIsPremium ?: it.authorIsPremium,
                             followedByViewer = if (followFresh) refresh.followedByViewer else it.followedByViewer,
+                            liked = liked,
+                            likeCount = refresh.likeCount ?: it.likeCount,
+                            likeCountedAs = if (refresh.likeCount == null) it.likeCountedAs else refresh.likedByViewer ?: liked,
+                            replyCount = refresh.replyCount?.takeIf { repliesFresh } ?: it.replyCount,
+                            imageUrl = refresh.imageUrl ?: it.imageUrl,
                         )
                     }
+                    recordFreshPost(refresh, writtenMeanwhile, repliesFresh)
+                }
                 PostRefreshOutcome.Unavailable -> Unit
             }
         }
+    }
+
+    /** Tells the feeds what the server said, not what this screen shows: its like state may be an older one. A part
+     *  that was written while the read ran is left out, since the answer may not hold it. */
+    private fun recordFreshPost(
+        refresh: PostRefreshOutcome.Loaded,
+        writtenMeanwhile: List<PostChange>,
+        repliesFresh: Boolean,
+    ) {
+        val likeFresh = writtenMeanwhile.none { it.likedByViewer != null }
+        val contentFresh = writtenMeanwhile.none { it.content != null }
+        val freshReplyCount = refresh.replyCount?.takeIf { repliesFresh }
+        if (freshReplyCount != null) confirmedReplyCount = freshReplyCount
+        postChanges.record(
+            PostChange(
+                postId = postId,
+                content = refresh.content.takeIf { contentFresh },
+                editedAt = refresh.editedAt.takeIf { contentFresh },
+                likedByViewer = refresh.likedByViewer.takeIf { likeFresh },
+                likeCount = refresh.likeCount.takeIf { likeFresh },
+                replyCount = freshReplyCount,
+            ),
+        )
+    }
+
+    /** One reply write the server confirmed: +1 for a reply, -1 for a delete. Called inside the write, so the feeds
+     *  learn of it also when this screen was closed meanwhile. */
+    private fun recordReplyWrite(delta: Int) {
+        val count = ((confirmedReplyCount ?: return) + delta).coerceAtLeast(0)
+        confirmedReplyCount = count
+        postChanges.record(PostChange(postId, replyCount = count))
     }
 
     // ---- header follow toggle (post-detail-follow-and-self-avatar) ----
@@ -317,20 +395,19 @@ class PostDetailViewModel(
     // ---- like ----
 
     /**
-     * The like toggle: claims the in-flight slot + flips optimistically (± the count when shown) BEFORE the
-     * launch (no same-frame double-tap window, 05-#10), then issues the cancel-safe write. A non-`Liked`/
-     * `Unliked` outcome restores the EXACT pre-tap state — the count fetch may resolve between the flip and
-     * the failure, so a delta-revert could drift off-by-one — and surfaces the outcome (banner / cap dialog).
+     * The like toggle: claims the in-flight slot + flips optimistically (the shown count follows the heart) BEFORE
+     * the launch (no same-frame double-tap window, 05-#10), then issues the cancel-safe write. A non-`Liked`/
+     * `Unliked` outcome flips back and surfaces the outcome (banner / cap dialog). It changed nothing on the
+     * server, so the next freshness read may correct the state again.
      */
     fun onToggleLike() {
         val before = state.value
         if (before.likeInFlight) return
         val wasLiked = before.liked
-        val priorCount = before.likeCount
         state.update {
             it.copy(
                 liked = !wasLiked,
-                likeCount = it.likeCount?.let { count -> if (wasLiked) count - 1 else count + 1 },
+                likeTouched = true,
                 likeOutcome = null,
                 likeInFlight = true,
             )
@@ -340,9 +417,13 @@ class PostDetailViewModel(
             state.update {
                 when (outcome) {
                     LikeOutcome.Liked, LikeOutcome.Unliked -> it.copy(likeInFlight = false)
-                    // A count that resolved mid-flight (priorCount null) never got the optimistic ±1, so keep it.
                     is LikeOutcome.RateLimited, LikeOutcome.PostGone, LikeOutcome.NetworkError ->
-                        it.copy(liked = wasLiked, likeCount = priorCount ?: it.likeCount, likeOutcome = outcome, likeInFlight = false)
+                        it.copy(
+                            liked = wasLiked,
+                            likeTouched = before.likeTouched,
+                            likeOutcome = outcome,
+                            likeInFlight = false,
+                        )
                 }
             }
         }
@@ -365,9 +446,15 @@ class PostDetailViewModel(
      */
     fun onSubmitReply(content: String) {
         if (!replyComposerUiState(content, state.value.replyInFlight).submitEnabled) return
-        state.update { it.copy(replyInFlight = true) }
+        state.update { it.copy(replyInFlight = true, replyWritesSent = it.replyWritesSent + 1) }
         viewModelScope.launch {
-            val outcome = withContext(NonCancellable) { flow.postReply(postId, content) }
+            val outcome =
+                withContext(NonCancellable) {
+                    flow.postReply(postId, content).also {
+                        if (it is ReplyPostOutcome.Success) recordReplyWrite(1)
+                    }
+                }
+            state.update { it.copy(replyWritesAnswered = it.replyWritesAnswered + 1) }
             when (outcome) {
                 is ReplyPostOutcome.Success -> {
                     prependPostedReply(outcome.reply)
@@ -448,10 +535,17 @@ class PostDetailViewModel(
             s.copy(
                 repliesOutcome = s.repliesOutcome.withoutReply(replyId),
                 replyCount = if (decremented) s.replyCount - 1 else s.replyCount,
+                replyWritesSent = s.replyWritesSent + 1,
             )
         }
         viewModelScope.launch {
-            val outcome = withContext(NonCancellable) { flow.deleteReply(postId, replyId) }
+            val outcome =
+                withContext(NonCancellable) {
+                    flow.deleteReply(postId, replyId).also {
+                        if (it == ReplyDeleteOutcome.Deleted) recordReplyWrite(-1)
+                    }
+                }
+            state.update { it.copy(replyWritesAnswered = it.replyWritesAnswered + 1) }
             if (outcome == ReplyDeleteOutcome.NetworkError) {
                 state.update { s ->
                     s.copy(
@@ -629,15 +723,16 @@ class PostDetailViewModel(
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
+            cityName = cityName,
             editedAtIso = editedAtIso,
             isAuthor = isAuthor,
             authorUserId = authorUserId,
             authorIsPremium = authorIsPremium,
             liked = liked,
-            likeCount = likeCount,
-            likeInFlight = likeInFlight,
+            likeCount = likeCount.afterLikeChange(likeCountedAs, liked),
             likeOutcome = likeOutcome,
             replyCount = replyCount,
+            imageUrl = imageUrl,
             replies = repliesUiState(repliesOutcome, repliesInFlight, selfUserId),
             selfResolved = selfUserId != null,
             isLoadingMore = isLoadingMore,

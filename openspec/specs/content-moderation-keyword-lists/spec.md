@@ -220,7 +220,7 @@ The Redis cache key SHALL match the pattern `{scope:mod_list}:{tier:<tier-name>}
 
 A separate loader OR a sibling method on `ModerationListLoader` SHALL resolve the integer `moderation_match_threshold` from Firebase Remote Config (default value 3 when Remote Config is unreachable or returns a non-positive integer or returns a non-integer string). The 5-min Redis cache and Sentry-on-fallback contract apply equally; the cache key SHALL be `{scope:mod_list}:{tier:threshold}` (the `mod_list` scope namespace is reused across `tier:profanity` / `tier:uu_ite` / `tier:threshold` for cluster-safe `MGET`/`MULTI` operations on the same Redis hash slot — the threshold is treated as another moderation parameter colocated with the lists; the alternative `{scope:moderation}` scope was considered but `mod_list` keeps continuity with the lists' shape).
 
-The threshold loader SHALL clamp the resolved value to `[1, 10000]`; values outside that range fall back to the default 3 (mirrors the oversized-flag clamp in `like-rate-limit` / `reply-rate-limit` precedents). The clamp SHALL apply on EVERY read, including Tier 1 (Redis cache) reads — a stale cached value from a prior bad Remote Config push (e.g., `0` or `999999`) MUST NOT propagate to the matcher. The default 3 aligns with Pre-Phase 1 §36 (`moderation_match_threshold` numeric parameter, default 3).
+The threshold loader SHALL clamp the resolved value to `[1, 10000]`; values outside that range fall back to the default 3 (mirrors the oversized-flag clamp in `like-rate-limit` / `reply-rate-limit` precedents). The clamp SHALL apply on EVERY read, including Tier 1 (Redis cache) reads — a stale cached value from a prior bad Remote Config push (e.g., `0` or `999999`) MUST NOT propagate to the matcher. When the loader resolves to the default 3, it SHALL cache that default for the same 5 minutes, never the rejected value, so an unset, invalid or unreadable threshold does not reach Google for every moderated text. The default 3 aligns with Pre-Phase 1 §36 (`moderation_match_threshold` numeric parameter, default 3).
 
 #### Scenario: Threshold default 3 when Remote Config unreachable
 - **GIVEN** Redis cache miss for `{scope:mod_list}:{tier:threshold}` AND Firebase Remote Config returns a network error
@@ -231,6 +231,11 @@ The threshold loader SHALL clamp the resolved value to `[1, 10000]`; values outs
 - **GIVEN** Firebase Remote Config returns `moderation_match_threshold = 0` (out of `[1, 10000]`)
 - **WHEN** `loader.loadThreshold()` is invoked
 - **THEN** the result equals `3` (default; out-of-range value is treated as failure) AND a Sentry WARN with `reason = "out_of_range"` is emitted
+
+#### Scenario: The default is cached, the rejected value is not
+- **GIVEN** Redis cache miss AND `moderation_match_threshold` is not set, or is out of range
+- **WHEN** `loader.loadThreshold()` is invoked
+- **THEN** the key `{scope:mod_list}:{tier:threshold}` holds `3`
 
 #### Scenario: Threshold honored when within range
 - **GIVEN** Firebase Remote Config returns `moderation_match_threshold = 5`

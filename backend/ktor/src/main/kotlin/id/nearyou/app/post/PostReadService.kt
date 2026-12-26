@@ -61,6 +61,7 @@ class PostReadService(
             editedAt = row.editedAt?.toString(),
             likedByViewer = row.likedByViewer,
             replyCount = row.replyCount,
+            likeCount = row.likeCount,
             isAuthor = row.isAuthor,
             imageUrl = imageUrls.forImage(row.imageId),
             // A tombstoned author cannot be followed: no follow state, so the client renders no toggle.

@@ -5,10 +5,10 @@ import kotlinx.coroutines.flow.collect
 /**
  * Orchestrates FCM token acquisition → backend registration (`mobile-fcm-token-registration`). A stateless
  * Koin singleton: every call reads the current token from [FcmTokenProvider] and registers it via
- * [FcmTokenApiClient]. Invoked on session-active transitions (the authenticated app shell's first
- * composition, [registerCurrentToken]) and for the shell's lifetime ([observeTokenRefreshes]) — both from a
- * shell-scoped coroutine, so neither runs while unauthenticated (no shell ⇒ no registration; the spec's
- * "no register while unauthenticated" guarantee is structural, not an explicit session check).
+ * [FcmTokenApiClient]. [registerCurrentToken] runs from the authenticated app shell (its first resume, and a later one
+ * while there was no token) and from the chat thread after the user allowed notifications; [observeTokenRefreshes] runs for
+ * the shell's lifetime. All of them sit behind the auth gate, so none runs while unauthenticated (the spec's "no register
+ * while unauthenticated" guarantee is structural, not an explicit session check).
  *
  * Registration is **idempotent and best-effort**: the backend upsert dedups `(user_id, platform, token)`, so
  * re-registering the same token is a cheap `last_seen_at` refresh; a [FcmRegistrationOutcome.TransportError]

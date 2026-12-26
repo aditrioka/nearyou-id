@@ -1,5 +1,8 @@
 package id.nearyou.app.post
 
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
+
 /**
  * Orchestrates the post-detail operations (design D6): delegates to [likeApiClient] / [replyApiClient]
  * and maps each low-level `*ApiResult` to EXACTLY one member of its sealed outcome, keyed on the HTTP
@@ -18,6 +21,8 @@ package id.nearyou.app.post
 class PostDetailRepository(
     private val likeApiClient: LikeApiClient,
     private val replyApiClient: ReplyApiClient,
+    // Every confirmed like is recorded here, whichever screen it was tapped on.
+    private val postChanges: PostChanges,
     // Diagnostic sink for non-user-facing error detail (status + error code only). Wired to Sentry /
     // OTel when that lands; no-op for now. MUST NOT carry tokens, bodies, or coordinates.
     private val diagnosticLog: (status: Int, errorCode: String?) -> Unit = { _, _ -> },
@@ -50,7 +55,10 @@ class PostDetailRepository(
         val result = if (currentlyLiked) likeApiClient.unlike(postId) else likeApiClient.like(postId)
         return when (result) {
             // 204 → the direction the caller requested (DELETE→Unliked, POST→Liked). DELETE never 404s.
-            LikeApiResult.NoContent -> if (currentlyLiked) LikeOutcome.Unliked else LikeOutcome.Liked
+            LikeApiResult.NoContent -> {
+                postChanges.record(PostChange(postId, likedByViewer = !currentlyLiked))
+                if (currentlyLiked) LikeOutcome.Unliked else LikeOutcome.Liked
+            }
             is LikeApiResult.NetworkError -> LikeOutcome.NetworkError
             is LikeApiResult.HttpError -> mapLikeHttpError(result)
         }
@@ -64,14 +72,6 @@ class PostDetailRepository(
             is ReplyPostApiResult.Created -> ReplyPostOutcome.Success(result.reply)
             is ReplyPostApiResult.NetworkError -> ReplyPostOutcome.NetworkError
             is ReplyPostApiResult.HttpError -> mapReplyHttpError(result)
-        }
-
-    override suspend fun likeCount(postId: String): LikeCountOutcome =
-        when (val result = likeApiClient.count(postId)) {
-            is LikeCountApiResult.Success -> LikeCountOutcome.Available(result.count)
-            // Graceful degradation: a non-200 OR a transport failure both hide the count (toggle stays usable).
-            is LikeCountApiResult.HttpError -> LikeCountOutcome.Unavailable
-            is LikeCountApiResult.NetworkError -> LikeCountOutcome.Unavailable
         }
 
     override suspend fun deleteReply(

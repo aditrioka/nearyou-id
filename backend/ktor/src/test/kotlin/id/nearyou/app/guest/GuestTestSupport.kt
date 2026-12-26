@@ -50,5 +50,6 @@ internal fun guestRow(
     cityName = cityName,
     createdAt = Instant.parse("2026-12-15T03:00:00Z"),
     replyCount = 2,
+    likeCount = 0,
     editedAt = editedAt,
 )

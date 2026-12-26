@@ -3,10 +3,12 @@ package id.nearyou.app.ui.timeline
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.post.LikeOutcome
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The ONE shared inline-like lifecycle for the feed cards (`mobile-inline-post-actions`, design D2) —
@@ -34,7 +36,8 @@ import kotlinx.coroutines.launch
  *
  * The cap signal is **one-shot state, not an event stream** (docs/11 § 2.2): a nullable value cleared by
  * [onCapDialogDismissed] — the host renders the cap dialog while it is non-null. `CancellationException`
- * from the seam propagates (never mapped); the in-flight slot is released in `finally`.
+ * from the seam propagates (never mapped); the in-flight slot is released in `finally`. The write itself is not
+ * cancelled with the screen (docs/11 § 2.2), so the feeds also learn of a like tapped just before going back.
  */
 class InlineLikeController<P>(
     private val likeFlow: LikeFlow,
@@ -64,7 +67,7 @@ class InlineLikeController<P>(
         applyLiked(postId, target)
         scope.launch {
             try {
-                when (val outcome = likeFlow.toggleLike(postId, currentlyLiked)) {
+                when (val outcome = withContext(NonCancellable) { likeFlow.toggleLike(postId, currentlyLiked) }) {
                     LikeOutcome.Liked, LikeOutcome.Unliked -> applyLiked(postId, target)
                     is LikeOutcome.RateLimited -> {
                         applyLiked(postId, currentlyLiked)
@@ -98,3 +101,20 @@ class InlineLikeController<P>(
         writePosts(posts.map { if (idOf(it) == postId) setLiked(it, liked) else it })
     }
 }
+
+/**
+ * This public like count after the like state went from [wasLiked] to [liked]. The same state twice changes nothing
+ * (the controller writes the wanted state at the tap and again on the answer), and not known (null) stays not known.
+ * It may go below zero: a shadow-banned reader's own like is not in the number. The action row hides that.
+ */
+internal fun Int?.afterLikeChange(
+    wasLiked: Boolean,
+    liked: Boolean,
+): Int? =
+    if (this == null || wasLiked == liked) {
+        this
+    } else if (liked) {
+        this + 1
+    } else {
+        this - 1
+    }

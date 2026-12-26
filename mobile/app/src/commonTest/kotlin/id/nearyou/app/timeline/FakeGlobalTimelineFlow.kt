@@ -14,7 +14,8 @@ import kotlinx.coroutines.awaitCancellation
  * ViewModel maps that to the existing retryable error state.
  */
 class FakeGlobalTimelineFlow(
-    private val outcome: GlobalTimelineOutcome = GlobalTimelineOutcome.Loaded(emptyList(), null, null),
+    /** What `loadFirstPage` returns; a `var` so a test can change the server's answer between loads. */
+    var outcome: GlobalTimelineOutcome = GlobalTimelineOutcome.Loaded(emptyList(), null, null),
     private val suspendForever: Boolean = false,
     private val suspendFromCall: Int = Int.MAX_VALUE,
     private val failWith: Throwable? = null,
@@ -32,6 +33,9 @@ class FakeGlobalTimelineFlow(
      *  flight so a test can act mid-flight, then resolve it. */
     var firstPageGate: CompletableDeferred<Unit>? = null
 
+    /** Runs while a [loadMore] is in flight, before its page is returned. */
+    var onLoadMore: () -> Unit = {}
+
     override suspend fun loadFirstPage(): GlobalTimelineOutcome {
         loadInvocationCount++
         if (suspendForever || loadInvocationCount >= suspendFromCall) awaitCancellation()
@@ -45,6 +49,7 @@ class FakeGlobalTimelineFlow(
 
     override suspend fun loadMore(cursor: String): GlobalTimelineOutcome {
         loadMoreCalls += cursor
+        onLoadMore()
         // Default to an end page (empty + null cursor) so a test that programs no pages still terminates.
         return if (pages.isEmpty()) GlobalTimelineOutcome.Loaded(emptyList(), null, null) else pages.removeFirst()
     }
@@ -61,6 +66,7 @@ fun fakeGlobalPost(
     createdAt: String = "2026-05-31T10:00:00Z",
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
+    likeCount: Int? = 12,
     editedAt: String? = null,
     authorIsPremium: Boolean = false,
 ): GlobalPostDto =
@@ -74,6 +80,7 @@ fun fakeGlobalPost(
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         editedAt = editedAt,
         authorIsPremium = authorIsPremium,
     )

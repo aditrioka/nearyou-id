@@ -143,8 +143,8 @@ class NearbyTimelineRepository(
                     // (mobile-session-expiry-and-proactive-refresh D4). Branched explicitly AHEAD of the
                     // fallback; the Auth plugin + SessionInvalidator still own the re-route to SignInScreen.
                     status == 401 -> NearbyTimelineOutcome.SessionExpired
-                    // 400 invalid_request / location_out_of_bounds / radius_out_of_bounds /
-                    // invalid_cursor — not expected from always-valid params; surface as retryable
+                    status == 400 && errorCode == "location_out_of_bounds" -> NearbyTimelineOutcome.OutsideRegion
+                    // 400 invalid_request / radius_out_of_bounds / invalid_cursor — not expected from always-valid params; surface as retryable
                     // WITH a logged diagnostic (NOT a silent no-op, NOT a crash).
                     status == 400 -> {
                         diagnosticLog("$invalidRequestTag: status=400")

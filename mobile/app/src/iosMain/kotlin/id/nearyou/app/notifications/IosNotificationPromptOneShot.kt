@@ -3,8 +3,8 @@ package id.nearyou.app.notifications
 import platform.Foundation.NSUserDefaults
 
 /**
- * iOS [NotificationPromptOneShot]: a standard `NSUserDefaults` flag, so the first-send rationale survives
- * process death (once per install). `boolForKey` reads `false` for an absent key, which is the "unclaimed"
+ * iOS [NotificationPromptOneShot]: a standard `NSUserDefaults` flag, so the first-message prompt
+ * comes once per install, also after process death. `boolForKey` reads `false` for an absent key, which is the "unclaimed"
  * state, so no presence marker is needed.
  */
 class IosNotificationPromptOneShot : NotificationPromptOneShot {

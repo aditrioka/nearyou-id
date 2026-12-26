@@ -37,9 +37,6 @@ class NavKeySerializationTest {
                 ConsentRoute,
                 OnboardingRoute,
                 FaqRoute,
-                // The parameterless search route (mobile-search) — a missing subclass(...) registration
-                // in AppNavSerialization.kt would fail this round-trip.
-                SearchRoute,
                 // The parameterless Ganti Username route (mobile-premium-username) — a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 UsernameCustomizationRoute,
@@ -226,6 +223,18 @@ class NavKeySerializationTest {
         val decoded = json.decodeFromString(navKeySerializer, withoutImage) as PostDetailRoute
         assertEquals(null, decoded.imageUrl, "a pre-change payload decodes with the null default")
         assertEquals("p1", decoded.postId)
+    }
+
+    /** mobile-post-detail § "A payload predating likeCount still decodes" (flat-post-screens). */
+    @Test
+    fun postDetailRoute_likeCount_roundTrips_andAnOldPayloadDecodesToNull() {
+        val original = samplePostDetailRoute(distanceM = null).copy(likeCount = 12)
+        val encoded = json.encodeToString(navKeySerializer, original)
+        assertEquals(original, json.decodeFromString(navKeySerializer, encoded))
+
+        val legacy = encoded.replace(""","likeCount":12""", "")
+        assertFalse(legacy.contains("likeCount"), "the legacy payload carries no likeCount key: $legacy")
+        assertEquals(null, (json.decodeFromString(navKeySerializer, legacy) as PostDetailRoute).likeCount)
     }
 
     /** The image-bearing variant survives the round-trip with the URL intact. */

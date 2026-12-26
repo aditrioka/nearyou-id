@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,31 +25,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
-import id.nearyou.app.ui.components.PremiumBadgeIcon
+import id.nearyou.app.ui.components.ListErrorContent
+import id.nearyou.app.ui.components.ListLoadingContent
+import id.nearyou.app.ui.components.ListMessageContent
+import id.nearyou.app.ui.components.PostIdentityText
+import id.nearyou.app.ui.components.RowKebabIcon
 import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.cta_retry
-import id.nearyou.resources.generated.resources.ic_more_vert
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.post_card_handle
-import id.nearyou.resources.generated.resources.post_card_meta_separator
 import id.nearyou.resources.generated.resources.post_detail_replies_empty
 import id.nearyou.resources.generated.resources.post_detail_replies_header
 import id.nearyou.resources.generated.resources.post_detail_reply_delete_action
-import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
 import id.nearyou.resources.generated.resources.profile_report_action
-import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
-import org.jetbrains.compose.resources.painterResource
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.stringResource
 
 /*
  * The post-detail replies section (mockup frame 7 · "Detail postingan + balasan";
- * post-detail-vm-reply-delete-restyle): the "N balasan" subhead, the full-bleed reply list items with their
+ * post-detail-vm-reply-delete-restyle): the "N balasan" subhead, the flat reply rows with their
  * overflow kebab (own-reply delete / block / report), the replies loading / empty / error states, and the
  * own-reply delete confirmation. Presentation-only — every action is hoisted to PostDetailViewModel.
  */
@@ -62,23 +58,26 @@ internal fun RepliesSubhead(
     replyCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = stringResource(Res.string.post_detail_replies_header, replyCount),
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
-    )
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(Res.string.post_detail_replies_header, replyCount),
+            style = MaterialTheme.typography.rowMeta,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+    }
 }
 
 /**
- * One reply as a frame-7 list item: the leading shared [LetterAvatar], then a column of the identity line
- * (bold display name — the @handle when the name is blank — the Premium badge · the `created_at` date) over the content, and a
- * trailing kebab. Without a wire identity (an older-backend body) the avatar + name are omitted gracefully
- * and only the date + content render. The `author_id` UUID is NEVER rendered. The avatar and the name both
- * open the reply author's profile ([onOpenProfile]); the name line carries the stable tag. Menu actions:
- * [onDelete] (non-null iff the reply is the viewer's own), [onBlock] (non-null iff another user's reply with
- * a wire username and a resolved session), and [onReport] (every reply).
+ * One reply as a flat row like the feed's posts (frame 7): the leading shared [LetterAvatar], beside it one column with
+ * the name line ([PostIdentityText], without a handle) over the text, the kebab in the top right corner, and a 1 dp
+ * line below. A blank display name shows the @handle instead. Without a wire identity (an older-backend body) the
+ * avatar + name are omitted gracefully and only the age + content render. The `author_id` UUID is NEVER rendered. The
+ * avatar and the name both open the reply author's profile ([onOpenProfile]); the name line carries the stable tag.
+ * Menu actions: [onDelete] (non-null iff the reply is the viewer's own), [onBlock] (non-null iff another user's reply
+ * with a wire username and a resolved session), and [onReport] (every reply).
  */
 @Composable
 internal fun ReplyRow(
@@ -87,69 +86,66 @@ internal fun ReplyRow(
     onBlock: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onOpenProfile: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val displayName = reply.authorDisplayName.orEmpty()
     val username = reply.authorUsername.orEmpty()
     val hasIdentity = displayName.isNotEmpty() || username.isNotEmpty()
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (hasIdentity) {
-            LetterAvatar(
-                displayName = displayName,
-                username = username,
-                // The name line is the accessible profile target; the avatar is a touch-only alias (one focus stop). Clearing
-                // covers what follows it in the chain, so it stands before the click.
-                modifier = Modifier.clip(CircleShape).clearAndSetSemantics {}.clickable(onClick = onOpenProfile),
-            )
-        }
-        Column(modifier = Modifier.weight(1f).padding(top = 2.dp)) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box {
             Row(
-                modifier =
-                    if (hasIdentity) {
-                        Modifier.clickable(onClick = onOpenProfile).testTag(POST_DETAIL_REPLY_PROFILE_TAG)
-                    } else {
-                        Modifier
-                    },
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (hasIdentity) {
-                    Text(
-                        text = displayName.ifEmpty { stringResource(Res.string.post_card_handle, username) },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (reply.authorIsPremium) PremiumBadgeIcon(size = 14.dp)
-                    Text(
-                        text = stringResource(Res.string.post_card_meta_separator),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // Decorative, so screen readers skip it.
-                        modifier = Modifier.clearAndSetSemantics {},
+                    LetterAvatar(
+                        displayName = displayName,
+                        username = username,
+                        // The name line is the accessible profile target; the avatar is a touch-only alias (one focus stop).
+                        // Clearing covers what follows it in the chain, so it stands before the click.
+                        modifier =
+                            Modifier.padding(top = 10.dp).clip(CircleShape).clearAndSetSemantics {}.clickable(onClick = onOpenProfile),
                     )
                 }
-                Text(
-                    text = relativeAgeLabel(reply.createdAt),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    if (hasIdentity) {
+                        PostIdentityText(
+                            displayName = displayName.ifEmpty { stringResource(Res.string.post_card_handle, username) },
+                            username = null,
+                            createdAtIso = reply.createdAt,
+                            modifier =
+                                Modifier
+                                    .padding(end = 24.dp)
+                                    .clickable(onClick = onOpenProfile)
+                                    .testTag(POST_DETAIL_REPLY_PROFILE_TAG)
+                                    .padding(top = 10.dp),
+                            authorIsPremium = reply.authorIsPremium,
+                        )
+                    } else {
+                        Text(
+                            text = relativeAgeLabel(reply.createdAt),
+                            style = MaterialTheme.typography.rowMeta,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    Text(
+                        text = reply.content,
+                        style = MaterialTheme.typography.rowText,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
             }
-            Text(
-                text = reply.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 2.dp),
+            ReplyActionsMenu(
+                onReport = onReport,
+                onBlock = onBlock,
+                onDelete = onDelete,
+                blockUsername = username,
+                modifier = Modifier.align(Alignment.TopEnd),
             )
         }
-        ReplyActionsMenu(onReport = onReport, onBlock = onBlock, onDelete = onDelete, blockUsername = username)
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }
 
@@ -162,17 +158,15 @@ private fun ReplyActionsMenu(
     onBlock: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     blockUsername: String,
+    modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier = modifier) {
         IconButton(
             onClick = { expanded = true },
             modifier = Modifier.testTag(POST_DETAIL_REPORT_REPLY_TAG),
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_more_vert),
-                contentDescription = stringResource(Res.string.profile_actions_menu_description),
-            )
+            RowKebabIcon()
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (onDelete != null) {
@@ -208,45 +202,15 @@ private fun ReplyActionsMenu(
 
 @Composable
 internal fun RepliesLoading() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CircularProgressIndicator()
-        Text(
-            text = stringResource(Res.string.timeline_loading),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-    }
+    ListLoadingContent(message = stringResource(Res.string.loading), modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
 }
 
 @Composable
 internal fun RepliesEmpty() {
-    Text(
-        text = stringResource(Res.string.post_detail_replies_empty),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
-    )
+    ListMessageContent(message = stringResource(Res.string.post_detail_replies_empty), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
 internal fun RepliesError(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = stringResource(Res.string.signin_error_network),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = 12.dp).testTag(POST_DETAIL_REPLIES_RETRY_TAG)) {
-            Text(text = stringResource(Res.string.cta_retry))
-        }
-    }
+    ListErrorContent(onRetry = onRetry, modifier = Modifier.fillMaxWidth())
 }

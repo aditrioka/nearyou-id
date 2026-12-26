@@ -77,11 +77,15 @@ fun LoadMoreFooter(
  * rendered; for a list whose first items are non-paginated chrome (e.g. the post-detail header + like
  * row), the end-relative threshold still keys correctly off the list tail (the footer is the terminal
  * item).
+ *
+ * Pass [isRefreshing] where a refresh can leave the viewer at the end of the list: a trigger during it is refused by
+ * those guards, and nobody scrolls there again, so the trigger fires once more when the refresh is over.
  */
 @Composable
 fun LoadMoreOnScrollEnd(
     listState: LazyListState,
     threshold: Int = 3,
+    isRefreshing: Boolean = false,
     onLoadMore: () -> Unit,
 ) {
     val shouldLoadMore by remember(listState) {
@@ -93,7 +97,7 @@ fun LoadMoreOnScrollEnd(
             lastVisible >= total - 1 - threshold
         }
     }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
+    LaunchedEffect(shouldLoadMore, isRefreshing) {
+        if (shouldLoadMore && !isRefreshing) onLoadMore()
     }
 }

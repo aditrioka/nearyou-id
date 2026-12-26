@@ -1,16 +1,22 @@
 package id.nearyou.app.screens.timeline
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +32,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -85,6 +92,9 @@ private const val LIMIT_SOFT = "Kamu lagi aktif-aktifnya! Premium membuka akses 
 private const val ACTIVATING = "Pembelianmu berhasil dan Premium sedang diaktifkan. Coba lagi sebentar lagi ya." // premium_activating_body
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…" // timeline_session_redirect (terminal 401)
+private const val OUTSIDE_REGION =
+    "Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. " +
+        "Sementara ini, lihat dulu postingan dari seluruh Indonesia."
 private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
 private const val LAST_POSITION_NOTICE = "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
 private const val RETRY = "Coba lagi"
@@ -147,6 +157,7 @@ class NearbyTimelineScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { deleteBackend.repository }
+                    single { PostChanges() }
                     single<LocationPermissionController> {
                         FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
                     }
@@ -382,6 +393,23 @@ class NearbyTimelineScreenTest {
         }
     }
 
+    // mobile-nearby-timeline § "Outside Indonesia the feed says so and offers Global".
+    @Test
+    fun outsideIndonesia_showsItsOwnCopy_opensGlobal_andPullReFetches() {
+        var seeGlobal = 0
+        installKoin(NearbyTimelineOutcome.OutsideRegion)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen(onSeeGlobal = { seeGlobal++ }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(OUTSIDE_REGION).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            onNodeWithText(SEE_GLOBAL).performClick()
+            assertEquals(1, seeGlobal)
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
+            assertEquals(2, fake.loadInvocationCount)
+        }
+    }
+
     // nearby-missing-position: a page from an older position says so, with cards, the soft limit and no posts.
     private val olderPage =
         NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "OLDER_POST")), null, null, fromLastKnownPosition = true)
@@ -535,33 +563,45 @@ class NearbyTimelineScreenTest {
 
     // ---- mobile-nearby-radius-slider: the 4-position radius control + the Premium upsell ----
 
-    // The radius slider renders on the granted Nearby feed with the 20 km default label.
+    // The feed itself has no radius control: the host's Sekitar tab names the radius and opens the sheet.
     @Test
-    fun radiusSlider_rendersWithDefault20kmLabel() {
+    fun theFeedReportsItsRadius_andShowsTheSliderOnlyInTheSheet() {
         installKoin(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "X")), null, null))
+        val radii = mutableListOf<Int?>()
+        var open by mutableStateOf(false)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertExists()
-            onNodeWithText("20 km").assertExists() // radius_value_km at the default position
+            setContent {
+                KoinContext { NearYouTheme { NearbyTimelineScreen(onRadiusChange = { radii += it }, radiusSheetOpen = open) } }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf<Int?>(20), radii)
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
+            open = true
+            waitForIdle()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assert(hasStateDescription("20 km"))
+            // The four positions and, beside the title, the selected one.
+            listOf("10 km" to 1, "20 km" to 2, "50 km" to 1, "100 km" to 1)
+                .forEach { (label, count) -> onAllNodesWithText(label).assertCountEquals(count) }
         }
     }
 
     // A Free viewer driving the slider to a Premium-only radius → the Premium upsell dialog appears
-    // (the slider snaps back to 20 km). The gate logic itself is covered by RadiusSelectionTest /
+    // (the thumb goes back to 20 km). The gate logic itself is covered by RadiusSelectionTest /
     // NearbyTimelineViewModelTest; here we assert the screen wires the one-shot to the dialog. A
     // not-yet-resolved tier (Resolving) ALSO behaves as Free, so this is robust to the on-entry read timing.
     @Test
     fun radiusSlider_freeViewer_premiumRadius_showsUpsellDialog() {
         installKoin(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "X")), null, null), isPremium = false)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen(radiusSheetOpen = true) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
             // Drive the slider to index 2 (50 km, Premium-only) via the SetProgress semantics action.
             onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(RADIUS_UPSELL_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(RADIUS_UPSELL_DIALOG_TAG).assertExists()
             onNodeWithTag(RADIUS_UPSELL_DIALOG_PREMIUM_TAG).assertExists() // the "Aktifkan Premium" CTA
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assert(hasStateDescription("20 km"))
+            assertEquals(1, fake.loadInvocationCount, "no fetch at 50 km")
         }
     }
 
@@ -571,14 +611,26 @@ class NearbyTimelineScreenTest {
     fun radiusUpsellCta_invokesOnActivatePremiumWithRadiusGate() {
         installKoin(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "X")), null, null), isPremium = false)
         val activated = mutableListOf<PaywallEntry>()
+        var open by mutableStateOf(true)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen(onActivatePremium = { activated += it }) } } }
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        NearbyTimelineScreen(
+                            onActivatePremium = { activated += it },
+                            radiusSheetOpen = open,
+                            onCloseRadiusSheet = { open = false },
+                        )
+                    }
+                }
+            }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(RADIUS_UPSELL_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(RADIUS_UPSELL_DIALOG_PREMIUM_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(RADIUS_UPSELL_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }
             assertEquals(listOf(PaywallEntry.RADIUS_GATE), activated)
+            assertFalse(open, "the sheet does not wait under the paywall")
         }
     }
 
@@ -596,10 +648,12 @@ class NearbyTimelineScreenTest {
             setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             onNodeWithTag(POST_CARD_LIKE_ACTION_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithTag(POST_CARD_LIKE_FILLED_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
+            onNodeWithContentDescription("Suka, 13 suka").assertExists()
             assertEquals(listOf("p1" to false), likeFake.invocations, "the like direction is the card's current state")
         }
     }
@@ -619,6 +673,7 @@ class NearbyTimelineScreenTest {
             onNodeWithText(capDialogBody).assertExists()
             onNodeWithText("Batas harian tercapai").assertExists()
             onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithContentDescription("Suka, 12 suka").assertExists()
             // Tutup clears the one-shot state; the dialog does not re-show on recomposition.
             onNodeWithTag(DAILY_CAP_DIALOG_CLOSE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(DAILY_CAP_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }

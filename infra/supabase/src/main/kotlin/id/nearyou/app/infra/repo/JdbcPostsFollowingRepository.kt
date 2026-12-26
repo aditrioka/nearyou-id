@@ -56,6 +56,8 @@ class JdbcPostsFollowingRepository(
         //    applied (privacy tradeoff; post-replies-v8 design Decision 5).
         //  - `edited_at` via the shared POST_EDITED_AT_SQL fragment (timeline-card-edited-badge):
         //    a one-row post_edits index probe per page row, keyed on the resolved p.id.
+        //  - `like_count` via the shared VISIBLE_LIKE_COUNT_SQL constant (feed-like-count): the number
+        //    GET /likes/count returns, the same for every viewer.
         //
         // Both user_blocks NOT-IN subqueries are required for BlockExclusionJoinRule.
         //
@@ -80,6 +82,7 @@ class JdbcPostsFollowingRepository(
                            p.created_at,
                            (pl.user_id IS NOT NULL) AS liked_by_viewer,
                            c.n AS reply_count,
+                           ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                            $POST_EDITED_AT_SQL AS edited_at
                       FROM visible_posts p
                       JOIN users u ON u.id = p.author_id
@@ -129,6 +132,7 @@ class JdbcPostsFollowingRepository(
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                                 likedByViewer = rs.getBoolean("liked_by_viewer"),
                                 replyCount = rs.getInt("reply_count"),
+                                likeCount = rs.getLong("like_count"),
                                 cityName = rs.getString("city_name"),
                                 imageId = rs.getString("image_id"),
                                 editedAt = rs.getTimestamp("edited_at")?.toInstant(),

@@ -162,6 +162,37 @@ class SignInViewModelTest {
         return viewModel
     }
 
+    @Test
+    fun aSessionEndedByABan_opensOnTheBanAndTheAppealEntry() =
+        runTest(dispatcher) {
+            // The refused refresh stashed the token and the re-route marked the entry as involuntary.
+            val session = AppealSession().apply { set("appeal-tok", SUSPENDED_UNTIL) }
+            val viewModel = vm(pendingReturnDestination = PendingReturnDestination().apply { capture(null) }, appealSession = session)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(SignInErrorBanner.SUSPENDED, viewModel.uiState.value.errorBanner)
+            assertTrue(viewModel.uiState.value.showAppealEntry)
+            assertFalse(viewModel.uiState.value.sessionExpired, "the ban is the reason: no second notice")
+            assertTrue(viewModel.onAppealOpened())
+
+            session.clear() // the appeal flow ended in re-sign-in
+            advanceUntilIdle()
+            viewModel.assertUsableCleanSignIn()
+            assertTrue(viewModel.uiState.value.sessionExpired)
+        }
+
+    @Test
+    fun aSessionEndedByAPermanentBan_opensOnThePermanentCopy() =
+        runTest(dispatcher) {
+            val session = AppealSession().apply { set("appeal-tok", suspendedUntil = null) }
+            val viewModel = vm(pendingReturnDestination = PendingReturnDestination().apply { capture(null) }, appealSession = session)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(SignInErrorBanner.BANNED, viewModel.uiState.value.errorBanner)
+            assertTrue(viewModel.uiState.value.showAppealEntry)
+            assertFalse(viewModel.uiState.value.sessionExpired)
+        }
+
     private fun SignInViewModel.assertUsableCleanSignIn() {
         assertTrue(uiState.value.ctaEnabled, "the initial-state CTA is enabled")
         assertFalse(uiState.value.showAppealEntry, "no stale appeal entry")

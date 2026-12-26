@@ -258,7 +258,7 @@ private const val REASON_MAX = 200
 private const val MSG_INVALID_ID = "Invalid data-export request id."
 private const val MSG_REASON_REQUIRED = "A reason is required."
 private const val MSG_TRIGGER_OK =
-    "Export re-run triggered. The request was processed through the producer pipeline and delivered (in-app notification + email)."
+    "Export re-run triggered. The request was processed through the producer pipeline and delivered (in-app notification)."
 private const val MSG_TRIGGER_FAILED =
     "Export re-run triggered, but processing failed (e.g. object storage unconfigured). The request is marked FAILED; check the logs."
 private const val MSG_NOT_TRIGGERABLE =

@@ -1,5 +1,8 @@
 package id.nearyou.app.post
 
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
+
 /**
  * Orchestrates the `mobile-post-editing` operations: delegates to [PostEditApiClient] (PATCH + history) and
  * [SinglePostApiClient] (the freshness GET) and maps each low-level `*ApiResult` to EXACTLY one member of
@@ -13,6 +16,7 @@ package id.nearyou.app.post
 class PostEditRepository(
     private val editApiClient: PostEditApiClient,
     private val singlePostApiClient: SinglePostApiClient,
+    private val postChanges: PostChanges,
     private val diagnosticLog: (status: Int, errorCode: String?) -> Unit = { _, _ -> },
 ) : PostEditFlow {
     override suspend fun editPost(
@@ -20,7 +24,10 @@ class PostEditRepository(
         content: String,
     ): PostEditOutcome =
         when (val result = editApiClient.editPost(postId, content)) {
-            is EditPostApiResult.Success -> PostEditOutcome.Success(result.content)
+            is EditPostApiResult.Success -> {
+                postChanges.record(PostChange(postId, content = result.content))
+                PostEditOutcome.Success(result.content)
+            }
             is EditPostApiResult.NetworkError -> PostEditOutcome.Network
             is EditPostApiResult.HttpError -> mapEditHttpError(result)
         }
@@ -37,12 +44,17 @@ class PostEditRepository(
         when (val result = singlePostApiClient.fetchPost(postId)) {
             is SinglePostApiResult.Success ->
                 PostRefreshOutcome.Loaded(
-                    result.post.content,
-                    result.post.editedAt,
-                    result.post.isAuthor,
-                    result.post.authorUserId,
-                    result.post.followedByViewer,
-                    result.post.authorIsPremium,
+                    content = result.post.content,
+                    editedAt = result.post.editedAt,
+                    isAuthor = result.post.isAuthor,
+                    authorUserId = result.post.authorUserId,
+                    followedByViewer = result.post.followedByViewer,
+                    authorIsPremium = result.post.authorIsPremium,
+                    likedByViewer = result.post.likedByViewer,
+                    likeCount = result.post.likeCount,
+                    replyCount = result.post.replyCount,
+                    imageUrl = result.post.imageUrl,
+                    cityName = result.post.cityName,
                 )
             // Graceful degradation: a non-200 OR transport failure both leave post-detail on its nav payload.
             SinglePostApiResult.Unavailable -> PostRefreshOutcome.Unavailable

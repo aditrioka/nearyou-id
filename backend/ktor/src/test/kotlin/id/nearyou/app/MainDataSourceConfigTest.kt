@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.config.EnvVarSecretResolver
 import id.nearyou.app.infra.db.DbConfig
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -162,6 +163,51 @@ class MainDataSourceConfigTest : StringSpec({
         Regex("""(?<![A-Z_])DB_(URL|USER|PASSWORD)=""").containsMatchIn(serviceStep) shouldBe false
         serviceStep shouldNotContain "RUN_FLYWAY_ON_STARTUP"
         serviceStep shouldNotContain "MIGRATE_JOB}@"
+    }
+
+    // database-role-separation § "The staging service runs as a least-privilege runtime account" (#710).
+    "deploy-staging runs the service as the API SA, and the provisioning script reads the same slots" {
+        val workflow = java.io.File("../../.github/workflows/deploy-staging.yml").readText()
+        val serviceStep = workflow.substring(workflow.indexOf("gcloud run deploy \"\${SERVICE}\""))
+        // One definition, one use: a later flag or a step-level env would win over these.
+        Regex("""\bAPI_SA: .*""").findAll(workflow).map { it.value }.toList() shouldBe listOf("API_SA: nearyou-api-staging")
+        Regex("""--service-account""").findAll(serviceStep).count() shouldBe 1
+        Regex("""--(update|set)-secrets""").findAll(serviceStep).count() shouldBe 1
+        serviceStep shouldContain "--service-account=\"\${API_SA}@\${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com\""
+
+        val bound =
+            serviceStep.substringAfter("--set-secrets=\"").substringBefore("\"")
+                .split(",").map { it.substringAfter("=").removeSuffix(":latest") }.toSet()
+        val script =
+            ProcessBuilder("bash", "../../dev/scripts/provision-api-sa-staging.sh", "slots")
+                .redirectErrorStream(true).start()
+        val printed = script.inputStream.bufferedReader().readLines()
+        script.waitFor() shouldBe 0
+        printed shouldBe bound.sorted()
+        printed.contains("staging-db-password") shouldBe false
+    }
+
+    // Same section § "An unexpected grant fails the check" and "Revoking too early is refused".
+    "the API SA script checks, grants, revokes and restores as specified, against a stub gcloud" {
+        val script =
+            ProcessBuilder("bash", "../../dev/scripts/test-provision-api-sa-staging.sh")
+                .redirectErrorStream(true).start()
+        val output = script.inputStream.bufferedReader().readText()
+        withClue(output) { script.waitFor() shouldBe 0 }
+    }
+
+    // database-role-separation § "No production deploy exists yet".
+    "no workflow deploys production" {
+        java.io.File("../../.github/workflows").listFiles()!!
+            .filter { "prod" in it.name || "nearyou-prod" in it.readText() }.map { it.name } shouldBe emptyList()
+    }
+
+    "only the API SA script names the default compute SA" {
+        val named =
+            java.io.File("../../dev/scripts").walk()
+                .filter { it.isFile && it.extension == "sh" && "-compute@developer.gserviceaccount.com" in it.readText() }
+                .map { it.name }.toList()
+        named shouldBe listOf("provision-api-sa-staging.sh")
     }
 
     // database-role-separation § "CI connects the suites as main_app": the test lane's env.

@@ -1,21 +1,15 @@
 package id.nearyou.app.screens.referral
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,21 +17,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.referral.ReferralRepository
-import id.nearyou.app.screens.settings.SettingsCenteredMessage
+import id.nearyou.app.screens.settings.SettingsSectionLine
 import id.nearyou.app.screens.settings.SettingsTopBar
 import id.nearyou.app.share.TextSharer
+import id.nearyou.app.ui.components.EndAlignedPair
+import id.nearyou.app.ui.components.ListCenteredMessageState
+import id.nearyou.app.ui.components.ListLoadingState
+import id.nearyou.app.ui.components.ListStateButton
+import id.nearyou.app.ui.components.NearYouSnackbarHost
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.error_generic
+import id.nearyou.resources.generated.resources.ic_cloud_off
 import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.referral_code_copied
 import id.nearyou.resources.generated.resources.referral_code_heading
@@ -49,9 +51,15 @@ import id.nearyou.resources.generated.resources.referral_reward_unlocked
 import id.nearyou.resources.generated.resources.referral_share_action
 import id.nearyou.resources.generated.resources.referral_share_message
 import id.nearyou.resources.generated.resources.referral_title
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.rowSmall
+import id.nearyou.resources.theme.rowText
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+
+/** Test tag on the loading and error states. */
+const val REFERRAL_STATE_TAG: String = "referralState"
 
 /**
  * The Settings › "Undang teman" referral sub-surface (`mobile-referral`). A pushed root-stack overlay
@@ -79,28 +87,21 @@ fun ReferralScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(Res.string.referral_title), onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .background(MaterialTheme.colorScheme.background)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (val state = uiState) {
-                ReferralUiState.Loading -> SettingsCenteredMessage(stringResource(Res.string.loading))
-                ReferralUiState.Error -> {
-                    SettingsCenteredMessage(stringResource(Res.string.error_generic))
-                    Button(
-                        onClick = { viewModel.retry() },
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                ReferralUiState.Loading ->
+                    ListLoadingState(message = stringResource(Res.string.loading), testTag = REFERRAL_STATE_TAG)
+                // The repository does not say whether the network failed, so the general text.
+                ReferralUiState.Error ->
+                    ListCenteredMessageState(
+                        message = stringResource(Res.string.error_generic),
+                        testTag = REFERRAL_STATE_TAG,
+                        icon = Res.drawable.ic_cloud_off,
                     ) {
-                        Text(text = stringResource(Res.string.cta_retry))
+                        ListStateButton(text = stringResource(Res.string.cta_retry), onClick = viewModel::retry)
                     }
-                }
                 is ReferralUiState.Loaded -> {
                     val shareMessage = stringResource(Res.string.referral_share_message, state.inviteCode)
                     ReferralLoadedContent(
@@ -117,84 +118,72 @@ fun ReferralScreen(onBack: () -> Unit) {
     }
 }
 
-/** The loaded body: explainer, the invite code + copy and share actions, progress, and the reward-unlocked state. */
+/** The loaded body: explainer, the code with its copy action, the progress, the claimed reward, and the share action. */
 @Composable
 private fun ReferralLoadedContent(
     state: ReferralUiState.Loaded,
     onCopy: () -> Unit,
     onShare: () -> Unit,
 ) {
-    Text(
-        text = stringResource(Res.string.referral_explainer),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-    Text(
-        text = stringResource(Res.string.referral_code_heading),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-    ) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(
-            text = state.inviteCode,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+            text = stringResource(Res.string.referral_explainer),
+            style = MaterialTheme.typography.rowMeta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),
         )
-    }
-    // Side by side; on separate lines once large text no longer fits. FlowRow wraps on a weighted child's
-    // minimum width, its longest word, which is too late here: IntrinsicSize.Max makes that the whole label.
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val equalWidth = Modifier.weight(1f).width(IntrinsicSize.Max)
-        OutlinedButton(onClick = onCopy, modifier = equalWidth) {
-            Text(text = stringResource(Res.string.referral_copy_action))
+        SettingsSectionLine()
+        EndAlignedPair(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            // One stop for a screen reader: "Kode undanganmu", then the code.
+            Column(modifier = Modifier.semantics(mergeDescendants = true) {}.padding(end = 16.dp)) {
+                Text(
+                    text = stringResource(Res.string.referral_code_heading),
+                    style = MaterialTheme.typography.rowSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = state.inviteCode,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            PillButton(text = stringResource(Res.string.referral_copy_action), onClick = onCopy)
         }
-        Button(onClick = onShare, modifier = equalWidth) {
-            Text(text = stringResource(Res.string.referral_share_action))
-        }
-    }
-
-    Text(
-        text = stringResource(Res.string.referral_progress_heading),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
-    )
-    Text(
-        text = stringResource(Res.string.referral_progress, state.grantedReferrals, state.milestone),
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-
-    if (state.inviterRewardClaimed) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = MaterialTheme.shapes.medium,
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+        EndAlignedPair(
+            modifier = Modifier.semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Text(
+                text = stringResource(Res.string.referral_progress_heading),
+                style = MaterialTheme.typography.rowText.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(end = 16.dp),
+            )
+            Text(
+                text = stringResource(Res.string.referral_progress, state.grantedReferrals, state.milestone),
+                style = MaterialTheme.typography.rowText.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+        if (state.inviterRewardClaimed) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = MaterialTheme.shapes.medium,
             ) {
                 Text(
                     text = stringResource(Res.string.referral_reward_unlocked),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.rowMeta,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(16.dp),
                 )
             }
         }
+        ListStateButton(
+            text = stringResource(Res.string.referral_share_action),
+            onClick = onShare,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }

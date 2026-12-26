@@ -1,14 +1,17 @@
 package id.nearyou.app.appeal
 
+import id.nearyou.app.auth.SignInOutcome
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlin.time.Instant
 
 /**
- * In-memory holder for the limited **appeal token** captured from the sign-in `403` (the banned/suspended
- * path returns `{ error, appeal_token }`). Registered as a Koin `single` so the sign-in handler (write)
- * and the appeal screen's ViewModel (read) share one instance — the `PendingSignupIdentity` precedent.
+ * In-memory holder for the limited **appeal token** captured from a banned/suspended `403` (`{ error,
+ * appeal_token, suspended_until }`), at sign-in or when the server refuses to refresh a live session.
+ * Registered as a Koin `single` so those writers, the sign-in screen and the appeal screen's ViewModel
+ * (readers) share one instance — the `PendingSignupIdentity` precedent.
  *
  * **Security:** the appeal token is a credential, so — exactly like the verified `id_token` in
  * `PendingSignupIdentity` — it MUST NOT live on a `NavKey` (the Nav3 back stack is serialized to disk on
@@ -22,21 +25,30 @@ import kotlinx.coroutines.flow.map
  * or a sign-in re-check replaces that state (#648).
  */
 class AppealSession {
-    private val appealToken = MutableStateFlow<String?>(null)
+    private class Held(val token: String, val ban: SignInOutcome.Banned)
+
+    private val held = MutableStateFlow<Held?>(null)
 
     /** Whether a token is held. A drop to `false` = the appeal flow ended in re-sign-in (#581). */
-    val isHeld: Flow<Boolean> = appealToken.map { it != null }.distinctUntilChanged()
+    val isHeld: Flow<Boolean> = held.map { it != null }.distinctUntilChanged()
 
-    /** Stores the limited appeal token, set by the sign-in handler on the banned/suspended `403`. */
-    fun set(token: String) {
-        appealToken.value = token
+    /** The ban the held token belongs to: the state a new sign-in screen starts in while a token is held. */
+    val ban: SignInOutcome.Banned? get() = held.value?.ban
+
+    /** Stores the limited appeal token of a banned/suspended `403`, from a sign-in or from a refused refresh.
+     *  [suspendedUntil] is `null` for a permanent ban. */
+    fun set(
+        token: String,
+        suspendedUntil: Instant? = null,
+    ) {
+        held.value = Held(token, SignInOutcome.Banned(suspendedUntil))
     }
 
     /** Non-clearing read — the held appeal token, or `null` (process death / not on the banned path / cleared). */
-    fun peek(): String? = appealToken.value
+    fun peek(): String? = held.value?.token
 
     /** Drops the held token. Idempotent. */
     fun clear() {
-        appealToken.value = null
+        held.value = null
     }
 }

@@ -281,7 +281,12 @@ For the **five types written by `chat-message-notification`** (the sixth written
 
 Excerpts and previews SHALL be the first 80 code points of the source content (post content for `post_liked`, reply content for `post_replied`, chat message content for `chat_message`), taken at emit time. The excerpt / preview MUST NOT be regenerated on read; subsequent edits to the source content do NOT update the already-written `body_data`.
 
-For `chat_message` specifically, `preview` SHALL be JSON `null` when the source `chat_messages.content` is `NULL` (an embedded-only message — schema-permitted per [`docs/05-Implementation.md:1285`](../../../../../docs/05-Implementation.md)). `null` is the canonical signal for "no text to preview"; mobile UI is responsible for rendering a localized fallback (e.g., "Sent a post") via Compose Multiplatform Resources.
+Two exceptions apply on read, both for text that was removed or hidden after the emit. In both, the row stays in the list with its other fields and its other `body_data` keys, the stored `body_data` is not rewritten, and a push that was already sent is not recalled.
+
+- Once an admin has redacted a chat message (`chat_messages.redacted_at` is set), `GET /api/v1/notifications` SHALL return that message's `chat_message` row with `preview` JSON `null`.
+- Once a reply is deleted (`post_replies.deleted_at` is set, or the row is no longer stored), and while moderation hides it (`post_replies.is_auto_hidden = TRUE`), `GET /api/v1/notifications` SHALL return its `post_replied` row with `reply_excerpt` JSON `null`. The same applies while the reply's author has no visible identity for the recipient (§ "List items carry a block- and shadow-ban-safe actor identity"): the author's account is deleted or shadow-banned, or either of the two has blocked the other. When moderation restores the reply, or the author is visible to the recipient again, the excerpt is returned again.
+
+For `chat_message` specifically, `preview` SHALL be JSON `null` when the source `chat_messages.content` is `NULL` (an embedded-only message — schema-permitted per [`docs/05-Implementation.md:1285`](../../../../../docs/05-Implementation.md)). `null` is the canonical signal for "no text to preview"; mobile UI is responsible for rendering a localized fallback (e.g., "Sent a post") via Compose Multiplatform Resources. Since `null` can also mean that the message was redacted, the fallback MUST NOT claim that a post was sent unless the client knows that it was.
 
 The `chat_message` `body_data` SHALL NOT carry `embedded_post_id`, `embedded_post_snapshot`, or `embedded_post_edit_id` keys (those are owned by the future `chat-embedded-posts` change and are out of scope for `chat-message-notification`). Forward-compat: future changes MAY add keys to `chat_message` body_data, but this change ships exactly the two-key shape `{conversation_id, preview}`.
 
@@ -317,10 +322,30 @@ The `chat_message` `body_data` SHALL NOT carry `embedded_post_id`, `embedded_pos
 - **WHEN** Bob likes Alice's post (excerpt captured) AND Alice later edits the post via the Premium edit feature
 - **THEN** the `notifications.body_data.post_excerpt` on the already-written row is unchanged
 
-#### Scenario: chat_message preview frozen at emit (later redaction does not mutate notification)
-- **GIVEN** Bob successfully sent "halo Alice" to Alice in conversation X; the resulting notification row has `body_data.preview = "halo Alice"`; an admin later redacts the message via the shipped `admin-chat-message-redaction` capability's `POST /admin/chat-messages/{id}/redact` (simulated in test by a direct UPDATE on `chat_messages` setting `redacted_at` and clearing `content`)
+#### Scenario: chat_message preview frozen at emit (later content change does not mutate notification)
+- **GIVEN** Bob successfully sent "halo Alice" to Alice in conversation X; the resulting notification row has `body_data.preview = "halo Alice"`; `chat_messages.content` is later changed without a redaction
 - **WHEN** Alice subsequently queries `GET /api/v1/notifications`
-- **THEN** the returned `body_data.preview` for the original `chat_message` notification row is still `"halo Alice"` (frozen at emit time, not regenerated on read)
+- **THEN** the returned `body_data.preview` is still `"halo Alice"` (frozen at emit time, not regenerated on read)
+
+#### Scenario: chat_message preview is null once the message is redacted
+- **GIVEN** the same notification row; an admin later redacts the message via the `admin-chat-message-redaction` capability's `POST /admin/chat-messages/{id}/redact` (simulated in test by a direct UPDATE of `redacted_at` and `redacted_by`)
+- **WHEN** Alice subsequently queries `GET /api/v1/notifications`
+- **THEN** the row is still in the list with the same `conversation_id` AND its `body_data.preview` is JSON `null`
+
+#### Scenario: post_replied excerpt is null once the reply is deleted
+- **GIVEN** Bob replied "ayo ketemu" to Alice's post; the notification row has `body_data.reply_excerpt = "ayo ketemu"`; Bob later deletes the reply
+- **WHEN** Alice subsequently queries `GET /api/v1/notifications`
+- **THEN** the row is still in the list with the same `reply_id` AND its `body_data.reply_excerpt` is JSON `null` AND the stored `body_data` is unchanged
+
+#### Scenario: post_replied excerpt is null while moderation hides the reply
+- **GIVEN** Bob replied "ayo ketemu" to Alice's post; the notification row has `body_data.reply_excerpt = "ayo ketemu"`; the reply is later hidden (`is_auto_hidden = TRUE`)
+- **WHEN** Alice queries `GET /api/v1/notifications` while the reply is hidden, and again after moderation restores it
+- **THEN** the row is in the list both times; its `body_data.reply_excerpt` is JSON `null` the first time AND "ayo ketemu" the second time
+
+#### Scenario: post_replied excerpt is null while the reply's author is masked
+- **GIVEN** Bob replied "ayo ketemu" to Alice's post; the notification row has `body_data.reply_excerpt = "ayo ketemu"`; afterwards Bob deletes their account, OR Bob is shadow-banned, OR Alice blocks Bob, OR Bob blocks Alice
+- **WHEN** Alice queries `GET /api/v1/notifications`
+- **THEN** the row is still in the list with the same `reply_id` AND its `body_data.reply_excerpt` is JSON `null` AND the stored `body_data` is unchanged
 
 ### Requirement: chat_message_redacted emit site and body_data shape
 

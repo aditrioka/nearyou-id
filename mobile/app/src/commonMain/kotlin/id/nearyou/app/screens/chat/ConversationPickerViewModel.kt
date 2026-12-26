@@ -131,6 +131,7 @@ class ConversationPickerViewModel(
     fun shareTo(row: ConversationRow) {
         if (_sharing.value) return
         _sharing.value = true
+        _shareResult.value = null // The same failure again is a new message, and the old one must not clear this share's result.
         viewModelScope.launch {
             try {
                 _shareResult.value =

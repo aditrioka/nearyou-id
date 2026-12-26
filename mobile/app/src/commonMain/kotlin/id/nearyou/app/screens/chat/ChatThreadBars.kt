@@ -6,25 +6,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,17 +32,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.PillTextField
 import id.nearyou.app.ui.components.PremiumBadgeIcon
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_account_deleted
@@ -63,73 +67,86 @@ import id.nearyou.resources.generated.resources.profile_block_action
 import id.nearyou.resources.generated.resources.profile_report_action
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.theme.locationPin
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
+/** The two header lines need 35 dp at normal text and the bar is 48 dp at every size, so they stop growing here. */
+private const val HEADER_MAX_FONT_SCALE = 1.35f
+
 /**
- * The frame-5 partner header: an M3 TopAppBar (its own status-bar inset — this overlay owns its Scaffold, 06-#4)
- * with the shared back arrow, then the partner [LetterAvatar] (32dp) + bold display name and [PremiumBadgeIcon]
- * over the subtitle: the pin and the partner's [ThreadHeader.city] when there is one (frame 5 `.st`, no distance), else
- * the `@username`. The deleted / shadow-banned mask ([isMaskedPartner]: the backend `akun_dihapus` placeholder, or a
- * blank name) renders the `chat_account_deleted` label with no subtitle and no badge.
+ * The frame-5 partner header: the shared [NearYouTopBar] with the back arrow, then the partner [LetterAvatar] (32dp) +
+ * bold display name and [PremiumBadgeIcon] over the subtitle: the pin and the partner's [ThreadHeader.city] when there is
+ * one (no distance), else the `@username`. The deleted / shadow-banned mask ([isMaskedPartner]: the backend
+ * `akun_dihapus` placeholder, or a blank name) renders the `chat_account_deleted` label with no subtitle and no badge.
  *
  * While [ThreadHeader.hasMenu] is set, the actions slot holds the profile's kebab ("Opsi lainnya") with "Lihat profil",
  * "Blokir @username" and "Laporkan" (`chat-thread-header-menu`); [reportOnly] leaves only "Laporkan" after a block.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatThreadTopBar(
     header: ThreadHeader,
     reportOnly: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onViewProfile: () -> Unit,
     onBlock: () -> Unit,
     onReport: () -> Unit,
 ) {
     val masked = isMaskedPartner(header.username, header.displayName)
     val name = if (masked) stringResource(Res.string.chat_account_deleted) else header.displayName
-    TopAppBar(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column {
+        NearYouTopBar(
+            modifier = Modifier.testTag(CHAT_THREAD_TOP_BAR_TAG),
+            navigationIcon = {
+                if (onBack != null) BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CHAT_THREAD_BACK_TAG))
+            },
+            actions = {
+                if (header.hasMenu) {
+                    ChatThreadMenu(
+                        username = header.username,
+                        reportOnly = reportOnly,
+                        onViewProfile = onViewProfile,
+                        onBlock = onBlock,
+                        onReport = onReport,
+                    )
+                }
+            },
+        ) {
+            val density = LocalDensity.current
+            val capped = Density(density.density, minOf(density.fontScale, HEADER_MAX_FONT_SCALE))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LetterAvatar(displayName = name, username = header.username, modifier = Modifier.size(32.dp))
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (header.isPremium && !masked) PremiumBadgeIcon(modifier = Modifier.testTag(CHAT_THREAD_PREMIUM_BADGE_TAG))
+                CompositionLocalProvider(LocalDensity provides capped) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.rowText,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (header.isPremium && !masked) {
+                                PremiumBadgeIcon(modifier = Modifier.testTag(CHAT_THREAD_PREMIUM_BADGE_TAG), size = 14.dp)
+                            }
+                        }
+                        if (!masked) ChatThreadSubtitle(username = header.username, city = header.city)
                     }
-                    if (!masked) ChatThreadSubtitle(username = header.username, city = header.city)
                 }
             }
-        },
-        navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CHAT_THREAD_BACK_TAG)) },
-        actions = {
-            if (header.hasMenu) {
-                ChatThreadMenu(
-                    username = header.username,
-                    reportOnly = reportOnly,
-                    onViewProfile = onViewProfile,
-                    onBlock = onBlock,
-                    onReport = onReport,
-                )
-            }
-        },
-    )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+    }
 }
 
-/** Frame 5 `.st`: a 13dp filled pin in `locationPin`, 4dp gap, the city in `bodySmall`; the handle when no city. */
+/** The header's second line: a 12dp filled pin in `locationPin` and the city, or the handle when there is no city. */
 @Composable
 private fun ChatThreadSubtitle(
     username: String,
     city: String?,
 ) {
-    val style = MaterialTheme.typography.bodySmall
+    val style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     if (city == null) {
         Text(
@@ -143,14 +160,14 @@ private fun ChatThreadSubtitle(
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.testTag(CHAT_THREAD_CITY_TAG),
     ) {
         Icon(
             painter = painterResource(Res.drawable.ic_post_location),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.locationPin,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(12.dp),
         )
         Text(text = city, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -259,7 +276,7 @@ internal fun PendingEmbedPreview(
     snapshot: EmbeddedPostSnapshot,
     onDismiss: () -> Unit,
 ) {
-    // Frame 5 `.chatinput.column`: 10dp top / 12dp side inset; the input row's own 10dp top padding is the 10dp gap.
+    // 10dp top / 12dp side inset; the input's own 4dp top padding is the gap below.
     Box(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag(CHAT_THREAD_PENDING_EMBED_TAG)) {
         EmbeddedPostCard(snapshot = snapshot, isDeleted = false, editedSinceShared = false, onTap = null)
         val description = stringResource(Res.string.cta_close)
@@ -292,6 +309,7 @@ internal fun PendingEmbedPreview(
     }
 }
 
+/** The frame-5 input: one pill with the send button inside it, at its lower end while the draft has several lines. */
 @Composable
 internal fun ChatInputBar(
     input: String,
@@ -300,39 +318,31 @@ internal fun ChatInputBar(
     sending: Boolean,
     onSend: () -> Unit,
 ) {
-    // Frame 5 input row (the frame-7 composer idiom, PostDetailComposer): a borderless surfaceContainerHigh pill
-    // field + a filled circular send button, 10dp apart, 12/10 padding.
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextField(
-            value = input,
-            onValueChange = onInputChange,
-            placeholder = { Text(text = stringResource(Res.string.chat_thread_input_placeholder)) },
-            // Bounded: a long draft scrolls inside the field instead of growing the bottom bar over the thread.
-            maxLines = 5,
-            shape = MaterialTheme.shapes.extraLarge,
-            colors =
-                TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            modifier = Modifier.weight(1f).testTag(CHAT_THREAD_INPUT_TAG),
-        )
-        FilledIconButton(
-            onClick = onSend,
-            enabled = canSend && !sending,
-            modifier = Modifier.size(48.dp).testTag(CHAT_THREAD_SEND_TAG),
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_send_filled),
-                contentDescription = stringResource(Res.string.chat_send),
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
+    PillTextField(
+        value = input,
+        onValueChange = onInputChange,
+        placeholder = stringResource(Res.string.chat_thread_input_placeholder),
+        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 6.dp).testTag(CHAT_THREAD_INPUT_TAG),
+        // Bounded: a long draft scrolls inside the field instead of growing the bottom bar over the thread.
+        maxLines = 5,
+        leading = { Spacer(Modifier.width(14.dp)) },
+        trailing = {
+            IconButton(
+                onClick = onSend,
+                enabled = canSend && !sending,
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                modifier = Modifier.align(Alignment.Bottom).size(48.dp).testTag(CHAT_THREAD_SEND_TAG),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_send_filled),
+                    contentDescription = stringResource(Res.string.chat_send),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+    )
 }

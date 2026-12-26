@@ -101,7 +101,7 @@ class HomeTabHostFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(TAB_NEARBY).assertExists()
+            onNodeWithText(TAB_NEARBY, substring = true).assertExists()
             onNodeWithText(TAB_FOLLOWING).assertExists()
             onNodeWithText(TAB_GLOBAL).assertExists()
         }

@@ -26,6 +26,7 @@ data class NearbyTimelinePost(
     val createdAt: String,
     val likedByViewer: Boolean,
     val replyCount: Int,
+    val likeCount: Int?,
     // image-attached-posts: the public image delivery URL (null = text-only). NOT PII (coordinate-free).
     val imageUrl: String?,
     // timeline-card-edited-badge: the most recent edit (ISO-8601), null = never edited. NOT PII.
@@ -44,6 +45,7 @@ private fun NearbyPostDto.toUi(): NearbyTimelinePost =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )
@@ -62,11 +64,19 @@ sealed interface NearbyTimelineUiState {
      *  content (that keeps rendering [Content]; the refresh indicator is the `PullToRefreshBox` only). */
     data object Loading : NearbyTimelineUiState
 
+    /**
+     * `Loaded`, non-empty posts. The screen draws [Content] and [SoftLimit] as ONE list: with a branch for each, a
+     * reload that crosses the soft cap would start a new list at the top (keep-section-position).
+     */
+    sealed interface WithPosts : NearbyTimelineUiState {
+        val posts: List<NearbyTimelinePost>
+    }
+
     /** `Loaded`, non-empty posts, no soft upsell → the post-card list. */
     data class Content(
-        val posts: List<NearbyTimelinePost>,
+        override val posts: List<NearbyTimelinePost>,
         override val fromLastKnownPosition: Boolean = false,
-    ) : NearbyTimelineUiState
+    ) : WithPosts
 
     /** `Loaded`, empty posts, no `upsell` → the sparse-area copy. */
     data class Empty(override val fromLastKnownPosition: Boolean = false) : NearbyTimelineUiState
@@ -76,12 +86,15 @@ sealed interface NearbyTimelineUiState {
 
     /** `Loaded`, non-empty posts, `upsell.soft` → the post list PLUS a non-blocking soft-cap banner. */
     data class SoftLimit(
-        val posts: List<NearbyTimelinePost>,
+        override val posts: List<NearbyTimelinePost>,
         override val fromLastKnownPosition: Boolean = false,
-    ) : NearbyTimelineUiState
+    ) : WithPosts
 
     /** `PositionUnavailable` → the missing-position copy + a retry control (NOT the network copy). */
     data object PositionUnavailable : NearbyTimelineUiState
+
+    /** `OutsideRegion` → its own copy + "Lihat Global" (a retry from the same place cannot help). */
+    data object OutsideRegion : NearbyTimelineUiState
 
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */
     data object Error : NearbyTimelineUiState
@@ -103,7 +116,7 @@ sealed interface NearbyTimelineUiState {
  * - initial load (or not-yet-loaded) ⇒ [Loading].
  * - `Loaded` empty + `upsell.hard` ⇒ [HardLimit]; `Loaded` empty otherwise ⇒ [Empty] (distinct copy).
  * - `Loaded` non-empty + `upsell.soft` ⇒ [SoftLimit]; `Loaded` non-empty otherwise ⇒ [Content].
- * - `PositionUnavailable` ⇒ [PositionUnavailable].
+ * - `PositionUnavailable` ⇒ [PositionUnavailable]; `OutsideRegion` ⇒ [OutsideRegion].
  * - `NetworkError` / `Error` ⇒ [Error]; `SessionExpired` ⇒ [SessionRedirect] (neutral, no retry).
  *
  * [deletedPostIds] (`mobile-post-deletion`) are filtered out at projection time; the hourly-cap copy is
@@ -128,6 +141,7 @@ fun nearbyTimelineUiState(
             }
         }
         NearbyTimelineOutcome.PositionUnavailable -> NearbyTimelineUiState.PositionUnavailable
+        NearbyTimelineOutcome.OutsideRegion -> NearbyTimelineUiState.OutsideRegion
         NearbyTimelineOutcome.NetworkError, NearbyTimelineOutcome.Error -> NearbyTimelineUiState.Error
         NearbyTimelineOutcome.SessionExpired -> NearbyTimelineUiState.SessionRedirect
     }

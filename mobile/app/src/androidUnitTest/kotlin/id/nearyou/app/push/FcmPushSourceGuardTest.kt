@@ -139,6 +139,12 @@ class FcmPushSourceGuardTest {
         assertTrue(tracked.isBlank(), "no GoogleService-Info.plist may be tracked before the apple-paid lane (#258): $tracked")
     }
 
+    // The prompt belongs to the chat thread (`mobile-chat` § "First-message notification-permission prompt").
+    @Test
+    fun iosProvider_neverAsksForThePermission() {
+        assertFalse(iosProvider.contains("requestAuthorization"), "getting a token must not prompt")
+    }
+
     // ---- token confidentiality: no-token-in-logs ----
 
     @Test

@@ -87,7 +87,7 @@ class NotificationsUiStateTest {
     }
 
     @Test
-    fun `flip deadline date is projected only for privacy_flip_warning and tolerates a missing key`() {
+    fun `the copy date is projected only for the types that name one and tolerates a missing key`() {
         val withDeadline =
             fakeNotification(
                 id = "a",
@@ -101,16 +101,27 @@ class NotificationsUiStateTest {
                 type = "post_liked",
                 bodyData = buildJsonObject { put("privacy_flip_scheduled_at", "2026-07-14T10:31:00Z") },
             )
+        val usernameRelease =
+            fakeNotification(
+                id = "d",
+                type = "username_release_scheduled",
+                bodyData =
+                    buildJsonObject {
+                        put("old_username", "nama_lama")
+                        put("released_at", "2027-01-23T10:44:33.171095Z")
+                    },
+            )
         val rows =
             assertIs<NotificationsUiState.Content>(
                 notificationsUiState(
-                    NotificationsOutcome.Loaded(listOf(withDeadline, noDeadline, otherType), null),
+                    NotificationsOutcome.Loaded(listOf(withDeadline, noDeadline, otherType, usernameRelease), null),
                     isInitialLoad = false,
                 ),
             ).rows
-        assertEquals("2026-07-14", rows.first { it.id == "a" }.flipDeadlineDate)
-        assertNull(rows.first { it.id == "b" }.flipDeadlineDate, "a missing deadline yields the dateless fallback")
-        assertNull(rows.first { it.id == "c" }.flipDeadlineDate, "the deadline projects for privacy_flip_warning only")
+        assertEquals("2026-07-14T10:31:00Z", rows.first { it.id == "a" }.copyDateIso)
+        assertNull(rows.first { it.id == "b" }.copyDateIso, "a missing date yields the dateless fallback")
+        assertNull(rows.first { it.id == "c" }.copyDateIso, "a type whose copy names no date carries none")
+        assertEquals("2027-01-23T10:44:33.171095Z", rows.first { it.id == "d" }.copyDateIso)
     }
 
     @Test
@@ -158,6 +169,11 @@ class NotificationsUiStateTest {
         assertEquals("bob_x", rows.getValue("blank").actorName)
         assertNull(rows.getValue("allBlank").actorName, "blank username is not a name either")
         assertNull(rows.getValue("none").actorName, "no identity (system / masked actor) → generic copy")
+        assertEquals(
+            listOf("bob_x", "bob_x", null, null),
+            listOf("both", "blank", "none", "allBlank").map { rows.getValue(it).actorUsername },
+            "the handle picks the avatar's color",
+        )
     }
 
     @Test

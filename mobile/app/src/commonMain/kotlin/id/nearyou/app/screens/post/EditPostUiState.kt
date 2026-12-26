@@ -28,11 +28,12 @@ data class EditPostUiState(
  *  `409 edit_window_expired` on submit). */
 const val EDIT_WINDOW_MILLIS: Long = 30L * 60L * 1000L
 
-/** Pure: is [nowEpochMillis] within [EDIT_WINDOW_MILLIS] after [createdAtEpochMillis] (and not before it)? */
+/** Pure: is [nowEpochMillis] at most [EDIT_WINDOW_MILLIS] after [createdAtEpochMillis]? `createdAt` is the server's
+ *  time, so a phone clock that runs behind reads as "before creation" right after posting: that is a fresh post. */
 fun isWithinEditWindow(
     createdAtEpochMillis: Long,
     nowEpochMillis: Long,
-): Boolean = (nowEpochMillis - createdAtEpochMillis) in 0..EDIT_WINDOW_MILLIS
+): Boolean = nowEpochMillis - createdAtEpochMillis <= EDIT_WINDOW_MILLIS
 
 /** The distinct non-premium edit failures, each → one inline Bahasa Indonesia message on the editor. */
 enum class EditPostError {

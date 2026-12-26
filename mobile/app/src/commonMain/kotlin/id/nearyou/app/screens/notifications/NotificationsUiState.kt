@@ -2,7 +2,6 @@ package id.nearyou.app.screens.notifications
 
 import id.nearyou.app.notifications.NotificationDto
 import id.nearyou.app.notifications.NotificationsOutcome
-import id.nearyou.app.ui.components.localDateLabel
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,15 +12,15 @@ import kotlinx.serialization.json.JsonPrimitive
  * `LazyColumn` key + the mark-read target), the raw [type] wire string (the row composable maps it to
  * type-keyed `stringResource` copy), a [read] flag derived from `read_at`, and an optional non-PII
  * [excerpt] pulled from `body_data`. There is deliberately NO `actorUserId` and NO `targetId`, so the
- * rendered state STRUCTURALLY cannot leak either UUID (design D4). [flipDeadlineDate] is set ONLY for
- * `privacy_flip_warning` rows (follow-up #343): the device-local date of `body_data.privacy_flip_scheduled_at`,
- * rendered into the type copy so the 72h privacy-downgrade deadline is explicit. [appealDecision] is set ONLY
- * for `appeal_decided` rows (#390): the raw `body_data.decision` string (`approved` / `rejected`), keying the
+ * rendered state STRUCTURALLY cannot leak either UUID (design D4). [copyDateIso] is set ONLY for the types
+ * whose copy names a date ([COPY_DATE_KEYS]): when the profile turns public, or when the old username is released.
+ * [appealDecision] is set ONLY for `appeal_decided` rows (#390): the raw `body_data.decision` string (`approved` / `rejected`), keying the
  * row copy; null when absent or non-string (→ the neutral appeal copy). [actorName] is the actor's
  * display string (notification-actor-identity): the display name, else the username, else null (system row
- * or an actor the backend masked) → the generic "Seseorang …" copy. A display string, never the UUID.
+ * or an actor the backend masked) → the generic "Seseorang …" copy and no avatar. [actorUsername] is the actor's handle,
+ * which picks the avatar's color. Both are display strings, never the UUID.
  * [createdAt] is the raw ISO instant, rendered as the row's relative-age time label; [iconKind] keys the row's type icon
- * container (mockup frame 4).
+ * (mockup frame 4).
  */
 data class NotificationRow(
     val id: String,
@@ -29,17 +28,16 @@ data class NotificationRow(
     val read: Boolean,
     val createdAt: String,
     val excerpt: String?,
-    val flipDeadlineDate: String? = null,
+    val copyDateIso: String? = null,
     val appealDecision: String? = null,
     val actorName: String? = null,
+    val actorUsername: String? = null,
     val iconKind: NotificationIconKind = NotificationIconKind.GENERIC,
 )
 
 /**
- * The type icon family of a notification row (mockup frame 4 `.nicon`): the glyph + container colour the row
- * renders. Frame 4 fixes the five social / moderation families (like → coral, reply → primary, follow →
- * secondary, chat → tertiary, auto-hide → warning) plus the amber premium one; the remaining emitted system
- * types join the nearest family, and anything else (incl. unknown future types) is [GENERIC].
+ * The type icon family of a notification row (mockup frame 4): the glyph + colour the row renders. The
+ * remaining emitted system types join the nearest family, and anything else (incl. unknown future types) is [GENERIC].
  */
 enum class NotificationIconKind { LIKE, REPLY, FOLLOW, CHAT, HIDDEN, MODERATION, PRIVACY, PREMIUM, GENERIC }
 
@@ -72,17 +70,23 @@ private fun extractExcerpt(bodyData: JsonElement): String? {
     return null
 }
 
-/** `privacy_flip_warning` only: the device-local date of `body_data.privacy_flip_scheduled_at`, via the
- *  shared [localDateLabel]. Null for every other type and for an absent/non-string/blank value, in which
- *  case the row falls back to the dateless `notif_privacy_flip_warning_soon` copy (no crash). */
-private fun extractFlipDeadlineDate(
+/** The types whose copy names a date, and the `body_data` key that carries its instant. */
+private val COPY_DATE_KEYS =
+    mapOf(
+        "privacy_flip_warning" to "privacy_flip_scheduled_at",
+        "username_release_scheduled" to "released_at",
+    )
+
+/** The instant the row copy renders as a date. Null for every type outside [COPY_DATE_KEYS] and for an
+ *  absent/non-string/blank value, in which case the row falls back to its dateless `_soon` copy (no crash). */
+private fun extractCopyDate(
     type: String,
     bodyData: JsonElement,
 ): String? {
-    if (type != "privacy_flip_warning") return null
-    val primitive = (bodyData as? JsonObject)?.get("privacy_flip_scheduled_at") as? JsonPrimitive ?: return null
+    val key = COPY_DATE_KEYS[type] ?: return null
+    val primitive = (bodyData as? JsonObject)?.get(key) as? JsonPrimitive ?: return null
     if (!primitive.isString) return null
-    return localDateLabel(primitive.content).takeIf { it.isNotBlank() }
+    return primitive.content.takeIf { it.isNotBlank() }
 }
 
 /** `appeal_decided` only: the string `body_data.decision`, else null. */
@@ -103,9 +107,10 @@ private fun NotificationDto.toRow(): NotificationRow =
         createdAt = createdAt,
         // body_data excerpt only (post/reply text or chat preview) — NEVER actor_user_id / target_id.
         excerpt = extractExcerpt(bodyData),
-        flipDeadlineDate = extractFlipDeadlineDate(type, bodyData),
+        copyDateIso = extractCopyDate(type, bodyData),
         appealDecision = extractAppealDecision(type, bodyData),
         actorName = actorDisplayName?.takeIf { it.isNotBlank() } ?: actorUsername?.takeIf { it.isNotBlank() },
+        actorUsername = actorUsername?.takeIf { it.isNotBlank() },
         iconKind = notificationIconKind(type),
     )
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -72,15 +73,16 @@ fun avatarTone(username: String): AvatarTone {
 
 /**
  * The circular letter avatar: [avatarInitials] of [displayName] centered on the [avatarTone]
- * container of [username]. Carries no tap handling of its own — hosts that make the identity a
- * profile entry (feed cards, the post-detail header/reply rows) put the clickable on the
- * enclosing identity row, not on the avatar.
+ * container of [username]. Carries no tap handling of its own: a host that makes the identity a
+ * profile entry adds it.
  */
 @Composable
 fun LetterAvatar(
     displayName: String,
     username: String,
     modifier: Modifier = Modifier,
+    // Mockup avatar glyph is bold (700) at the titleSmall size; a larger circle passes a larger style.
+    initialsStyle: TextStyle = MaterialTheme.typography.titleSmall,
 ) {
     val initials = remember(displayName) { avatarInitials(displayName) }
     val tone = remember(username) { avatarTone(username) }
@@ -107,8 +109,7 @@ fun LetterAvatar(
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
                 Text(
                     text = initials,
-                    // Mockup avatar glyph is bold (700) at the titleSmall size.
-                    style = MaterialTheme.typography.titleSmall,
+                    style = initialsStyle,
                     fontWeight = FontWeight.Bold,
                     color = content,
                 )

@@ -12,10 +12,15 @@
 <div id="ff-content">
 {% include "outcome-message.peb" %}
 
-{% if not writeAvailable %}
+{% if readFailed %}
+    <div class="banner warn">{{ icon("warning") }}
+        <span>Remote Config could not be read, so the current values are unknown and editing is off.
+        Reload to try again; the server log has the reason (<code>remote_config_get</code>).</span>
+    </div>
+{% elseif not writeAvailable %}
     <div class="banner warn">{{ icon("warning") }}
         <span>Writes unavailable — the Remote Config write role is not configured on this admin service.
-        Showing current state read-only; ask the operator to grant the Remote Config write role.</span>
+        The current values are not shown; ask the operator to grant the Remote Config write role.</span>
     </div>
 {% endif %}
 
@@ -41,7 +46,7 @@
                     {% endif %}
                 </td>
                 <td class="ff-control">
-                    {% if writeAvailable %}
+                    {% if canWrite %}
                         <form class="ff-form"
                               action="/admin/feature-flags/{{ f.key }}"
                               method="POST"
@@ -100,6 +105,8 @@
 
 <div class="banner warn">{{ icon("warning") }}
     <span>Each change: confirm + reason → audit log (<code>feature_flag_toggled</code>) + the {{ cap }}/hour rate limit.
+    A change takes effect within 30 seconds; <code>perspective_api_enabled</code>, <code>moderation_match_threshold</code>
+    and the word lists take up to 5 minutes.
     Security-touching flags (e.g. <code>attestation_mode</code>) require owner/admin.</span>
 </div>
 </div>

@@ -226,6 +226,7 @@ class AuthRepositoryTest {
                 }
             assertEquals(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), repo.signInWithGoogle())
             assertEquals("appeal-tok-1", session.peek(), "the limited appeal token is stashed for the appeal screen")
+            assertEquals(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), session.ban, "a new sign-in screen starts on it")
         }
 
     @Test

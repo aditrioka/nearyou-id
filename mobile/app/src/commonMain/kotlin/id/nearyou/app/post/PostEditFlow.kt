@@ -82,7 +82,9 @@ sealed interface EditHistoryOutcome {
  * null on an older-backend body, which simply hides the post-header block affordance. [Loaded.followedByViewer]
  * (post-detail-follow-and-self-avatar) is whether the viewer follows the author; null on an older-backend body,
  * which hides the post-header follow toggle. [Loaded.authorIsPremium] (content-author-premium) is null on an
- * older-backend body, and the header then keeps the badge state it already has.
+ * older-backend body, and the header then keeps the badge state it already has. The same goes for
+ * [Loaded.likedByViewer], [Loaded.likeCount], [Loaded.replyCount], [Loaded.imageUrl] (shared-post-detail-state) and
+ * [Loaded.cityName]: null keeps what is shown.
  */
 sealed interface PostRefreshOutcome {
     data class Loaded(
@@ -92,6 +94,11 @@ sealed interface PostRefreshOutcome {
         val authorUserId: String? = null,
         val followedByViewer: Boolean? = null,
         val authorIsPremium: Boolean? = null,
+        val likedByViewer: Boolean? = null,
+        val likeCount: Int? = null,
+        val replyCount: Int? = null,
+        val imageUrl: String? = null,
+        val cityName: String? = null,
     ) : PostRefreshOutcome
 
     data object Unavailable : PostRefreshOutcome

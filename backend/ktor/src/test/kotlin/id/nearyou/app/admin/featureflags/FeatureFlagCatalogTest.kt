@@ -26,7 +26,7 @@ class FeatureFlagCatalogTest : StringSpec({
     "boolean flag accepts true/false case-insensitively, normalized lowercase" {
         valid("search_enabled", "true").normalized shouldBe "true"
         valid("search_enabled", "FALSE").normalized shouldBe "false"
-        valid("premium_like_cap_override", " True ").normalized shouldBe "true"
+        valid("search_enabled", " True ").normalized shouldBe "true"
     }
 
     "boolean flag rejects a non-boolean value" {
@@ -40,6 +40,13 @@ class FeatureFlagCatalogTest : StringSpec({
         valid("premium_image_upload_cap_override", "50").normalized shouldBe "50"
         invalid("premium_image_upload_cap_override", "true") // it is IntRange, not Bool
         invalid("premium_image_upload_cap_override", "0") // below the min of 1
+    }
+
+    "premium_like_cap_override validates as an integer in range: LikeService reads a number" {
+        valid("premium_like_cap_override", "20").normalized shouldBe "20"
+        invalid("premium_like_cap_override", "true")
+        invalid("premium_like_cap_override", "0")
+        invalid("premium_like_cap_override", "10001")
     }
 
     "attestation_mode accepts each of enforce / warn / off" {

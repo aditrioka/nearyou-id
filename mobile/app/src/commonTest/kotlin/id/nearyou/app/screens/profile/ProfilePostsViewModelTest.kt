@@ -513,6 +513,7 @@ class ProfilePostsViewModelTest {
         viewModel.toggleLike("p1", currentlyLiked = false)
         val content = assertIs<ProfilePostsUiState.Content>(viewModel.uiState.value)
         assertTrue(content.posts.single().likedByViewer)
+        assertEquals(13, content.posts.single().likeCount, "the count follows the like")
 
         likeFlow.outcome = LikeOutcome.RateLimited(retryAfterSeconds = 60)
         viewModel.toggleLike("p1", currentlyLiked = true)

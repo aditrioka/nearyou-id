@@ -1,15 +1,33 @@
 package id.nearyou.app.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+
+/**
+ * Bottom clearance for the shell's overlaid composer FAB (56 dp + 16 margin + breathing room), so the last card's
+ * actions never sit under it at scroll end (2026-06-10 audit, 06 low).
+ */
+internal val FEED_BOTTOM_CLEARANCE = 88.dp
+
+/**
+ * The place of a feed. On a tablet the posts ([showsPosts], also the grey ones while loading) run on behind the system
+ * navigation area; a message with its buttons stays above it. On a phone the bottom bar has taken that area.
+ */
+internal fun Modifier.feedArea(showsPosts: Boolean): Modifier = if (showsPosts) fillMaxSize() else fillMaxSize().navigationBarsPadding()
 
 /**
  * The ONE shared timeline **feed list** (`ui/components/`, audit 05-#11) — collapses the verbatim-twin
@@ -59,6 +77,7 @@ fun <T> PostFeedList(
     listTag: String,
     cardTag: String,
     modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
     softLimitUpsell: (() -> Unit)? = null,
     adFrequency: Int? = null,
     adSlot: (@Composable (slotKey: String) -> Unit)? = null,
@@ -73,16 +92,23 @@ fun <T> PostFeedList(
     sendMessageActionOf: (T) -> (() -> Unit)? = { null },
     header: (LazyListScope.() -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
+    // The profile shows the name in its bar by the list's position, and centers a state below its header.
+    listState: LazyListState = rememberLazyListState(),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
 ) {
-    val listState = rememberLazyListState()
-    LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
+    LoadMoreOnScrollEnd(listState = listState, isRefreshing = isRefreshing, onLoadMore = onLoadMore)
     PinToTopOnPrepend(listState = listState, firstKey = posts.firstOrNull()?.let(keyOf))
+    // The soft-cap notice comes and goes above the posts: a viewer at the top sees it appear.
+    PinToTopOnPrepend(listState = listState, firstKey = softLimitUpsell != null)
+    ScrollToTopOnSectionTap(listState)
+    val systemNavigation =
+        if (LocalHidingBars.current == null) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().testTag(listTag),
-        // Bottom clearance for the shell's overlaid composer FAB (56dp + 16 margin + breathing room) so
-        // the last card's like/reply row never sits under it at scroll end (2026-06-10 audit, 06 low).
-        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+        modifier = modifier.fillMaxSize().testTag(listTag).movesHidingBars(listState),
+        // With hidden bars the list reaches the window's bottom edge, and the FAB stands above the system navigation area.
+        contentPadding = PaddingValues(bottom = FEED_BOTTOM_CLEARANCE + systemNavigation).behindHidingBars(),
+        verticalArrangement = verticalArrangement,
     ) {
         header?.invoke(this)
         if (softLimitUpsell != null) {

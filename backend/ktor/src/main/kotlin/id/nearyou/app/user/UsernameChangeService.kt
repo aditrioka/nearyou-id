@@ -101,7 +101,7 @@ class UsernameChangeService(
         subscriptionStatus: String,
         rawCandidate: String,
     ): ChangeResult {
-        if (!flagEnabled(userId)) return ChangeResult.FeatureDisabled
+        if (!withContext(dbDispatcher) { flagEnabled(userId) }) return ChangeResult.FeatureDisabled
         if (subscriptionStatus !in PREMIUM_STATES) return ChangeResult.PremiumRequired
 
         val now = nowProvider()
@@ -244,7 +244,7 @@ class UsernameChangeService(
         subscriptionStatus: String,
         rawCandidate: String,
     ): CheckResult {
-        if (!flagEnabled(userId)) return CheckResult.FeatureDisabled
+        if (!withContext(dbDispatcher) { flagEnabled(userId) }) return CheckResult.FeatureDisabled
         if (subscriptionStatus !in PREMIUM_STATES) return CheckResult.PremiumRequired
 
         // Format is checked BEFORE the probe limiter: a malformed candidate is a

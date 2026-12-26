@@ -48,7 +48,9 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Response contract (design D8): 200 for processed / duplicate / orphan / ignored
  * (so RevenueCat marks delivery complete); 400 for a malformed body; 401 for an
- * auth failure. Only the non-2xx paths are retried by RevenueCat.
+ * auth failure. Only the non-2xx paths are retried by RevenueCat. A `TRANSFER` is
+ * always ignored: the RevenueCat project keeps an active subscription with its
+ * account, so only expired ones move (#770).
  */
 fun Application.revenueCatWebhookRoutes(
     service: SubscriptionService,
@@ -118,8 +120,16 @@ fun Application.revenueCatWebhookRoutes(
             val event = envelope.event
             val type = event?.type
             val rcEventId = event?.id
-            val appUserId = event?.appUserId
-            if (event == null || type.isNullOrBlank() || rcEventId.isNullOrBlank() || appUserId.isNullOrBlank()) {
+            if (event == null || type.isNullOrBlank() || rcEventId.isNullOrBlank()) {
+                return@post call.respond(HttpStatusCode.BadRequest, error("invalid_request"))
+            }
+            // Before the app_user_id check: RevenueCat sends this type without one.
+            if (type == "TRANSFER") {
+                log.info("event=revenuecat_transfer_ignored rc_event_id={}", rcEventId)
+                return@post call.respond(HttpStatusCode.OK, mapOf("status" to "ignored"))
+            }
+            val appUserId = event.appUserId
+            if (appUserId.isNullOrBlank()) {
                 return@post call.respond(HttpStatusCode.BadRequest, error("invalid_request"))
             }
             val userId =

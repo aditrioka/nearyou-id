@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,6 +32,9 @@ import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.config.PRIVACY_POLICY_URL
+import id.nearyou.app.config.TERMS_URL
+import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.data.accountdeletion.AccountDeletionFlow
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
@@ -43,7 +45,9 @@ import id.nearyou.app.push.FcmTokenProvider
 import id.nearyou.app.push.NotificationContentPreference
 import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.ui.billing.rememberPremiumActivating
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.localDateLabel
+import id.nearyou.app.ui.components.openOrIgnore
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.blocked_users_title
 import id.nearyou.resources.generated.resources.consent_title
@@ -79,6 +83,8 @@ import id.nearyou.resources.generated.resources.ic_nav_profile
 import id.nearyou.resources.generated.resources.ic_person_add
 import id.nearyou.resources.generated.resources.ic_shield_person
 import id.nearyou.resources.generated.resources.ic_workspace_premium
+import id.nearyou.resources.generated.resources.legal_privacy_policy
+import id.nearyou.resources.generated.resources.legal_terms
 import id.nearyou.resources.generated.resources.premium_activating_body
 import id.nearyou.resources.generated.resources.settings_coming_soon
 import id.nearyou.resources.generated.resources.settings_hide_distance_error
@@ -101,7 +107,6 @@ import id.nearyou.resources.generated.resources.settings_row_hide_distance
 import id.nearyou.resources.generated.resources.settings_row_hide_distance_sub
 import id.nearyou.resources.generated.resources.settings_row_invite_friends
 import id.nearyou.resources.generated.resources.settings_row_invite_friends_sub
-import id.nearyou.resources.generated.resources.settings_row_legal
 import id.nearyou.resources.generated.resources.settings_row_logout
 import id.nearyou.resources.generated.resources.settings_row_manage_subscription
 import id.nearyou.resources.generated.resources.settings_row_manage_subscription_sub
@@ -117,6 +122,8 @@ import id.nearyou.resources.generated.resources.settings_section_other
 import id.nearyou.resources.generated.resources.settings_section_premium
 import id.nearyou.resources.generated.resources.settings_section_privacy
 import id.nearyou.resources.generated.resources.settings_title
+import id.nearyou.resources.generated.resources.store_name_android
+import id.nearyou.resources.generated.resources.store_name_ios
 import id.nearyou.resources.generated.resources.username_cooldown_countdown
 import id.nearyou.resources.generated.resources.username_retained_banner
 import id.nearyou.resources.theme.premiumBadge
@@ -125,22 +132,24 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
-/**
- * The Terms / Privacy Policy URL opened by the LAINNYA row. A non-secret string constant (the project's
- * "URLs in source, secrets in Secret Manager" posture) — opened via Compose's [LocalUriHandler], no new
- * dependency. The page's existence is a content/ops concern, not this change's.
- */
-private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
+/** The store's own subscriptions page, where a subscriber cancels. */
+private val SUBSCRIPTIONS_URL: String =
+    if (devicePlatform == "ios") {
+        "https://apps.apple.com/account/subscriptions"
+    } else {
+        "https://play.google.com/store/account/subscriptions"
+    }
 
 /**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
- * overlay owning its own Scaffold + back bar, rendering the grouped AKUN / PREMIUM / PRIVASI / LAINNYA
+ * overlay owning its own Scaffold + back bar, rendering the grouped Akun / Premium / Privasi / Lainnya
  * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
  * "Pengguna diblokir" → [onOpenBlocked],
- * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
- * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
- * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a
- * non-trapping "Segera hadir" snackbar and perform NO backend write and NO navigation. The PRIVASI
+ * "Kelola langganan" opens [SUBSCRIPTIONS_URL], the legal rows open [TERMS_URL] and [PRIVACY_POLICY_URL],
+ * "Keluar" → a confirm dialog → best-effort server revoke, then the client-side token wipe →
+ * [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
+ * The **deferred** row ("Perjalanan Premium" — no backend yet) renders its mockup chrome but on activation shows a
+ * non-trapping "Segera hadir" snackbar and performs NO backend write and NO navigation. The Privasi
  * toggles are now BACKED: "Sembunyikan jarak" (the `hide-distance` capability, `PATCH /api/v1/user/hide-distance`)
  * and "Profil privat" (the `private-profile` capability, `PATCH /api/v1/user/private-profile` — the
  * sanctioned `user_settings` privacy-flag write; the interactive write goes through that endpoint ONLY).
@@ -214,6 +223,8 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val openUri: (String) -> Unit = uriHandler::openOrIgnore
+    val storeName = stringResource(if (devicePlatform == "ios") Res.string.store_name_ios else Res.string.store_name_android)
     val comingSoonText = stringResource(Res.string.settings_coming_soon)
     // #517: after a confirmed purchase a Free read is the server tier lagging the webhook — the toggles'
     // upsell snackbar reads the activating notice instead of "Aktifkan Premium untuk…".
@@ -233,6 +244,7 @@ fun SettingsScreen(
     val accountDeletionVm = viewModel { SettingsAccountDeletionViewModel(accountDeletionFlow) }
     val deletionBanner by accountDeletionVm.banner.collectAsStateWithLifecycle()
     val deletionTerminal401 by accountDeletionVm.terminal401.collectAsStateWithLifecycle()
+    val deletionJustScheduled by accountDeletionVm.justScheduled.collectAsStateWithLifecycle()
     val deletionRequestError by accountDeletionVm.requestError.collectAsStateWithLifecycle()
     val deletionCancelError by accountDeletionVm.cancelError.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -271,6 +283,19 @@ fun SettingsScreen(
     // A 401 on any account-deletion call is terminal → route to sign-in (same destination as logout).
     LaunchedEffect(deletionTerminal401) {
         if (deletionTerminal401) onLoggedOut()
+    }
+    // "Hapus akun" is the last row and the banner the first thing on the screen: without this, nothing in view
+    // would answer the confirmation.
+    val scrollState = rememberScrollState()
+    LaunchedEffect(deletionJustScheduled) {
+        if (deletionJustScheduled) {
+            // finally: a finger on the list cancels the scroll, and a signal left behind would move the list later on.
+            try {
+                scrollState.animateScrollTo(0)
+            } finally {
+                accountDeletionVm.consumeJustScheduled()
+            }
+        }
     }
     // Request / cancel failures surface a non-trapping snackbar (the cancel keeps its banner).
     LaunchedEffect(deletionRequestError) {
@@ -330,7 +355,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(Res.string.settings_title), onBack = onBack) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier =
@@ -338,7 +363,7 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .background(MaterialTheme.colorScheme.background)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scrollState),
         ) {
             // account-deletion-tombstone — non-blocking restore banner when a deletion is scheduled.
             deletionBanner?.let { banner ->
@@ -350,11 +375,11 @@ fun SettingsScreen(
 
             // mobile-data-export-entry — non-blocking ready banner when an export is ready to download. The
             // signed downloadUrl is held only transiently in UI state and handed to the platform open-URL
-            // affordance (the same LocalUriHandler path the legal row uses) — never persisted, never logged.
+            // affordance (the same LocalUriHandler path the legal rows use) — never persisted, never logged.
             (dataExportState as? DataExportUiState.Ready)?.let { ready ->
                 DataExportReadyBanner(
                     deadlineDate = localDateLabel(ready.downloadExpiresAt),
-                    onOpen = { uriHandler.openUri(ready.downloadUrl) },
+                    onOpen = { openUri(ready.downloadUrl) },
                 )
             }
 
@@ -363,10 +388,10 @@ fun SettingsScreen(
                 UsernameRetainedBanner(username = retained.username)
             }
 
-            // AKUN — "Edit profil" is BACKED (profile-edit): the row pushes EditProfileRoute; "Ganti username" is BACKED
+            // Akun — "Edit profil" is BACKED (profile-edit): the row pushes EditProfileRoute; "Ganti username" is BACKED
             // (mobile-premium-username): the row pushes UsernameCustomizationRoute — the route-scoped screen
             // owns the Free/Premium gate — except during the 30-day cooldown, when it is disabled (#333).
-            SettingsSectionHeader(stringResource(Res.string.settings_section_account))
+            SettingsSectionHeader(stringResource(Res.string.settings_section_account), first = true)
             SettingsRow(
                 icon = Res.drawable.ic_nav_profile,
                 title = stringResource(Res.string.settings_row_edit_profile),
@@ -387,7 +412,7 @@ fun SettingsScreen(
                 premiumPerk = true,
             )
 
-            // PREMIUM — deferred (Phase 4 tenure + billing).
+            // PREMIUM — the journey is deferred (Phase 4 tenure); the subscription is managed in the store.
             SettingsSectionHeader(stringResource(Res.string.settings_section_premium))
             SettingsRow(
                 icon = Res.drawable.ic_workspace_premium,
@@ -399,11 +424,11 @@ fun SettingsScreen(
             SettingsRow(
                 icon = Res.drawable.ic_credit_card,
                 title = stringResource(Res.string.settings_row_manage_subscription),
-                subtitle = stringResource(Res.string.settings_row_manage_subscription_sub),
-                onClick = onComingSoon,
+                subtitle = stringResource(Res.string.settings_row_manage_subscription_sub, storeName),
+                onClick = { openUri(SUBSCRIPTIONS_URL) },
             )
 
-            // PRIVASI — "Profil privat" + "Sembunyikan jarak" are backed Premium toggles, the
+            // Privasi — "Profil privat" + "Sembunyikan jarak" are backed Premium toggles, the
             // chat-preview row is a backed device-local toggle; "Privasi & data" + "Pengguna
             // diblokir" navigate.
             SettingsSectionHeader(stringResource(Res.string.settings_section_privacy))
@@ -470,9 +495,9 @@ fun SettingsScreen(
                 onClick = onOpenBlocked,
             )
 
-            // LAINNYA — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
-            // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); legal opens the
-            // external policy URL; logout confirms then wipes the token.
+            // Lainnya — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
+            // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); the two
+            // legal rows open their page in the browser; logout confirms then wipes the token.
             SettingsSectionHeader(stringResource(Res.string.settings_section_other))
             SettingsRow(
                 icon = Res.drawable.ic_person_add,
@@ -487,8 +512,13 @@ fun SettingsScreen(
             )
             SettingsRow(
                 icon = Res.drawable.ic_description,
-                title = stringResource(Res.string.settings_row_legal),
-                onClick = { uriHandler.openUri(LEGAL_URL) },
+                title = stringResource(Res.string.legal_terms),
+                onClick = { openUri(TERMS_URL) },
+            )
+            SettingsRow(
+                icon = Res.drawable.ic_description,
+                title = stringResource(Res.string.legal_privacy_policy),
+                onClick = { openUri(PRIVACY_POLICY_URL) },
             )
             // mobile-data-export-entry — "Unduh Data Saya" (docs/03 § Data Export; absent from mockup frame
             // 16 per design D5). The subtitle is status-driven; the row opens the confirmation dialog only
@@ -500,6 +530,7 @@ fun SettingsScreen(
                 subtitle = dataExportRowSubtitle(dataExportState),
                 onClick = { if (dataExportVm.canRequest()) showDataExportDialog = true },
             )
+            SettingsSectionLine()
             SettingsRow(
                 icon = Res.drawable.ic_logout,
                 title = stringResource(Res.string.settings_row_logout),
@@ -545,7 +576,13 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(stringResource(Res.string.delete_account_dialog_title)) },
-            text = { Text(stringResource(Res.string.delete_account_dialog_body)) },
+            // Scrolls: at 200% text the last sentence (cancel the subscription yourself) is cut off otherwise.
+            text = {
+                Text(
+                    stringResource(Res.string.delete_account_dialog_body, storeName),
+                    Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
@@ -566,7 +603,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDataExportDialog = false },
             title = { Text(stringResource(Res.string.data_export_dialog_title)) },
-            text = { Text(stringResource(Res.string.data_export_dialog_body)) },
+            text = { Text(stringResource(Res.string.data_export_dialog_body), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
                     showDataExportDialog = false
@@ -604,9 +641,9 @@ private fun dataExportRowSubtitle(state: DataExportUiState): String =
 
 /**
  * Non-blocking banner shown when a data export is ready to download. States the download deadline and
- * offers an in-app affordance to open the freshly-signed `downloadUrl` (the convenience path complementing
- * the email delivery — design D2). Rendered in the primary-container tone (a non-destructive, positive cue,
- * distinct from the destructive error-container of the deletion banner).
+ * offers an in-app affordance to open the freshly-signed `downloadUrl` (the only place the link appears:
+ * the server holds no email address to send it to). Rendered in the primary-container tone (a
+ * non-destructive, positive cue, distinct from the destructive error-container of the deletion banner).
  */
 @Composable
 private fun DataExportReadyBanner(

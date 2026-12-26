@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.profile.SelfIdentity
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -12,7 +13,6 @@ import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.post.FakePostDetailFlow
 import id.nearyou.app.post.FakePostEditFlow
-import id.nearyou.app.post.LikeCountOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostRefreshOutcome
 import id.nearyou.app.post.RepliesOutcome
@@ -87,16 +87,19 @@ class PostDetailViewModelTest {
         replyCount: Int = 2,
         likedByViewer: Boolean = false,
         authorUsername: String = "raka.jkt",
+        likeCount: Int? = null,
+        cityName: String = "Jakarta Selatan",
     ) = PostDetailRoute(
         postId = "p1",
         content = "halo",
-        cityName = "Jakarta Selatan",
+        cityName = cityName,
         distanceM = null,
         createdAtIso = "2026-06-06T10:00:00Z",
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = "Raka Pratama",
+        likeCount = likeCount,
     )
 
     /** Creates the VM and activates a background collector so the `WhileSubscribed` uiState shares. */
@@ -120,6 +123,7 @@ class PostDetailViewModelTest {
                 reportSubmitter,
                 blockSubmitter,
                 deleteBackend.repository,
+                PostChanges(),
                 profileFlow,
                 selfProfileCache,
             )
@@ -326,44 +330,44 @@ class PostDetailViewModelTest {
 
     // ---- like ----
 
+    // mobile-post-detail § "Like toggle is optimistic and status-driven, with count and cap upsell".
     @Test
-    fun likeCount_isReadOnce_andDegradesToNull() =
+    fun likeCount_theCardsNumberStands_untilTheFreshnessReadCorrectsIt() =
         runTest {
-            val available = FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Available(42))
-            assertEquals(42L, vm(available).ui.likeCount)
-            assertEquals(1, available.likeCountCount)
-
-            assertNull(vm(FakePostDetailFlow(likeCountOutcome = LikeCountOutcome.Unavailable)).ui.likeCount)
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 43, replies = 2))
+            val viewModel = vm(editFlow = editFlow, route = route(likeCount = 12))
+            assertEquals(12, viewModel.ui.likeCount)
+            viewModel.refreshPost()
+            assertEquals(43, viewModel.ui.likeCount)
         }
 
     @Test
     fun toggleLike_flipsOptimistically_andKeepsTheFlipOnSuccess() =
         runTest {
-            val fake = FakePostDetailFlow(toggleOutcome = LikeOutcome.Liked, likeCountOutcome = LikeCountOutcome.Available(5))
-            val viewModel = vm(fake)
+            val fake = FakePostDetailFlow(toggleOutcome = LikeOutcome.Liked)
+            val viewModel = vm(fake, route = route(likeCount = 5))
 
             viewModel.onToggleLike()
 
             assertTrue(viewModel.ui.liked)
-            assertEquals(6L, viewModel.ui.likeCount)
+            assertEquals(6, viewModel.ui.likeCount)
             assertEquals(false, fake.lastToggleCurrentlyLiked, "the toggle carries the pre-tap direction")
-            assertFalse(viewModel.ui.likeInFlight)
+
+            viewModel.onToggleLike()
+            assertFalse(viewModel.ui.liked, "the first tap is done, so a second one counts")
+            assertEquals(5, viewModel.ui.likeCount)
         }
 
     @Test
     fun toggleLike_failure_restoresTheExactPriorState_andSurfacesTheOutcome() =
         runTest {
-            val fake =
-                FakePostDetailFlow(
-                    toggleOutcome = LikeOutcome.RateLimited(retryAfterSeconds = 60),
-                    likeCountOutcome = LikeCountOutcome.Available(5),
-                )
-            val viewModel = vm(fake)
+            val fake = FakePostDetailFlow(toggleOutcome = LikeOutcome.RateLimited(retryAfterSeconds = 60))
+            val viewModel = vm(fake, route = route(likeCount = 5))
 
             viewModel.onToggleLike()
 
             assertFalse(viewModel.ui.liked, "the optimistic flip is reverted")
-            assertEquals(5L, viewModel.ui.likeCount, "the exact pre-tap count is restored")
+            assertEquals(5, viewModel.ui.likeCount, "the exact pre-tap count is restored")
             assertEquals(LikeOutcome.RateLimited(60), viewModel.ui.likeOutcome)
             viewModel.onLikeCapDismissed()
             assertNull(viewModel.ui.likeOutcome)
@@ -473,6 +477,242 @@ class PostDetailViewModelTest {
             val unresolved = vm(FakePostDetailFlow(repliesOutcome = replies), self = null)
             assertFalse(unresolved.ui.selfResolved, "the block item stays absent until the session id resolves")
             assertFalse(assertIs<RepliesUiState.Content>(unresolved.ui.replies).replies.single().isOwn, "fail closed")
+        }
+
+    // ---- the freshness read's like state, counts and image (shared-post-detail-state) ----
+
+    private fun answer(
+        liked: Boolean?,
+        likes: Int?,
+        replies: Int?,
+        image: String? = null,
+        city: String? = null,
+    ) = PostRefreshOutcome.Loaded(
+        "halo",
+        editedAt = null,
+        isAuthor = false,
+        likedByViewer = liked,
+        likeCount = likes,
+        replyCount = replies,
+        imageUrl = image,
+        cityName = city,
+    )
+
+    /** What a shared-post card in a chat opens: no like, no like count, no replies, no image. */
+    private fun chatCardRoute() = route(replyCount = 0)
+
+    private fun PostDetailViewModel.heart() = ui.liked to ui.likeCount
+
+    /** Runs [act] while a freshness read is in flight, then lets the read answer. */
+    private fun TestScope.duringARead(
+        viewModel: PostDetailViewModel,
+        editFlow: FakePostEditFlow,
+        act: () -> Unit,
+    ) {
+        val gate = CompletableDeferred<Unit>()
+        editFlow.refreshGate = gate
+        viewModel.refreshPost()
+        act()
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun refreshPost_bringsWhatAChatCardDidNotKnow_andAFailedOrOlderAnswerKeepsIt() =
+        runTest {
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = true, likes = 13, replies = 3, image = "img"))
+            val viewModel = vm(editFlow = editFlow, route = chatCardRoute())
+            assertEquals(false to null, viewModel.heart(), "the card's defaults first")
+
+            viewModel.refreshPost()
+            assertEquals(true to 13, viewModel.heart())
+            assertEquals(3, viewModel.ui.replyCount)
+            assertEquals("img", viewModel.ui.imageUrl)
+
+            for (nothing in listOf(PostRefreshOutcome.Unavailable, answer(liked = null, likes = null, replies = null))) {
+                editFlow.refreshOutcome = nothing
+                viewModel.refreshPost()
+                assertEquals(true to 13, viewModel.heart(), "$nothing")
+                assertEquals(3, viewModel.ui.replyCount, "$nothing")
+                assertEquals("img", viewModel.ui.imageUrl, "$nothing")
+            }
+        }
+
+    @Test
+    fun refreshPost_bringsTheCityASearchFallbackDidNotKnow_andKeepsAKnownOne() =
+        runTest {
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 0, replies = 0, city = "Bandung"))
+            val viewModel = vm(editFlow = editFlow, route = route(cityName = ""))
+            assertEquals("", viewModel.ui.cityName)
+            viewModel.refreshPost()
+            assertEquals("Bandung", viewModel.ui.cityName)
+
+            // A failed read, an older server, and a post without a city.
+            for (nothing in listOf(PostRefreshOutcome.Unavailable, answer(null, null, null), answer(null, null, null, city = ""))) {
+                editFlow.refreshOutcome = nothing
+                viewModel.refreshPost()
+                assertEquals("Bandung", viewModel.ui.cityName, "$nothing")
+            }
+        }
+
+    @Test
+    fun refreshPost_aTapOnTheDefaultHeart_doesNotRaiseTheNumber() =
+        runTest {
+            // The viewer already likes the post: 13 on the server, and the like changes nothing there.
+            for (likeAnswered in listOf(true, false)) {
+                val likeGate = CompletableDeferred<Unit>().apply { if (likeAnswered) complete(Unit) }
+                val fake = FakePostDetailFlow(toggleGate = likeGate)
+                val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = true, likes = 13, replies = 3))
+                val viewModel = vm(fake, editFlow, route = chatCardRoute())
+
+                duringARead(viewModel, editFlow) { viewModel.onToggleLike() }
+                likeGate.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(true to 13, viewModel.heart(), "like answered before the read: $likeAnswered")
+            }
+        }
+
+    @Test
+    fun refreshPost_aLateAnswerDoesNotUndoALikeOrAnUnlike() =
+        runTest {
+            // Each read answers with the state before the tap, and once more with the state after it.
+            for (serverHasTheTap in listOf(false, true)) {
+                val like = FakePostEditFlow()
+                like.refreshOutcome = answer(liked = serverHasTheTap, likes = if (serverHasTheTap) 13 else 12, replies = 2)
+                val liking = vm(editFlow = like, route = route(likeCount = 12))
+                duringARead(liking, like) { liking.onToggleLike() }
+                assertEquals(true to 13, liking.heart(), "server has the like: $serverHasTheTap")
+
+                val unlike = FakePostEditFlow(refreshOutcome = answer(liked = true, likes = 13, replies = 2))
+                val unliking = vm(FakePostDetailFlow(toggleOutcome = LikeOutcome.Unliked), unlike, route = chatCardRoute())
+                unliking.refreshPost() // the chat card's post is now known to be liked
+                unlike.refreshOutcome = answer(liked = !serverHasTheTap, likes = if (serverHasTheTap) 12 else 13, replies = 2)
+                duringARead(unliking, unlike) { unliking.onToggleLike() }
+                assertEquals(false to 12, unliking.heart(), "server has the unlike: $serverHasTheTap")
+            }
+        }
+
+    @Test
+    fun refreshPost_aLikeFromTheFeedCardStands() =
+        runTest {
+            // Tapped on the card a moment ago, so the server may answer without it.
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 12, replies = 2))
+            val viewModel = vm(editFlow = editFlow, route = route(likedByViewer = true, likeCount = 13))
+            viewModel.refreshPost()
+            assertEquals(true to 13, viewModel.heart())
+        }
+
+    @Test
+    fun refreshPost_answeringDuringATapThatFails_leavesTheRightNumber() =
+        runTest {
+            // The heart goes back to what it was before the tap, and the number belongs to that heart.
+            for ((serverLiked, likes) in listOf(false to 12, true to 13)) {
+                val likeGate = CompletableDeferred<Unit>()
+                val fake = FakePostDetailFlow(toggleOutcome = LikeOutcome.RateLimited(60), toggleGate = likeGate)
+                val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = serverLiked, likes = likes, replies = 2))
+                val viewModel = vm(fake, editFlow, route = chatCardRoute())
+
+                duringARead(viewModel, editFlow) { viewModel.onToggleLike() }
+                assertEquals(true to 13, viewModel.heart(), "the like is still on its way")
+                likeGate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(false to 12, viewModel.heart(), "on the server: $serverLiked with $likes")
+
+                viewModel.refreshPost()
+                assertEquals(serverLiked to likes, viewModel.heart(), "the next read")
+            }
+        }
+
+    @Test
+    fun refreshPost_aFailedTapLeavesTheStateToTheNextRead() =
+        runTest {
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = true, likes = 13, replies = 3))
+            val viewModel = vm(FakePostDetailFlow(toggleOutcome = LikeOutcome.RateLimited(60)), editFlow, route = chatCardRoute())
+            viewModel.onToggleLike()
+            assertEquals(false to null, viewModel.heart(), "the failed tap is taken back")
+            viewModel.refreshPost()
+            assertEquals(true to 13, viewModel.heart())
+        }
+
+    @Test
+    fun refreshPost_aLateAnswerDoesNotUndoAReply_andTheNextReadBringsTheServersCount() =
+        runTest {
+            for (replyAnsweredFirst in listOf(true, false)) {
+                val replyGate = CompletableDeferred<Unit>().apply { if (replyAnsweredFirst) complete(Unit) }
+                val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 0, replies = 7))
+                val viewModel = vm(FakePostDetailFlow(replyGate = replyGate), editFlow, route = route(replyCount = 2))
+
+                duringARead(viewModel, editFlow) { viewModel.onSubmitReply("halo") }
+                replyGate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(3, viewModel.ui.replyCount, "reply answered before the read: $replyAnsweredFirst")
+
+                viewModel.refreshPost()
+                assertEquals(7, viewModel.ui.replyCount, "nothing on its way: the server's count")
+            }
+        }
+
+    @Test
+    fun refreshPost_startedWhileAReplyIsOnItsWay_doesNotCountItTwice() =
+        runTest {
+            val replyGate = CompletableDeferred<Unit>()
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 0, replies = 3))
+            val viewModel = vm(FakePostDetailFlow(replyGate = replyGate), editFlow, route = route(replyCount = 2))
+
+            viewModel.onSubmitReply("halo")
+            viewModel.refreshPost() // the server already counts the reply, whose own answer is still to come
+            replyGate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(3, viewModel.ui.replyCount)
+        }
+
+    @Test
+    fun refreshPost_whileTheSecondOfTwoDeletesIsOnItsWay_doesNotBringADeletedReplyBack() =
+        runTest {
+            val mine = listOf("m1", "m2", "other").map { fakeReply(id = it, authorId = if (it == "other") "other" else SELF) }
+            val fake = FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(mine, nextCursor = null))
+            val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 0, replies = 2))
+            val viewModel = vm(fake, editFlow, route = route(replyCount = 3))
+            val gates = List(2) { CompletableDeferred<Unit>() }
+            for ((id, gate) in listOf("m1", "m2") zip gates) {
+                fake.deleteGate = gate
+                viewModel.onDeleteReplyClicked(id)
+                viewModel.onDeleteReplyConfirmed()
+            }
+            gates[0].complete(Unit)
+            advanceUntilIdle()
+
+            viewModel.refreshPost() // the server has the first delete only
+            assertEquals(1, viewModel.ui.replyCount)
+            gates[1].complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, viewModel.ui.replyCount)
+        }
+
+    @Test
+    fun refreshPost_aLateAnswerDoesNotUndoAReplyDelete_alsoWhenTheDeleteFails() =
+        runTest {
+            for ((outcome, after) in listOf(ReplyDeleteOutcome.Deleted to 1, ReplyDeleteOutcome.NetworkError to 2)) {
+                val deleteGate = CompletableDeferred<Unit>()
+                val fake = FakePostDetailFlow(repliesOutcome = ownReplies("a", "mine"), deleteOutcome = outcome, deleteGate = deleteGate)
+                val editFlow = FakePostEditFlow(refreshOutcome = answer(liked = false, likes = 0, replies = 2))
+                val viewModel = vm(fake, editFlow, route = route(replyCount = 2))
+
+                duringARead(viewModel, editFlow) {
+                    viewModel.onDeleteReplyClicked("mine")
+                    viewModel.onDeleteReplyConfirmed()
+                }
+                assertEquals(1, viewModel.ui.replyCount, "the delete is still on its way")
+                deleteGate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(after, viewModel.ui.replyCount, "$outcome")
+
+                editFlow.refreshOutcome = answer(liked = false, likes = 0, replies = 7)
+                viewModel.refreshPost()
+                assertEquals(7, viewModel.ui.replyCount, "the next read counts again after $outcome")
+            }
         }
 
     // ---- own-reply delete (#497) ----

@@ -1,9 +1,12 @@
 package id.nearyou.app.network
 
+import id.nearyou.app.auth.ACCOUNT_BANNED
+import id.nearyou.app.auth.BackendErrorBody
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenRefresher
 import id.nearyou.app.auth.TokenStore
-import id.nearyou.app.auth.isSessionRefusal
+import id.nearyou.app.auth.bodyOrNull
+import id.nearyou.app.auth.sessionRefusal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpRequestRetry
@@ -25,6 +28,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.util.AttributeKey
 import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
@@ -91,7 +95,7 @@ private class CoordinateMaskingLogger(
  *    plugin's retry after a SUCCESSFUL refresh is terminal too when our server sent it, and goes through
  *    [TokenRefresher.invalidateRejected] (single-flight, current-token-only). With the refused-refresh path
  *    above, these are the only places the app invalidates on a `401`; repositories only map it to their
- *    session-redirect state.
+ *    session-redirect state. The same guard turns our server's `403 account_banned` on any request into a refresh.
  *  - `Logging` — installed ONLY when [installLogging] (debug builds). `LogLevel.HEADERS`
  *    (never `ALL`, which would log the raw refresh-token request body) + a mandatory
  *    `sanitizeHeader` masking `Authorization` to `***` + a [CoordinateMaskingLogger] wrapper that
@@ -118,7 +122,7 @@ object HttpClientFactory {
         // proactive trigger and the bearer plugin funnel through ONE instance. NOTE: [nowMillis] only
         // feeds THIS default TokenRefresher (the client itself reads no clock) — when MobileModule injects
         // the shared single, the factory's [nowMillis] is unused in production.
-        tokenRefresher: TokenRefresher = TokenRefresher(tokenStore, sessionInvalidator, nowMillis),
+        tokenRefresher: TokenRefresher = TokenRefresher(tokenStore, sessionInvalidator, nowMillis = nowMillis),
     ): HttpClient {
         val jsonConfig =
             Json {
@@ -246,13 +250,18 @@ object HttpClientFactory {
 
 /**
  * Invalidates the session when the bearer plugin's RETRY (sent with the just-refreshed access token) is still
- * rejected with `401` by our server ([isSessionRefusal]). A `401` without our error body comes from a proxy: the
+ * rejected with `401` by our server ([sessionRefusal]). A `401` without our error body comes from a proxy: the
  * session is kept and the request fails as a network error (#677). Returning that `401` instead would strand the
  * screen on its "session expired" placeholder, because every repository reads a returned `401` as terminal.
  *
  * A `401` Auth returns without a retry is a refused refresh, which [TokenRefresher] has already invalidated, or one
  * whose answer it dropped because the session was replaced meanwhile. The refresh POST carries no bearer header; a
  * signed-out request carries none either.
+ *
+ * `403 account_banned` means the account was suspended or banned while the app was in use: every request would fail
+ * without saying why until the access token expires. It starts the refresh that the expiry would have started, whose
+ * refusal carries the reason and the appeal token, and ends the session. If that refresh fails, the session stays and
+ * the next request tries again. A logout ([EndsSession]) starts none: the user is leaving, whatever the reason.
  */
 private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
     createClientPlugin("TerminalUnauthorized") {
@@ -262,17 +271,33 @@ private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
             // AuthApiClientTest retry-401 / retry-200 pair fails loudly if a Ktor bump moves that tag. The bearer-header
             // check also keeps the tagged refresh POST out: invalidating from inside the refresh leader would await
             // the leader's own deferred and hang.
-            if (call.response.status == HttpStatusCode.Unauthorized && call.request.attributes.contains(AuthCircuitBreaker)) {
-                call.request.headers[HttpHeaders.Authorization]
-                    ?.removePrefix("Bearer ")
-                    ?.let {
-                        if (!call.response.isSessionRefusal()) throw ForeignUnauthorizedException()
-                        tokenRefresher.invalidateRejected(it)
+            val sentToken = call.request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
+            if (sentToken != null) {
+                if (call.response.status == HttpStatusCode.Unauthorized && call.request.attributes.contains(AuthCircuitBreaker)) {
+                    if (call.response.sessionRefusal() == null) throw ForeignUnauthorizedException()
+                    tokenRefresher.invalidateRejected(sentToken)
+                }
+                if (call.response.status == HttpStatusCode.Forbidden &&
+                    !call.request.attributes.contains(EndsSession) &&
+                    call.response.bodyOrNull<BackendErrorBody>()?.error?.code == ACCOUNT_BANNED
+                ) {
+                    val client = this@createClientPlugin.client
+                    try {
+                        // Not refused: the ban was lifted meanwhile. The next request must carry the new token.
+                        tokenRefresher.refresh(client, onlyIfStored = sentToken)?.let { client.clearCachedBearerTokens() }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        // The caller still gets its 403.
                     }
+                }
             }
             call
         }
     }
+
+/** Marks the logout call, which ends the session itself. */
+internal val EndsSession = AttributeKey<Unit>("EndsSession")
 
 /** A `401` that did not come from our server, on a request retried after a successful refresh. */
 private class ForeignUnauthorizedException : IOException("HTTP 401 after a successful refresh, without our error body")

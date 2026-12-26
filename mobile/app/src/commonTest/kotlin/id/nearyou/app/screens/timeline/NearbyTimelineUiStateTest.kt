@@ -37,7 +37,7 @@ class NearbyTimelineUiStateTest {
     @Test
     fun `loaded non-empty with no upsell maps to Content`() {
         val state = nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(onePost, "tok", null), isInitialLoad = false)
-        assertEquals(1, assertIs<NearbyTimelineUiState.Content>(state).posts.size)
+        assertEquals(listOf<Int?>(12), assertIs<NearbyTimelineUiState.Content>(state).posts.map { it.likeCount })
     }
 
     @Test
@@ -93,6 +93,14 @@ class NearbyTimelineUiStateTest {
         assertEquals(
             NearbyTimelineUiState.PositionUnavailable,
             nearbyTimelineUiState(NearbyTimelineOutcome.PositionUnavailable, isInitialLoad = false),
+        )
+    }
+
+    @Test
+    fun `OutsideRegion maps to its own state not to Error`() {
+        assertEquals(
+            NearbyTimelineUiState.OutsideRegion,
+            nearbyTimelineUiState(NearbyTimelineOutcome.OutsideRegion, isInitialLoad = false),
         )
     }
 

@@ -58,10 +58,10 @@ Below the profile header (`mobile-profile`), `ProfileScreen` SHALL render the us
 
 **Self profile** (`isSelf = true`):
 
-- it SHALL render an M3 `SecondaryTabRow` with two tabs, "Postingan" (selected initially) and "Disukai";
+- it SHALL render a 48 dp tab row with the look of the feed tabs (`mobile-design-system` § "Bottom-bar icons and tab labels are readable in both states"): an indicator as wide as its label and one line along the bottom, with two tabs, "Postingan" (selected initially) and "Disukai";
 - the Postingan tab lists the caller's posts (`loadUserPosts(selfId)`);
 - the Disukai tab lists the caller's liked posts (`loadLikedPosts`);
-- the selected tab SHALL survive recomposition and configuration change (`rememberSaveable`). It resets to Postingan when the Profil section leaves composition (a bottom-nav round trip); each tab's ViewModel and loaded list are retained.
+- the selected tab SHALL survive recomposition and configuration change (`rememberSaveable`). It SHALL also survive leaving the Profil section and returning (`mobile-home-tab-host` § "A section returns as it was left"); each tab's ViewModel and loaded list are retained.
 
 **Other-user profile** (`isSelf = false`):
 
@@ -70,7 +70,7 @@ Below the profile header (`mobile-profile`), `ProfileScreen` SHALL render the us
 
 **Layout and loading.**
 
-- The header, the tab row and the list SHALL scroll as one list. The header is passed through the shared `PostFeedList` header slot, not nested scrolling.
+- The header, the tab row and the list SHALL scroll as one list. The header is passed through the shared `PostFeedList` header slot, not nested scrolling. On another user's profile a 1 dp line stands between the header and the list.
 - The Disukai list SHALL be created and loaded only when its tab is first selected.
 - Switching tabs SHALL keep each tab's loaded list (no refetch on switch).
 - Each tab's list SHALL be owned by its own `ProfilePostsViewModel`, obtained via `viewModel(key = …)` in the profile's Nav3 entry, so it lives and clears with that entry (`docs/11` § 2.2).
@@ -90,6 +90,11 @@ Below the profile header (`mobile-profile`), `ProfileScreen` SHALL render the us
 - **GIVEN** a loaded other-user profile
 - **WHEN** `ProfileScreen` renders
 - **THEN** no "Disukai" tab exists in the tree, that user's posts are listed, AND no `loadLikedPosts` call is ever made
+
+#### Scenario: The selected tab survives a section change
+- **GIVEN** the Profil section with "Disukai" selected
+- **WHEN** the user opens Beranda and returns to Profil
+- **THEN** "Disukai" is still selected AND its list is shown without a loading state
 
 ### Requirement: A pure ProfilePostsUiState projection with the canonical list states
 
@@ -129,16 +134,18 @@ The tab's state SHALL render as a list item below the header and tab row, with a
 
 - `Loading` → the shared loading skeleton (`ListLoadingContent` with the skeleton);
 - `Content` → `PostCard`s via `PostFeedList`, with the canonical `LoadMoreFooter`;
-- `Empty`, with per-surface copy:
-  - self Postingan → "Kamu belum membuat postingan.";
-  - other-user Postingan → "Belum ada postingan.";
-  - Disukai → "Postingan yang kamu sukai akan muncul di sini.";
-- `Private` → "Profil ini privat" with the body "Ikuti untuk melihat postingannya.";
+- `Empty`, with an icon and per-surface copy:
+  - self Postingan → the write icon, "Kamu belum membuat postingan.";
+  - other-user Postingan → the write icon, "Belum ada postingan.";
+  - Disukai → the heart icon, "Postingan yang kamu sukai akan muncul di sini.";
+- `Private` → the lock icon, "Profil ini privat" with the body "Ikuti untuk melihat postingannya.";
 - `NotFound` → the shipped `profile_not_found` copy;
 - `Error` → the shared network-error copy with a retry control that reloads the list;
 - `SessionRedirect` → the neutral `timeline_session_redirect` copy with no retry.
 
 The profile header SHALL stay rendered in every list state.
+
+Every state other than `Content` and `Loading` SHALL be centered vertically in the space between the header (or its tab row) and the bottom edge of the list. When header and state together are higher than the screen, the state SHALL follow the header with 16 dp above it and the list SHALL scroll, so its button can always be reached. The loading rows start directly below the header.
 
 #### Scenario: An empty self list shows its own copy under the header
 - **GIVEN** a self profile whose posts read is `Loaded` with no posts
@@ -155,6 +162,16 @@ The profile header SHALL stay rendered in every list state.
 - **WHEN** the viewer taps the retry control
 - **THEN** that list's first page is requested again AND the profile header is not re-requested by the tap
 
+#### Scenario: An empty list is centered in the space that is left
+- **GIVEN** a self profile whose posts read is `Loaded` with no posts, on a screen 800 dp high
+- **WHEN** the screen renders the Postingan tab
+- **THEN** the distance from the tab row to the top of the empty state equals the distance from its bottom to the bottom edge of the list, within 1 dp
+
+#### Scenario: A failed list can always be retried
+- **GIVEN** a self profile whose posts read is `Error`, at text scale 2.0 on a screen 360 dp high
+- **WHEN** the viewer scrolls to the end of the list
+- **THEN** the retry button is in view AND works
+
 ### Requirement: Profile lists paginate, refresh on pull and resume, and follow the follow state
 
 Each `ProfilePostsViewModel` SHALL:
@@ -162,7 +179,7 @@ Each `ProfilePostsViewModel` SHALL:
 - **Load more** through the shared `LoadMoreController`: the scroll-end trigger appends the next page into the retained outcome, the footer shows a spinner or a non-destructive retry, and nothing is requested past the end.
 - **Reload on pull.** The profile SHALL be wrapped in a `PullToRefreshBox`. A pull SHALL re-read the profile header and reload the selected tab's first page (resetting paging), with `isRefreshing` driving the indicator.
 - **Refresh on resume.** On `ON_RESUME` the shown tab's list SHALL re-request its first page silently: the content stays mounted, with no indicator. A like given elsewhere therefore appears in Disukai on return.
-  - A tab not shown at a resume SHALL refresh the same way the next time it is shown, once per resume. This covers Disukai after the section re-entered and its tab reset to Postingan. `ProfileViewModel` SHALL expose a read-only `resumeEpoch: StateFlow<Int>`, bumped on every screen `ON_RESUME`, as the list ViewModels' sibling-VM input (docs/11 § 2.2).
+  - A tab not shown at a resume SHALL refresh the same way the next time it is shown, once per resume. Returning to the Profil section counts as a resume: the tab that is shown refreshes at once, the other one when it is next shown. `ProfileViewModel` SHALL expose a read-only `resumeEpoch: StateFlow<Int>`, bumped on every screen `ON_RESUME`, as the list ViewModels' sibling-VM input (docs/11 § 2.2).
   - A tab switch with no resume in between SHALL read nothing, and a list created after the resume starts fresh with no extra read.
   - It SHALL be skipped once load-more has appended a page, so returning from post-detail keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list.
   - It SHALL also be skipped while a read is in flight (the first `ON_RESUME` lands during the initial load): that read is already fresh.
@@ -187,10 +204,10 @@ Each `ProfilePostsViewModel` SHALL:
 - **WHEN** the screen resumes
 - **THEN** no list request is issued AND the 35 posts stay listed
 
-#### Scenario: Disukai shown after the section re-enters refreshes once
-- **GIVEN** a loaded Disukai list, after which the Profil section leaves composition and re-enters (its tab resets to Postingan)
-- **WHEN** the screen resumes, then the viewer selects "Disukai", then "Postingan", then "Disukai" again
-- **THEN** no liked read is issued while Disukai is hidden, exactly one `loadLikedPosts(null)` is issued when it is first shown again and its new page is listed, AND the later tab switches issue no read
+#### Scenario: Each tab refreshes once after the section re-enters
+- **GIVEN** both lists loaded and "Disukai" selected, after which the user leaves the Profil section and returns
+- **WHEN** the section is shown again, then the viewer selects "Postingan", then "Disukai", then "Postingan" again
+- **THEN** exactly one `loadLikedPosts(null)` is issued on the return and its new page is listed, the Postingan list is re-read exactly once when it is first shown and not before, AND the later tab switches issue no read
 
 #### Scenario: A resume during the initial load issues no second read
 - **GIVEN** a Postingan list whose first-page read is still in flight

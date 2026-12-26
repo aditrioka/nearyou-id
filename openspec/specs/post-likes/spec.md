@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Post likes: schema, idempotent like/unlike endpoints, shadow-ban-aware count, and the 404-on-invisibility contract that matches the timelines.
+Post likes: schema, idempotent like/unlike endpoints, shadow-ban-aware count, the 404-on-invisibility contract that matches the timelines, and the count on every post that the app lists.
 ## Requirements
 ### Requirement: post_likes table created via Flyway V7
 
@@ -375,7 +375,7 @@ The burst limiter MUST count INSERTs only — unlike (`DELETE`) MUST NOT consume
 
 ### Requirement: `premium_like_cap_override` Firebase Remote Config flag
 
-The like service SHALL read the Firebase Remote Config flag `premium_like_cap_override` on every `POST /api/v1/posts/{post_id}/like` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them).
+The like service SHALL read the Firebase Remote Config flag `premium_like_cap_override` on every `POST /api/v1/posts/{post_id}/like` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them). The value MAY come from the shared 30-second Redis cache of flag reads (docs/11 § 3.3), so a changed flag binds within 30 seconds.
 
 When the flag is unset, malformed, ≤ 0, or unavailable due to Remote Config error: the daily cap is `10` (the canonical default). When the flag is set to a positive integer N: the daily cap is `N`. The flag MUST NOT affect the burst limit (500/hour stays fixed for both tiers per the previous requirement).
 
@@ -391,7 +391,7 @@ The flag is intended for ops-side adjustment per Decision 28 in [`docs/08-Roadma
 
 #### Scenario: Flag = 5 lowers the cap mid-day
 - **WHEN** Free caller A has 7 successful likes today (under the original 10 cap) AND `premium_like_cap_override = 5` is set AND A attempts an 8th like
-- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are immediately rate-limited)
+- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are rate-limited as soon as the new value is read)
 
 #### Scenario: Flag = 0 falls back to default
 - **WHEN** `premium_like_cap_override = 0` (invalid) AND Free caller A attempts an 11th like in a day
@@ -513,4 +513,102 @@ Steps 3–4 MUST run before any DB query. The 401, 400, and rate-limit branches 
 #### Scenario: Test class discoverable
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*LikeRateLimitTest*'`
 - **THEN** the class is discovered AND every numbered scenario above corresponds to at least one `@Test` method
+
+### Requirement: Post reads carry the public like count
+
+Each wire below SHALL carry the post's public like count on every post as `like_count`: a JSON integer ≥ 0 that is always present, `0` included, and never `null`.
+
+| Wire | Post object |
+|---|---|
+| `GET /api/v1/timeline/nearby`, `/following`, `/global` | each element of `posts` |
+| `GET /api/v1/users/{user_id}/posts` (another user's posts and the caller's own), `GET /api/v1/user/liked-posts` | each element of `posts` |
+| `GET /api/v1/posts/{post_id}`, `GET /api/v1/replies/{reply_id}/post` | the body |
+| `GET /api/v1/guest/timeline/global` | each element of `posts` |
+
+**Same number as the endpoint.** For one post at one moment, `like_count` on every wire SHALL equal the `count` of `GET /api/v1/posts/{post_id}/likes/count`. Both SHALL read through one shared SQL constant in `infra/supabase`, so the rule exists once:
+
+- a like by a shadow-banned or deleted account does not count, on the reader's own posts and for the reader's own like too;
+- the reader's block list SHALL NOT change the number, in either direction, for the reason in § "Count endpoint does NOT apply viewer-block exclusion". So the number is the same for every reader.
+
+**Part of the same query.** The count SHALL be a column of the query that reads the posts, computed on the resolved row, with no further query per post or per page. It SHALL NOT change which posts are returned, their order, the keyset or the page size. A post the reader may not see yields no count.
+
+Search results and the chat's shared-post copy carry no counters and SHALL NOT carry this one.
+
+#### Scenario: Every wire agrees with the endpoint
+
+- **GIVEN** a post liked by three visible users, one shadow-banned user and one deleted user
+- **WHEN** a signed-in reader reads it on each signed-in wire that lists it for them, the author reads their own list, a guest reads the guest feed, and the reader calls `GET /api/v1/posts/{post_id}/likes/count`
+- **THEN** `like_count` is `3` on every wire AND the endpoint's `count` is `3` AND no post object has a `likeCount` key
+
+#### Scenario: Blocks do not change the number
+
+- **GIVEN** a post by an author with no block to anyone, liked by three visible users, AND a reader who blocked the first liker and was blocked by the second
+- **WHEN** that reader and a reader with no blocks read the post on every signed-in wire that lists it for them
+- **THEN** `like_count` is `3` for both readers on every wire
+- **AND** on the liked list, which needs the reader's own like, each of the two readers gets `4` when they are the fourth liker
+- **AND** on the blocking reader's own list, a post liked by the same two users has `like_count = 2`
+
+#### Scenario: A post without likes sends zero
+
+- **WHEN** a post with no `post_likes` rows is read on any wire in the table
+- **THEN** its object has the key `like_count` with the value `0`
+
+#### Scenario: The reader's own like counts
+
+- **GIVEN** a post liked by one other visible user
+- **WHEN** a visible reader likes it, reads it, takes the like back and reads it again
+- **THEN** `like_count` is `2` with `liked_by_viewer = true`, and then `1` with `liked_by_viewer = false`
+
+#### Scenario: A shadow-banned author reads their own post
+
+- **GIVEN** a shadow-banned author whose post is liked by the author and by one visible user
+- **WHEN** the author reads the post on Nearby, Global, their own list, their liked list and the single-post read
+- **THEN** `like_count` is `1` and `liked_by_viewer` is `true` on each, and the endpoint's `count` is `1`
+- **AND** the post is absent from another reader's feeds and from the guest feed, and that reader gets `404` for the single post
+
+#### Scenario: Likes do not multiply rows
+
+- **GIVEN** several posts on one page, each with a different number of likes
+- **WHEN** a reader requests the page
+- **THEN** each post appears once, with its own number
+
+### Requirement: The app shows the like count of every post it lists
+
+The mobile app SHALL decode `like_count` on every wire of § "Post reads carry the public like count" that it uses: the Nearby, Following, Global and guest feeds, the profile lists, and the single-post read. It SHALL draw the number next to the like icon of the shared post card (`mobile-post-card`) and hand it to post detail when a card is opened (`mobile-post-detail`).
+
+The field SHALL be optional in the app. A missing key (an older server) SHALL mean "not known", so no number is shown. It SHALL NOT be read as `0`.
+
+The number SHALL follow the like button at once: one more when the post becomes liked and one less when it stops being liked. It SHALL change only when the like state of the shown post really changes. When the request fails, the number SHALL return together with the like state. A number that is not known SHALL stay not known.
+
+The number is public and the like state is the reader's own. For a shadow-banned reader they can differ by their own like; this is accepted (§ "Post reads carry the public like count").
+
+#### Scenario: Every post read decodes the count
+
+- **GIVEN** a Nearby, Following, Global, guest, profile and single-post response, each with a post that carries `"like_count": 12`
+- **WHEN** the app reads them
+- **THEN** each post has the like count 12 AND a post with `"like_count": 0` has 0
+
+#### Scenario: A missing key is not zero
+
+- **GIVEN** a response from an older server without `like_count`
+- **WHEN** the app reads it
+- **THEN** every post decodes, with the like count not known AND liking such a post shows no number
+
+#### Scenario: The number follows the like button
+
+- **GIVEN** a feed with a post that has 12 likes and is not liked by the viewer
+- **WHEN** the viewer taps like and the server confirms it, and then taps again
+- **THEN** the card shows 13 before the server answers and still 13 after it AND then 12
+
+#### Scenario: A failed like brings the number back
+
+- **GIVEN** a feed with a post that has 12 likes and is not liked
+- **WHEN** the viewer taps like and the request ends in a rate limit, a gone post or a network error
+- **THEN** the post is not liked and shows 12 again
+
+#### Scenario: A refresh during the like does not count twice
+
+- **GIVEN** a like in flight on a post that showed 12
+- **WHEN** a refresh brings the post back as liked with 13, and then the like is confirmed
+- **THEN** the card shows 13
 

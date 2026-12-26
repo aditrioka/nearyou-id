@@ -2,6 +2,7 @@ package id.nearyou.app.screens.routing
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -71,6 +72,7 @@ class RootRouterFlowIosTest {
                 }
                 // The unauthenticated route lands on GuestHomeScreen.
                 single<GuestFeedFlow> { FakeGuestFeedFlow() }
+                single { PendingSignupIdentity() }
                 // Authenticated route lands on Home → NearbyTimelineScreen, which koinInjects a
                 // NearbyTimelineFlow + a LocationPermissionController; a fast GRANTED fake lets the
                 // route reach the feed (its top-bar title is the HOME_MARKER).
@@ -101,7 +103,7 @@ class RootRouterFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { liveBackStack = it }) } }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithText(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithContentDescription(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(listOf<NavKey>(HomeRoute), backStack)
         }

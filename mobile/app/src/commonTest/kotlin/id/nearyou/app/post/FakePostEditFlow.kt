@@ -14,12 +14,16 @@ import kotlinx.coroutines.CompletableDeferred
 class FakePostEditFlow(
     private val editOutcome: PostEditOutcome = PostEditOutcome.Success("isi baru"),
     private val historyOutcome: EditHistoryOutcome = EditHistoryOutcome.Loaded(emptyList()),
-    private val refreshOutcome: PostRefreshOutcome = PostRefreshOutcome.Unavailable,
+    var refreshOutcome: PostRefreshOutcome = PostRefreshOutcome.Unavailable,
     private val refreshOutcomesByPost: Map<String, PostRefreshOutcome> = emptyMap(),
     var refreshGate: CompletableDeferred<Unit>? = null,
     var editGate: CompletableDeferred<Unit>? = null,
 ) : PostEditFlow {
     var editCount: Int = 0
+        private set
+
+    /** Edits that ran to their end: a cancelled one is counted in [editCount] only. */
+    var editsCompleted: Int = 0
         private set
 
     var lastEditContent: String? = null
@@ -40,6 +44,7 @@ class FakePostEditFlow(
         editCount++
         lastEditContent = content
         editGate?.await()
+        editsCompleted++
         return editOutcome
     }
 

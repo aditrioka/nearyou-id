@@ -97,7 +97,7 @@ class LikeService(
         //    no-op release call below).
         val skipDaily = subscriptionStatus in PREMIUM_STATES
         if (!skipDaily) {
-            val cap = resolveDailyCap(userId)
+            val cap = withContext(dbDispatcher) { resolveDailyCap(userId) }
             val outcome =
                 withContext(dbDispatcher) {
                     rateLimiter.tryAcquire(

@@ -1,5 +1,10 @@
 package id.nearyou.app.infra.revenuecatapi
 
+import java.time.Instant
+
+/** The one RevenueCat entitlement of the app; paid plans and grants both unlock it. */
+const val PREMIUM_ENTITLEMENT_ID = "premium"
+
 /**
  * A request to grant (or extend) a promotional Premium entitlement for one user.
  *
@@ -32,6 +37,21 @@ sealed interface GrantResult {
     data class Failed(val reason: String) : GrantResult
 }
 
+/** RevenueCat's answer to whether a user's entitlement is active. */
+sealed interface EntitlementAnswer {
+    /** Active through the period that was bought or granted at [purchasedAt], which RevenueCat cuts to the second. */
+    data class Active(val purchasedAt: Instant) : EntitlementAnswer
+
+    /** Not active: ended, refunded, revoked or never given. */
+    data object Ended : EntitlementAnswer
+
+    /** No API key configured, so nobody was asked. */
+    data object NotConfigured : EntitlementAnswer
+
+    /** RevenueCat refused, was too slow or sent something unreadable. This does not mean that the entitlement ended. */
+    data class Failed(val reason: String) : EntitlementAnswer
+}
+
 /**
  * Outbound RevenueCat promotional-entitlement port. The single vendor implementation
  * ([RevenueCatPromotionalGranter]) lives in this module; `:backend:ktor` depends only on
@@ -47,6 +67,12 @@ interface ReferralEntitlementGranter {
 
     /** Grants (or extends to [GrantRequest.endTimeMs]) the promotional entitlement. */
     suspend fun grant(request: GrantRequest): GrantResult
+
+    /** Asks RevenueCat whether [entitlementId] is active for [appUserId], over all of the user's periods. Never throws. */
+    suspend fun readEntitlement(
+        appUserId: String,
+        entitlementId: String,
+    ): EntitlementAnswer = EntitlementAnswer.NotConfigured
 }
 
 /** Fail-soft binding when no RevenueCat secret API key is configured. */

@@ -5,7 +5,7 @@ import kotlinx.coroutines.awaitCancellation
 
 /**
  * Test-only [PostDetailFlow] for screen tests. Returns pre-programmed per-operation outcomes and records
- * invocation counts + last args so a test can drive a specific like/reply/replies/count path and assert
+ * invocation counts + last args so a test can drive a specific like/reply/replies path and assert
  * the wiring (e.g. "the 201 reply appended without a list re-fetch" → `loadRepliesCount` stays 1, or
  * "the like toggle invoked toggleLike with the route's current state") — mirrors `FakeCreatePostFlow` /
  * `FakeNearbyTimelineFlow`. With [suspendRepliesForever] = true, `loadReplies` never returns, so the
@@ -23,7 +23,6 @@ class FakePostDetailFlow(
     private val repliesOutcome: RepliesOutcome = RepliesOutcome.Loaded(emptyList(), nextCursor = null),
     private val toggleOutcome: LikeOutcome = LikeOutcome.Liked,
     private val replyOutcome: ReplyPostOutcome = ReplyPostOutcome.Success(fakeReply()),
-    private val likeCountOutcome: LikeCountOutcome = LikeCountOutcome.Unavailable,
     private val suspendRepliesForever: Boolean = false,
     // When set, the SECOND+ `loadReplies` call returns this instead of [repliesOutcome] — lets a test
     // drive "error → retry → recovered" (the first load fails, the retry succeeds).
@@ -33,7 +32,7 @@ class FakePostDetailFlow(
     private val deleteOutcome: ReplyDeleteOutcome = ReplyDeleteOutcome.Deleted,
     private val toggleGate: CompletableDeferred<Unit>? = null,
     private val replyGate: CompletableDeferred<Unit>? = null,
-    private val deleteGate: CompletableDeferred<Unit>? = null,
+    var deleteGate: CompletableDeferred<Unit>? = null,
     // When set, every loadMoreReplies call suspends on it AFTER recording its cursor (a test holds a page
     // in flight, moves the list, then releases it).
     private val loadMoreGate: CompletableDeferred<Unit>? = null,
@@ -50,9 +49,6 @@ class FakePostDetailFlow(
         private set
 
     var postReplyCount: Int = 0
-        private set
-
-    var likeCountCount: Int = 0
         private set
 
     var lastToggleCurrentlyLiked: Boolean? = null
@@ -108,11 +104,6 @@ class FakePostDetailFlow(
         replyGate?.await()
         postReplyCompleted++
         return replyOutcome
-    }
-
-    override suspend fun likeCount(postId: String): LikeCountOutcome {
-        likeCountCount++
-        return likeCountOutcome
     }
 
     override suspend fun deleteReply(

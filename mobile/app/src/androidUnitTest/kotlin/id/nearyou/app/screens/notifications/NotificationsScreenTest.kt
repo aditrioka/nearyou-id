@@ -3,20 +3,31 @@ package id.nearyou.app.screens.notifications
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkReadResult
 import id.nearyou.app.notifications.NotificationsFlow
@@ -25,6 +36,7 @@ import id.nearyou.app.notifications.fakeNotification
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.voiceOverParts
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.runner.RunWith
@@ -35,9 +47,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -68,9 +82,9 @@ private const val COPY_AUTO_HIDDEN = "Postingan kamu disembunyikan otomatis" // 
 
 // Follow-up #343: the now-emitted types' specific copy (byte-identical to strings.xml).
 // COPY_PRIVACY_FLIP_DATED is notif_privacy_flip_warning with %1$s already substituted with the
-// date portion of the fake row's body_data.privacy_flip_scheduled_at.
+// local date of the fake row's body_data.privacy_flip_scheduled_at.
 private const val COPY_PRIVACY_FLIP_DATED =
-    "Profilmu akan jadi publik pada 2026-07-14 — perpanjang Premium untuk tetap privat"
+    "Profilmu akan jadi publik pada 14 Jul 2026 — perpanjang Premium untuk tetap privat"
 private const val COPY_PRIVACY_FLIP_SOON =
     "Profilmu akan segera jadi publik — perpanjang Premium untuk tetap privat" // notif_privacy_flip_warning_soon
 private const val COPY_BILLING_ISSUE =
@@ -80,6 +94,8 @@ private const val COPY_CHAT_REDACTED = "Sebuah pesan di percakapanmu dihapus ole
 private const val COPY_ACCOUNT_ACTION = "Ada tindakan moderasi pada akunmu" // notif_account_action_applied
 private const val COPY_DATA_EXPORT = "Ekspor datamu siap diunduh" // notif_data_export_ready
 private const val COPY_APPLE_RELAY = "Email bayangan Apple kamu sudah diperbarui." // notif_apple_relay_email_changed (#433)
+private const val COPY_USERNAME_RELEASE = "Username lama kamu akan dilepas pada 23 Jan 2027." // notif_username_release_scheduled
+private const val COPY_USERNAME_RELEASE_SOON = "Username lama kamu akan segera dilepas." // notif_username_release_scheduled_soon
 
 // appeal-decision-notification (#390): `appeal_decided` copy keyed by body_data.decision.
 private const val COPY_APPEAL_APPROVED = "Banding kamu diterima — akunmu aktif kembali" // notif_appeal_approved
@@ -110,6 +126,7 @@ class NotificationsScreenTest {
         markReadResult: MarkReadResult = MarkReadResult.Acknowledged,
         markReadThrows: Throwable? = null,
         loadMorePages: List<NotificationsOutcome> = emptyList(),
+        suspendResolveOnCall: Int? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         fake =
@@ -119,6 +136,7 @@ class NotificationsScreenTest {
                 markReadResult = markReadResult,
                 markReadThrows = markReadThrows,
                 loadMorePages = loadMorePages,
+                suspendResolveOnCall = suspendResolveOnCall,
             )
         startKoin { modules(module { single<NotificationsFlow> { fake } }) }
     }
@@ -332,6 +350,36 @@ class NotificationsScreenTest {
     }
 
     @Test
+    fun usernameReleaseScheduled_rendersDateCopy_andDatelessFallback() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(
+                        id = "n1",
+                        type = "username_release_scheduled",
+                        bodyData =
+                            buildJsonObject {
+                                put("old_username", "nama_lama")
+                                put("released_at", "2027-01-23T10:44:33.171095Z")
+                            },
+                    ),
+                    fakeNotification(id = "n2", type = "username_release_scheduled", bodyData = buildJsonObject {}),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText(COPY_USERNAME_RELEASE, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText(COPY_USERNAME_RELEASE, substring = true).assertExists()
+            onNodeWithText(COPY_USERNAME_RELEASE_SOON, substring = true).assertExists()
+            assertEquals(0, onAllNodesWithText(COPY_GENERIC, substring = true).fetchSemanticsNodes().size)
+        }
+    }
+
+    @Test
     fun siblingEmittedTypes_renderSpecificCopy() {
         installKoin(
             NotificationsOutcome.Loaded(
@@ -444,11 +492,11 @@ class NotificationsScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED, substring = true).fetchSemanticsNodes().size == 2 }
-            // Exactly one unread indicator dot (the unread row); the read row has none.
+            // Exactly one tinted background (the unread row); the read row has none.
             assertEquals(
                 1,
-                onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size,
-                "exactly one unread dot for the single unread row",
+                onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size,
+                "exactly one tinted row for the single unread row",
             )
         }
     }
@@ -463,11 +511,11 @@ class NotificationsScreenTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
             onNodeWithText(COPY_POST_LIKED, substring = true).performClick()
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
             assertEquals(listOf("n1"), fake.markReadIds, "a mark-read PATCH is issued for the tapped row")
         }
     }
@@ -482,12 +530,12 @@ class NotificationsScreenTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
             onNodeWithText(COPY_POST_LIKED, substring = true).performClick()
-            // 404 keeps the optimistic flip (idempotent-looking) — the dot stays gone, no error surfaced.
+            // 404 keeps the optimistic flip (idempotent-looking) — the tint stays gone, no error surfaced.
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
         }
     }
@@ -502,12 +550,12 @@ class NotificationsScreenTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
             onNodeWithText(COPY_POST_LIKED, substring = true).performClick()
-            // Optimistically flips to read, then the transport failure reverts it → the dot returns.
+            // Optimistically flips to read, then the transport failure reverts it → the tint returns.
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
         }
     }
@@ -524,11 +572,11 @@ class NotificationsScreenTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
-            onNodeWithText(MARK_ALL).performClick()
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+            onNodeWithContentDescription(MARK_ALL).performClick()
             waitUntil(
                 timeoutMillis = 5_000,
-            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            ) { onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
             assertEquals(1, fake.markAllReadInvocationCount, "mark-all-read issued the read-all request")
         }
     }
@@ -609,7 +657,7 @@ class NotificationsScreenTest {
         }
     }
 
-    // ---- STG-4: mockup frame 4 groups + per-type icon containers ----
+    // ---- STG-4: mockup frame 4 groups + per-type icons ----
 
     @Test
     fun groups_renderBaruOverTheUnreadRows_thenSebelumnyaOverTheReadRows() {
@@ -656,7 +704,7 @@ class NotificationsScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_NEW).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(GROUP_EARLIER).assertDoesNotExist()
 
-            onNodeWithText(MARK_ALL).performClick()
+            onNodeWithContentDescription(MARK_ALL).performClick()
 
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_EARLIER).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(GROUP_NEW).assertDoesNotExist()
@@ -678,7 +726,7 @@ class NotificationsScreenTest {
     }
 
     @Test
-    fun eachRow_rendersItsTypeIconContainer() {
+    fun eachRow_rendersItsTypeIcon() {
         installKoin(
             NotificationsOutcome.Loaded(
                 listOf(
@@ -699,7 +747,7 @@ class NotificationsScreenTest {
                 assertEquals(
                     1,
                     onAllNodesWithTag("$NOTIFICATION_TYPE_ICON_TAG:$kind", useUnmergedTree = true).fetchSemanticsNodes().size,
-                    "one $kind icon container",
+                    "one $kind icon",
                 )
             }
         }
@@ -799,7 +847,7 @@ class NotificationsScreenTest {
     }
 
     // (b) the badge was lit but the entry-scoped list still showed the stale "Belum ada notifikasi" until a manual
-    // pull-to-refresh: a rising unread count (forwarded by the shell) reloads page 1.
+    // pull-to-refresh: a rising unread count (forwarded by the shell) reloads the list.
     @Test
     fun aRisingUnreadCount_reloadsAStaleEmptyList() {
         installKoin(NotificationsOutcome.Loaded(emptyList(), null))
@@ -845,6 +893,112 @@ class NotificationsScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(LOADING).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(LOAD_MORE_FOOTER_TAG).assertCountEquals(0)
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0)
+        }
+    }
+
+    // § "The Notifikasi header stays readable at large text sizes": the title broke into three lines once.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun header_keepsTheTitleAndTheActionOnOneLine_atEveryTextSize() =
+        listOf(1f, 2f).forEach { scale ->
+            installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(type = "post_liked")), null))
+            runComposeUiTest {
+                setContent {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(scale)) {
+                        KoinContext { NearYouTheme { NotificationsScreen() } }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithContentDescription(MARK_ALL).fetchSemanticsNodes().isNotEmpty() }
+                val layouts = mutableListOf<TextLayoutResult>()
+                onNodeWithText(TITLE).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertEquals(1, layouts.single().lineCount, "the title is one line")
+                assertFalse(layouts.single().isLineEllipsized(0), "the title is whole")
+                val title = onNodeWithText(TITLE).getUnclippedBoundsInRoot()
+                val action = onNodeWithContentDescription(MARK_ALL).assertHasClickAction().getUnclippedBoundsInRoot()
+                assertEquals(((title.top + title.bottom) / 2).value, ((action.top + action.bottom) / 2).value, 1f, "one line at $scale")
+                assertTrue(action.left > title.right && action.right > 350.dp, "the action is at the end: $action")
+                onNodeWithContentDescription(MARK_ALL).assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+            }
+        }
+
+    // § "Mark-all-read": the action is there only while rows are.
+    @Test
+    fun markAllRead_isAbsentWithoutRows() {
+        for (outcome in listOf(null, NotificationsOutcome.Loaded(emptyList(), null), NotificationsOutcome.NetworkError)) {
+            installKoin(outcome ?: NotificationsOutcome.NetworkError, suspendForever = outcome == null)
+            val shown =
+                when (outcome) {
+                    null -> LOADING
+                    NotificationsOutcome.NetworkError -> ERROR_NETWORK
+                    else -> EMPTY
+                }
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty() }
+                onAllNodesWithContentDescription(MARK_ALL).assertCountEquals(0)
+            }
+        }
+    }
+
+    // ---- flat-chat-and-notifications: the flat row ----
+
+    @Test
+    fun theAvatar_isShownOnlyWhenTheCopyNamesTheActor_andIsNotSpoken() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(id = "l", type = "post_liked", actorUsername = "bob_x", actorDisplayName = "Bob Builder"),
+                    fakeNotification(id = "r", type = "post_replied"),
+                    fakeNotification(id = "h", type = "post_auto_hidden", actorUsername = "zed", actorDisplayName = "Zed"),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED_BOB).fetchSemanticsNodes().isNotEmpty() }
+            val avatar = onAllNodesWithTag(NOTIFICATION_AVATAR_TAG, useUnmergedTree = true).assertCountEquals(1)[0]
+            val icon = onNodeWithTag("$NOTIFICATION_TYPE_ICON_TAG:LIKE", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val copy = onNodeWithText(COPY_POST_LIKED_BOB, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val bounds = avatar.getUnclippedBoundsInRoot()
+            assertTrue(icon.right < bounds.left && bounds.bottom <= copy.top, "$icon, $bounds, $copy")
+            val spoken = voiceOverParts(COPY_POST_LIKED_BOB)
+            assertTrue(COPY_POST_LIKED_BOB in spoken && "halo dunia" in spoken, "$spoken")
+            onNodeWithText("BB", useUnmergedTree = true).assertExists()
+            assertFalse("BB" in spoken, "the initials are decorative: $spoken")
+        }
+    }
+
+    // A row whose by-id read is in flight: the circle takes the icon's place, so nothing moves.
+    @Test
+    fun resolving_replacesTheIcon_andMovesNothing() {
+        installKoin(
+            NotificationsOutcome.Loaded(listOf(fakeNotification(actorUsername = "bob_x", actorDisplayName = "Bob Builder")), null),
+            suspendResolveOnCall = 1,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED_BOB).fetchSemanticsNodes().isNotEmpty() }
+            val icon = "$NOTIFICATION_TYPE_ICON_TAG:LIKE"
+
+            // The tap also moves the row from "Baru" to "Sebelumnya", whose header is as high.
+            fun rowBounds() =
+                listOf(
+                    onNodeWithText(COPY_POST_LIKED_BOB, useUnmergedTree = true),
+                    onNodeWithTag(NOTIFICATION_AVATAR_TAG, useUnmergedTree = true),
+                ).map { it.getUnclippedBoundsInRoot() }
+
+            val iconBefore = onNodeWithTag(icon, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val rowBefore = rowBounds()
+            onNodeWithText(COPY_POST_LIKED_BOB).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(NOTIFICATION_RESOLVING_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(icon, useUnmergedTree = true).assertDoesNotExist()
+            val circle = onNodeWithTag(NOTIFICATION_RESOLVING_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue(circle.left >= iconBefore.left && circle.right <= iconBefore.right, "$circle in $iconBefore")
+            assertTrue(circle.top >= iconBefore.top && circle.bottom <= iconBefore.bottom, "$circle in $iconBefore")
+            assertEquals(rowBefore, rowBounds())
         }
     }
 }

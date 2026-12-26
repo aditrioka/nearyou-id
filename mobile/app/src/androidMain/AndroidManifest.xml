@@ -23,9 +23,15 @@
       reinstall could re-restore the poisoned prefs. The app's only local state is
       session tokens (which must never move between devices) + re-fetchable prefs,
       so disabling backup wholesale is the correct posture.
+
+      enableOnBackInvokedCallback: Android 14 and 15 report the back gesture's progress only to apps that
+      ask for it, so without it a screen does not follow the finger (mobile-app-scaffold § "Screens open
+      and close with a short directional motion"). Android 16 does this by default at targetSdk 36;
+      Android 13 has no progress to report.
     -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

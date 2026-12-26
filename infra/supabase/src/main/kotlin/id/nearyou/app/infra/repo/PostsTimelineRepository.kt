@@ -18,6 +18,8 @@ data class TimelineRow(
     val createdAt: Instant,
     val likedByViewer: Boolean,
     val replyCount: Int,
+    // The public like count, via [VISIBLE_LIKE_COUNT_SQL]. No default, so no mapper can forget it.
+    val likeCount: Long,
     val cityName: String? = null,
     // Author's effective hide-distance preference, projected from the per-arm author join
     // (hide-distance capability): `hide_distance_opt_in AND subscription_status IN
@@ -46,6 +48,18 @@ data class TimelineRow(
  * `post_edits` index, pinned by `PostEditedAtIndexTest`. `post_edits` matches neither raw-read lint rule.
  */
 const val POST_EDITED_AT_SQL: String = "(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)"
+
+/**
+ * The ONE public like count (`post-likes` § "Post reads carry the public like count"), without the post id it
+ * counts for: `GET /likes/count` appends `?`, and every post read projects `($VISIBLE_LIKE_COUNT_SQL p.id) AS
+ * like_count` in its outer select. Likes by shadow-banned and deleted accounts do not count. Viewer blocks are
+ * deliberately NOT applied: a number that changes with the reader's block list would give that list away.
+ *
+ * ponytail: counted at read time, one index range per listed post. If pages of very popular posts get slow, the
+ * next step is a stored counter on `posts`, which must then also follow shadow bans and account deletions.
+ */
+const val VISIBLE_LIKE_COUNT_SQL: String =
+    "SELECT COUNT(*) FROM post_likes pl JOIN visible_users vu ON vu.id = pl.user_id WHERE pl.post_id ="
 
 /**
  * A post's approximate position (nearby-approximate-post-position): `display_location` on a 0.01 degree grid, a

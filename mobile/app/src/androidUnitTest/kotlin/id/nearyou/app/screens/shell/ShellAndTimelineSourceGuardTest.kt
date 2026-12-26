@@ -4,6 +4,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** Strips block comments (incl. KDoc) then line comments, so an explanatory comment in a scanned file
@@ -29,8 +30,6 @@ private fun String.stripComments(): String {
  * - **Inset consumption** — `AppShellScreen` consumes the shell padding (`consumeWindowInsets`).
  * - **Material icon affordances, not dots** — the shell nav + the post cards use `painterResource(Res.drawable.*)`
  *   and declare NO `CircleShape` placeholder dot; `HomeScreen`'s text-only tabs declare no `CircleShape` either.
- * - **Default M3 item theming** — the shell nav items use `NavigationBarItemDefaults` colors, and the feed
- *   `Tab`s pass NO custom `selectedContentColor`/`unselectedContentColor` (so labels stay visible — D5).
  *
  * Needles are assembled from fragments AND the scanned files are comment-stripped, so neither the scanned
  * files' KDoc nor this guard's own source trips it. Runs in every variant (NOT a Compose UI test).
@@ -47,9 +46,6 @@ class ShellAndTimelineSourceGuardTest {
     private val painterNeedle = "painter" + "Resource("
     private val drawableRefNeedle = "Res." + "drawable."
     private val consumeInsetsNeedle = "consume" + "WindowInsets("
-    private val navDefaultsNeedle = "NavigationBarItem" + "Defaults"
-    private val selectedColorNeedle = "selected" + "ContentColor"
-    private val unselectedColorNeedle = "unselected" + "ContentColor"
 
     // The card-time clock glyph is REMOVED by mobile-timeline-card-redesign (time renders as text in
     // the identity header) — the shared card must never reference it again.
@@ -61,6 +57,7 @@ class ShellAndTimelineSourceGuardTest {
     private val global by lazy { read("timeline/GlobalTimelineScreen.kt") }
     private val notifications by lazy { read("notifications/NotificationsScreen.kt") }
     private val chatList by lazy { read("chat/ConversationListScreen.kt") }
+    private val search by lazy { read("search/SearchScreen.kt") }
 
     // The ONE shared card (ui/components — mobile-timeline-card-redesign absorbed the per-screen
     // copies); the icon-affordance assertions moved here with it.
@@ -76,6 +73,7 @@ class ShellAndTimelineSourceGuardTest {
         assertScaffoldAndTopBarAbsent("NotificationsScreen", notifications)
         // The Pesan section content too (chat-bottom-nav-section): the list lost its own Scaffold and top bar.
         assertScaffoldAndTopBarAbsent("ConversationListScreen", chatList)
+        assertScaffoldAndTopBarAbsent("SearchScreen", search)
         // The shared card is shell-body content too — no Scaffold/TopAppBar of its own.
         assertScaffoldAndTopBarAbsent("PostCard", postCard)
     }
@@ -107,6 +105,20 @@ class ShellAndTimelineSourceGuardTest {
         assertTrue(chatList.contains(imePaddingNeedle), "ConversationListScreen's root must apply imePadding()")
     }
 
+    // Robolectric cannot sample pixels, so the glyphs and the tint of the bottom bar are pinned on the source.
+    @Test
+    fun theOpenSectionHasItsOwnGlyph_andTheIconsUseTheMeasuredColor() {
+        val glyphs =
+            Regex(
+                """\bicon = Res\.drawable\.(\w+),\s+selectedIcon = Res\.drawable\.(\w+)""",
+            ).findAll(shell).map { it.destructured.toList() }.toList()
+        assertEquals(5, glyphs.size)
+        glyphs.forEach { (icon, selectedIcon) -> assertNotEquals(icon, selectedIcon) }
+        val item = shell.substringAfter("private fun SectionItem(").substringBefore("\n}\n")
+        assertTrue(item.contains("painterResource(if (selected) selectedIcon else icon)"))
+        assertTrue(item.contains("tint = MaterialTheme.colorScheme.onSurface,"))
+    }
+
     @Test
     fun navAndCardsUseMaterialIconDrawables_notDots() {
         // Shell nav items + the shared post card render Material icon drawables (painterResource over
@@ -120,6 +132,7 @@ class ShellAndTimelineSourceGuardTest {
         // and is deliberately outside this needle's scope.)
         assertNoCircleShapeDot("AppShellScreen", shell)
         assertNoCircleShapeDot("HomeScreen", home)
+        assertNoCircleShapeDot("HomeFeedTabRow", read("home/HomeFeedTabRow.kt"))
         assertNoCircleShapeDot("NearbyTimelineScreen", nearby)
         assertNoCircleShapeDot("GlobalTimelineScreen", global)
         assertNoCircleShapeDot("PostCard", postCard)
@@ -164,21 +177,6 @@ class ShellAndTimelineSourceGuardTest {
     ) {
         assertTrue(src.contains(painterNeedle), "$name must render Material icons via painterResource(...)")
         assertTrue(src.contains(drawableRefNeedle), "$name must reference a bundled Res.drawable.* icon asset")
-    }
-
-    @Test
-    fun itemColorsUseDefaultM3Theming_forLabelVisibility() {
-        assertTrue(shell.contains(navDefaultsNeedle), "AppShellScreen nav items must use NavigationBarItemDefaults colors (D5)")
-        // The feed Tabs pass NO custom content colors — they rely on the default Tab content color so the
-        // selected label is always visible (the invisible-selected-label fix, D5).
-        assertFalse(
-            home.contains(selectedColorNeedle),
-            "HomeScreen feed Tabs must NOT set a custom selectedContentColor (use the default — D5)",
-        )
-        assertFalse(
-            home.contains(unselectedColorNeedle),
-            "HomeScreen feed Tabs must NOT set a custom unselectedContentColor (use the default — D5)",
-        )
     }
 
     // mobile-inline-post-actions (tasks 5.6): both feed ViewModels delegate the inline-like

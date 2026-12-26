@@ -38,6 +38,7 @@ import id.nearyou.resources.generated.resources.weekday_short_tue
 import id.nearyou.resources.generated.resources.weekday_short_wed
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
@@ -50,17 +51,26 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
- * ISO-8601 server instant → its calendar date ("2026-10-28") in [zone], the device's time zone by default.
- * The ONE date-label helper for every server timestamp the app renders as a date: post / reply / chat /
- * edit-history dates, the account-deletion restore-by and data-export download-by deadlines, and the
- * privacy-flip deadline. A bare `substringBefore('T')` cut reads the UTC date, which is a day early for an
- * instant between 00:00 and 07:00 WIB (#507). [zone] is the test seam. A value that is not a full instant
- * (a bare date, an empty string) falls back to its date portion, i.e. is returned unchanged.
+ * ISO-8601 server instant → its calendar date in [zone], the device's time zone by default, or null when
+ * [instantIso] is not a full instant. A bare `substringBefore('T')` cut reads the UTC date, which is a day early
+ * for an instant between 00:00 and 07:00 WIB (#507). [zone] is the test seam. [localDateLabel] renders it.
  */
-fun localDateLabel(
+fun localDate(
     instantIso: String,
     zone: TimeZone = TimeZone.currentSystemDefault(),
-): String = Instant.parseOrNull(instantIso)?.toLocalDateTime(zone)?.date?.toString() ?: instantIso.substringBefore('T')
+): LocalDate? = Instant.parseOrNull(instantIso)?.toLocalDateTime(zone)?.date
+
+/**
+ * ISO-8601 server instant → its date in the device time zone as "5 Mei 2026". The ONE date label for every server
+ * timestamp the app renders as a full date: chat and edit-history dates, the account-deletion restore-by and
+ * data-export download-by deadlines, the privacy-flip deadline and the old-username release date. A value that is
+ * not a full instant (a bare date, an empty string) falls back to its date portion, i.e. is returned unchanged.
+ */
+@Composable
+fun localDateLabel(instantIso: String): String {
+    val date = localDate(instantIso) ?: return instantIso.substringBefore('T')
+    return stringResource(Res.string.date_day_month_year, date.day, stringResource(monthShortLabel(date.month)), date.year)
+}
 
 /**
  * ISO-8601 server instant → its local clock time in [zone] as "09.12" (24-hour `HH.mm`, the Indonesian
@@ -112,7 +122,7 @@ fun localDaysAgo(
     now: Instant = Clock.System.now(),
     zone: TimeZone = TimeZone.currentSystemDefault(),
 ): Int? {
-    val date = Instant.parseOrNull(instantIso)?.toLocalDateTime(zone)?.date ?: return null
+    val date = localDate(instantIso, zone) ?: return null
     return date.daysUntil(now.toLocalDateTime(zone).date)
 }
 

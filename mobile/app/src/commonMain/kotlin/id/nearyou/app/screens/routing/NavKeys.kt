@@ -60,20 +60,9 @@ data object FaqRoute : NavKey
 data object PostCreationRoute : NavKey
 
 /**
- * The Premium-gated search ("Cari") surface (the `mobile-search` capability), opened by the Home brand
- * app bar's search action icon and pushed onto the ROOT back stack (above [HomeRoute], overlaying the
- * section bar — the same mechanism [PostCreationRoute] / [PostDetailRoute] use). A **parameterless**
- * marker: unlike [PostDetailRoute] the search query is entered IN the screen, so the route carries NO
- * payload. Registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` so the back
- * stack is saveable on iOS.
- */
-@Serializable
-data object SearchRoute : NavKey
-
-/**
  * The Premium username-customization ("Ganti Username") surface (the `mobile-premium-username` capability),
  * reached from the Settings AKUN "Ganti username" row and pushed onto the ROOT back stack above [HomeRoute]
- * (overlaying the section bar, the [SearchRoute] / [PostDetailRoute] mechanism); the row is disabled only
+ * (overlaying the section bar, the [PostDetailRoute] mechanism); the row is disabled only
  * during the proactive 30-day cooldown. A **parameterless** marker — the current handle is fetched by the
  * screen's ViewModel (a self-profile read), never carried on the route, so no identity enters the serialized
  * back stack. The route-scoped screen owns the Free/Premium gate (an on-entry self-`isPremium` read + the
@@ -108,7 +97,7 @@ data object ConsentRoute : NavKey
  * route (the others are parameterless `data object`s), so it MUST be `@Serializable` AND registered in
  * the `navSavedStateConfiguration` polymorphic `SerializersModule` (the iOS-saveable back stack
  * requirement). It carries ONLY the non-PII display fields needed to render the post header from the
- * tapped card — there is NO single-post GET to re-fetch it (design D2). It MUST NOT declare a `latitude`
+ * tapped card, without waiting for a single-post GET (design D2). It MUST NOT declare a `latitude`
  * or `longitude` property: raw coordinates must never enter the serialized back stack (it persists to
  * disk on iOS — the same PII discipline [AgeGateRoute] applies to the `id_token`, design D3). [content]
  * is public post text, safe to serialize; [distanceM] is Nearby-origin only (`null` from Global) and is
@@ -131,7 +120,7 @@ data object ConsentRoute : NavKey
  * detail needs no by-id re-fetch (design D4/D6). A public URL, NOT PII (the same "no coordinate / no
  * author UUID in nav args" discipline holds). Defaulted to `null` so a back stack serialized BEFORE this
  * change still decodes on process-death restore (a detail reached without a card-supplied `imageUrl`
- * simply renders no image — the same graceful constraint the screen already has for its other fields).
+ * gets the image from its own freshness read).
  */
 @Serializable
 data class PostDetailRoute(
@@ -150,6 +139,9 @@ data class PostDetailRoute(
     val focusReplyId: String? = null,
     // content-author-premium: the header badge until the freshness read answers; defaulted for old payloads.
     val authorIsPremium: Boolean = false,
+    // flat-post-screens: the opening card's like count, null when it does not know it; defaulted for old payloads.
+    // Null also says that `likedByViewer` is only a default, which the freshness read then replaces.
+    val likeCount: Int? = null,
 ) : NavKey
 
 /**
@@ -346,7 +338,7 @@ enum class PaywallEntry {
 /**
  * Premium paywall surface (the `mobile-paywall` capability, mockup frame 17), opened from every Free cap
  * dialog and Premium gate ([PaywallEntry] names which). Pushed onto the ROOT back stack (overlaying the
- * section bar — the same mechanism [PostDetailRoute] / [SearchRoute] use). A payload-carrying
+ * section bar — the same mechanism [PostDetailRoute] / [SettingsRoute] use). A payload-carrying
  * `@Serializable data class`, so it MUST be registered in the `navSavedStateConfiguration` polymorphic
  * `SerializersModule` for the iOS-saveable back stack.
  *
