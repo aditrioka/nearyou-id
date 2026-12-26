@@ -1,11 +1,11 @@
 # mobile-appeal Specification
 
 ## Purpose
-The mobile appeal surface: the sign-in banned-state entry (shown when sign-in returns `SignInOutcome.Banned`, carrying the limited appeal token), the appeal submission form (multiline `appeal_text`, 1000-char counter) with each `AppealOutcome` mapped to a distinct non-crashing state, and the latest-status display (pending / approved / rejected + reason), also reachable signed-in from an `appeal_decided` notification (status read through the session). The entry and the form serve both banned sub-states, suspension and permanent ban; the server derives the appeal's action type.
+The mobile appeal surface: the sign-in banned-state entry (shown when sign-in returns `SignInOutcome.Banned`, or when a live session's refresh is refused for the ban, carrying the limited appeal token), the appeal submission form (multiline `appeal_text`, 1000-char counter) with each `AppealOutcome` mapped to a distinct non-crashing state, and the latest-status display (pending / approved / rejected + reason), also reachable signed-in from an `appeal_decided` notification (status read through the session). The entry and the form serve both banned sub-states, suspension and permanent ban; the server derives the appeal's action type.
 ## Requirements
 ### Requirement: Sign-in banned-state appeal entry
 
-The sign-in/banned screen SHALL show an "Ajukan banding" entry that navigates to the appeal screen whenever the sign-in 403 is `account_banned`, for **both** banned sub-states. Those sub-states are a suspension (non-null `suspended_until`) and a permanent ban (null, absent or unparseable `suspended_until`, per `mobile-auth-signin`). The sub-state still selects the banner copy:
+The sign-in/banned screen SHALL show an "Ajukan banding" entry that navigates to the appeal screen whenever the sign-in 403 is `account_banned`, or a live session's refresh is refused with it, for **both** banned sub-states. Those sub-states are a suspension (non-null `suspended_until`) and a permanent ban (null, absent or unparseable `suspended_until`, per `mobile-auth-signin`). The sub-state still selects the banner copy:
 - `signin_error_suspended` for a suspension;
 - `signin_error_banned` for a permanent ban.
 
@@ -13,7 +13,7 @@ The discriminator is null-ness, matching the server-side `content-moderation-app
 
 The entry lives at **sign-in, not Settings**. A banned or suspended user is 403'd at the auth boundary: every authenticated request is rejected while `is_banned = TRUE` by the per-request `AuthPlugin` gate. That enforcement is the per-request `is_banned` check, **not** `token_version` revocation; the shipped suspend and ban actions (the CSAM handler's ban excepted) do not bump `token_version` (cf. the `docs/06` § Suspension reconciliation tracked in #377). So neither sub-state holds a usable in-app session from which to open Settings.
 
-The limited appeal token is captured from the sign-in 403 body into the in-memory appeal-session holder regardless of sub-state. All copy MUST come from `:shared:resources` CMP Resources (no hardcoded UI strings).
+The limited appeal token is captured, with the sub-state, from the `account_banned` 403 body into the in-memory appeal-session holder: at sign-in, or when the server refuses to refresh a live session (`mobile-auth-signin` § "A ban during use shows its reason on SignInScreen"). While a token is held, a newly opened sign-in screen SHALL start in that banned sub-state, with the entry. All copy MUST come from `:shared:resources` CMP Resources (no hardcoded UI strings).
 
 #### Scenario: Suspended sign-in surfaces the appeal entry
 - **GIVEN** a sign-in attempt returns 403 (`account_banned`) carrying an `appeal_token` AND a non-null `suspended_until`

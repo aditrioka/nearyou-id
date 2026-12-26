@@ -3,12 +3,14 @@ package id.nearyou.app.screens.chat
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.chat.ChatFlow
@@ -27,6 +29,7 @@ import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -40,6 +43,7 @@ import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.ConversationPickerRoute
@@ -65,6 +69,7 @@ import kotlin.test.assertEquals
 
 private const val POST_ID = "11111111-1111-1111-1111-777777777777"
 private const val SHARE_FAILED = "Gagal membagikan. Coba lagi." // chat_share_failed
+private const val SHARE_BLOCKED = "Tidak dapat membagikan ke user ini." // chat_share_blocked
 
 // chat_cap_upsell with the cap dialog's 3600s countdown ("1 j 0 mnt").
 private const val CHAT_CAP_1H =
@@ -73,8 +78,8 @@ private const val CHAT_CAP_1H =
 /**
  * cap-upsell-parity (`mobile-chat-embedded-posts` § The conversation picker): a share is a chat send, so the
  * Free 50/day cap's `429` shows the shared frame-18 cap dialog — NOT the generic failed snackbar — and its
- * "Aktifkan Premium" opens the paywall as `CHAT_CAP`. The share → thread navigation + blocked/failed results
- * are covered by `ConversationPickerViewModelTest`.
+ * "Aktifkan Premium" opens the paywall as `CHAT_CAP`. A blocked or failed share shows its message for its full time.
+ * The results themselves are covered by `ConversationPickerViewModelTest`.
  */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
@@ -120,8 +125,10 @@ class ConversationPickerScreenTest {
                     single<PostEditFlow> { FakePostEditFlow() }
                     // The thread a share opens shows the shared post card, which reads the delete seam.
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     single<NotificationPermissionController> { FakeNotificationPermissionController(notificationStatus) }
                     single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = promptClaimed) }
+                    single { fakeFcmTokenRegistrar() }
                 },
             )
         }
@@ -135,7 +142,8 @@ class ConversationPickerScreenTest {
     // The picker reuses the conversation-list row (frame 2), so it shows the same partner identity: the display
     // name over the @handle.
     @Test
-    fun pickerRow_showsTheConversationListIdentity() {
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun pickerRow_showsTheConversationListIdentity_directlyBelowThe48dpBar() {
         installKoin(SendOutcome.NetworkError)
         runComposeUiTest {
             setContent {
@@ -148,6 +156,7 @@ class ConversationPickerScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Raka").assertExists()
             onNodeWithText("@raka").assertExists()
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).assertTopPositionInRootIsEqualTo(49.dp)
         }
     }
 
@@ -179,6 +188,43 @@ class ConversationPickerScreenTest {
             waitForIdle()
             assertEquals(1, activated, "the CTA opens the paywall via the host")
             onNodeWithTag(DAILY_CAP_DIALOG_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedShare_showsItsMessageForItsFullTime_onEveryTry() = assertShareMessage(SendOutcome.NetworkError, SHARE_FAILED)
+
+    @Test
+    fun blockedShare_showsItsMessageForItsFullTime_onEveryTry() = assertShareMessage(SendOutcome.Blocked, SHARE_BLOCKED)
+
+    /** Still there after a second: a message whose effect was cancelled is in the tree only while it fades out. */
+    private fun assertShareMessage(
+        outcome: SendOutcome,
+        message: String,
+    ) {
+        installKoin(outcome)
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        ConversationPickerScreen(postId = POST_ID, onBack = {}, onSelectConversation = { _, _, _, _ -> })
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            mainClock.autoAdvance = false
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(message).assertExists()
+
+            mainClock.advanceTimeBy(6_000)
+            onNodeWithText(message).assertDoesNotExist()
+
+            // The result was cleared too, so the same failure later on shows its message again.
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
+            mainClock.advanceTimeBy(1_000)
+            onNodeWithText(message).assertExists()
         }
     }
 

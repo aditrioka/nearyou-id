@@ -3,12 +3,17 @@ package id.nearyou.app.screens.notifications
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkAllReadResult
 import id.nearyou.app.notifications.MarkReadResult
+import id.nearyou.app.notifications.NotificationDto
 import id.nearyou.app.notifications.NotificationsOutcome
+import id.nearyou.app.notifications.agedNotification
 import id.nearyou.app.notifications.fakeNotification
+import id.nearyou.app.notifications.pageOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -457,6 +462,360 @@ class NotificationsViewModelTest {
         gate.complete(Unit)
 
         assertEquals(1, fake.loadInvocationCount, "the settled load already holds the 1 unread row: no trailing fetch")
+    }
+
+    // keep-section-position (design D5): the count-triggered reload covers the loaded rows, silently.
+
+    private fun history(ages: IntRange) = ages.map { agedNotification(it, readAt = "2026-06-01T00:00:00Z") }
+
+    /** Two loaded pages (40 read rows) of a history of [size], with the first count (0) recorded. */
+    private fun twoLoadedPages(
+        fake: FakeNotificationsFlow,
+        size: Int = 60,
+    ): NotificationsViewModel {
+        fake.serve(history(0 until size))
+        return NotificationsViewModel(fake).apply {
+            onUnreadCount(0)
+            onLoadMore()
+            assertEquals(40, loadedIds().size, "precondition: two loaded pages")
+            fake.loadMoreCalls.clear()
+        }
+    }
+
+    private fun <T> record(flow: Flow<T>): List<T> =
+        mutableListOf<T>().also { seen -> CoroutineScope(Dispatchers.Main).launch { flow.collect { seen += it } } }
+
+    @Test
+    fun countReload_coversTheLoadedRows_andReplacesTheListOnceWithoutAnIndicator() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+        val before = viewModel.loadedIds()
+        val outcomes = record(viewModel.outcome)
+        val refreshing = record(viewModel.isRefreshing)
+        fake.serve(listOf(agedNotification(-1)) + history(0 until 60))
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(2, fake.loadInvocationCount)
+        assertEquals(2, fake.loadMoreCalls.size, "page 1 plus two more: row 40 moved to the third page")
+        assertEquals("n-1", viewModel.loadedIds().first())
+        assertTrue(viewModel.loadedIds().containsAll(before), "no loaded row is lost")
+        assertEquals(2, outcomes.size, "the old list and the new one, nothing in between")
+        assertEquals(listOf(false), refreshing)
+    }
+
+    @Test
+    fun countReload_stopsBelowTheLastLoadedRow_whenLoadedRowsAreGone() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake, size = 200)
+        fake.serve(listOf(agedNotification(-1)) + history(1..38) + history(40 until 200))
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(1, fake.loadMoreCalls.size, "page 2 already holds a row older than the last loaded one")
+        assertFalse("n0" in viewModel.loadedIds())
+        assertFalse("n39" in viewModel.loadedIds())
+        assertTrue("n38" in viewModel.loadedIds())
+    }
+
+    @Test
+    fun countReload_ofRowsWithTheSameTime_stopsByTheirId() {
+        val same = { id: String -> agedNotification(5, readAt = "2026-06-01T00:00:00Z").copy(id = id) }
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(listOf(same("d"), same("b")), "c1"))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(0) }
+        val answers =
+            mapOf(
+                null to NotificationsOutcome.Loaded(listOf(agedNotification(1), same("d"), same("c")), "p2"),
+                "p2" to NotificationsOutcome.Loaded(listOf(same("a")), "p3"),
+            )
+        fake.responder = { cursor -> answers.getValue(cursor) }
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(listOf("p2"), fake.loadMoreCalls, "b is gone: c comes before it, a after it")
+    }
+
+    @Test
+    fun countReload_ofAShortList_costsOneRequest() {
+        val fake = FakeNotificationsFlow().apply { serve(history(0 until 5)) }
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(0) }
+
+        fake.serve(listOf(agedNotification(-1)) + history(0 until 5))
+        viewModel.onUnreadCount(1)
+
+        assertEquals(2, fake.loadInvocationCount)
+        assertTrue(fake.loadMoreCalls.isEmpty())
+        assertEquals(6, viewModel.loadedIds().size)
+    }
+
+    @Test
+    fun countReload_thatFails_keepsTheRows_andTheSameCountTriesAgain() {
+        val failures =
+            listOf<suspend () -> NotificationsOutcome>(
+                { NotificationsOutcome.NetworkError },
+                { NotificationsOutcome.Error },
+                { throw IllegalStateException("fetch threw") },
+            )
+        for (failingPage in 1..2) {
+            for (failure in failures) {
+                val fake = FakeNotificationsFlow()
+                val viewModel = twoLoadedPages(fake)
+                val before = viewModel.loadedIds()
+                val rows = (-3..-1).map { agedNotification(it) } + history(0 until 60)
+                fake.responder = { cursor -> if ((cursor == null) == (failingPage == 1)) failure() else pageOf(rows, cursor) }
+
+                viewModel.onUnreadCount(3)
+                assertEquals(before, viewModel.loadedIds(), "page $failingPage failed: the rows stay")
+                assertFalse(viewModel.isRefreshing.value)
+
+                fake.serve(rows)
+                viewModel.onUnreadCount(3)
+                assertEquals(3, fake.loadInvocationCount, "page $failingPage failed: the same count reloads")
+                assertEquals("n-3", viewModel.loadedIds().first())
+
+                viewModel.markAllRead()
+                viewModel.onUnreadCount(3)
+                assertEquals(3, fake.loadInvocationCount, "after a success an unchanged count does nothing again")
+            }
+        }
+    }
+
+    @Test
+    fun countReload_ofAnEmptyListThatFails_showsTheError() {
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(0) }
+        viewModel.activateUiState()
+        fake.outcome = NotificationsOutcome.NetworkError
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(NotificationsUiState.Error, viewModel.uiState.value)
+    }
+
+    @Test
+    fun countReload_onAnExpiredSession_isHandledAsInEveryOtherLoad() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+        fake.responder = { NotificationsOutcome.SessionExpired }
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(NotificationsOutcome.SessionExpired, viewModel.outcome.value)
+    }
+
+    @Test
+    fun countReload_letsLoadMoreGoOn_andCoversThatPageToo() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake, size = 100)
+        val rows = listOf(agedNotification(-1)) + history(0 until 100)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            if (cursor == null) gate.await()
+            pageOf(rows, cursor)
+        }
+        viewModel.onUnreadCount(1)
+
+        viewModel.onLoadMore()
+        assertEquals(60, viewModel.loadedIds().size, "the next page loads while the reload runs")
+
+        gate.complete(Unit)
+        assertEquals("n-1", viewModel.loadedIds().first())
+        assertTrue("n59" in viewModel.loadedIds(), "the page that landed meanwhile is covered")
+        assertEquals(viewModel.loadedIds().distinct(), viewModel.loadedIds())
+    }
+
+    @Test
+    fun countReload_thatLandsDuringOrAfterAFailedLoadMore_requestsThatPageAgain() {
+        for (failed in listOf(false, true)) {
+            val fake = FakeNotificationsFlow()
+            val viewModel = twoLoadedPages(fake, size = 100)
+            val rows = listOf(agedNotification(-1)) + history(0 until 100)
+            val oldCursor = agedNotification(39).createdAt
+            val hold = CompletableDeferred<Unit>()
+            fake.responder = { cursor ->
+                if (cursor == oldCursor) {
+                    if (failed) throw IllegalStateException("fetch threw")
+                    hold.await()
+                }
+                pageOf(rows, cursor)
+            }
+            viewModel.onLoadMore()
+            assertEquals(failed, viewModel.loadMoreError.value, "precondition")
+            assertEquals(!failed, viewModel.isLoadingMore.value, "precondition")
+            fake.loadMoreCalls.clear()
+
+            viewModel.onUnreadCount(1)
+            hold.complete(Unit)
+
+            // 61 rows now: pages 2 and 3 of the reload, then the further page once, with the new list's cursor.
+            val expected = listOf(18, 38, 58).map { agedNotification(it).createdAt }
+            assertEquals(expected, fake.loadMoreCalls, "failed=$failed")
+            assertFalse(viewModel.loadMoreError.value, "failed=$failed: no retry footer stays")
+            assertFalse(viewModel.isLoadingMore.value)
+            assertEquals(rows.take(80).map { it.id }, viewModel.loadedIds(), "failed=$failed")
+        }
+    }
+
+    @Test
+    fun countReload_keepsARowReadMeanwhileRead() {
+        val rows = listOf(agedNotification(-1), agedNotification(0)) + history(1 until 60)
+        val fake = FakeNotificationsFlow().apply { serve(rows.drop(1)) }
+        val viewModel =
+            NotificationsViewModel(fake).apply {
+                onUnreadCount(1)
+                onLoadMore()
+            }
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            if (cursor != null) gate.await()
+            pageOf(rows, cursor)
+        }
+        viewModel.onUnreadCount(2)
+
+        viewModel.markRead("n0")
+        gate.complete(Unit)
+
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        assertNotNull(viewModel.readAtOf("n0"), "the server's page was cut before the read")
+        assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    /** Answers like the server: [rows] in pages, all read once "Tandai semua dibaca" got there; [arrived] came after that. */
+    private fun FakeNotificationsFlow.serverPage(
+        rows: List<NotificationDto>,
+        cursor: String?,
+        arrived: List<NotificationDto> = emptyList(),
+    ): NotificationsOutcome {
+        val allRead = markAllReadInvocationCount > 0
+        val now = if (allRead) arrived + rows.map { it.copy(readAt = it.readAt ?: "2026-06-02T00:00:00Z") } else rows
+        return pageOf(now, cursor)
+    }
+
+    private val oneUnread = listOf(agedNotification(-1)) + history(0 until 60)
+
+    @Test
+    fun markAllRead_duringACountReload_alsoCoversTheRowsItBrings() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(1))
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> fake.serverPage(oneUnread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        assertNotNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun markAllRead_thatFailsDuringACountReload_leavesTheNewRowsUnread() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Failed)
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> pageOf(oneUnread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun aRowThatArrivesAfterMarkAllRead_staysUnread_inTheReloadThatWasRunning() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(1))
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            gate.await()
+            fake.serverPage(oneUnread, cursor, arrived = listOf(agedNotification(-2)))
+        }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals(listOf("n-2", "n-1"), viewModel.loadedIds().take(2), "precondition: the reload landed")
+        assertNull(viewModel.readAtOf("n-2"))
+        assertNotNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun aRowThatArrivesAfterMarkAllRead_staysUnread_whenTheAnswerIsSlow() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(0))
+        val viewModel = twoLoadedPages(fake)
+        val answer = CompletableDeferred<Unit>()
+        fake.markAllReadGate = answer
+        viewModel.markAllRead()
+        fake.responder = { cursor -> fake.serverPage(history(0 until 60), cursor, arrived = listOf(agedNotification(-1))) }
+        viewModel.onUnreadCount(1)
+        assertNull(viewModel.readAtOf("n-1"), "precondition: the reload landed")
+        answer.complete(Unit)
+
+        assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun markAllRead_alsoCoversAFurtherPageThatWasOnItsWay() {
+        val unread = (0 until 60).map { agedNotification(it) }
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(60))
+        fake.serve(unread)
+        val viewModel = NotificationsViewModel(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> fake.serverPage(unread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onLoadMore()
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals(40, viewModel.loadedIds().size, "the further page is there")
+        assertNotNull(viewModel.readAtOf("n20"))
+    }
+
+    @Test
+    fun aLoadCancelledFromBelow_doesNotBlockTheNextOne() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+        fake.responder = { throw CancellationException("a foreign job") }
+        viewModel.reload()
+        assertFalse(viewModel.isRefreshing.value)
+
+        fake.serve(listOf(agedNotification(-1)))
+        viewModel.reload()
+
+        assertEquals(listOf("n-1"), viewModel.loadedIds())
+    }
+
+    @Test
+    fun countReload_absorbsAPullAndARetry_andQueuesOneFurtherReload() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            gate.await()
+            pageOf(history(0 until 60), cursor)
+        }
+        viewModel.onUnreadCount(1)
+        assertEquals(2, fake.loadInvocationCount)
+
+        viewModel.reload()
+        assertEquals(2, fake.loadInvocationCount, "a pull during the reload is absorbed")
+        assertFalse(viewModel.isRefreshing.value)
+
+        viewModel.onUnreadCount(2)
+        viewModel.onUnreadCount(3)
+        assertEquals(2, fake.loadInvocationCount, "no second fetch runs alongside")
+        gate.complete(Unit)
+        assertEquals(3, fake.loadInvocationCount, "one trailing reload")
+    }
+
+    @Test
+    fun aPull_stillReadsPageOneOnly() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+
+        viewModel.reload()
+
+        assertTrue(fake.loadMoreCalls.isEmpty())
+        assertEquals(20, viewModel.loadedIds().size)
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

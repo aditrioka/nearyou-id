@@ -1,13 +1,20 @@
 package id.nearyou.app.screens.search
 
 import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -20,8 +27,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -32,6 +44,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
@@ -50,12 +63,14 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.home.toPostDetailTarget
 import id.nearyou.app.screens.paywall.FakePurchaseController
+import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.routing.ProfileRoute
-import id.nearyou.app.screens.routing.SearchRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_SEARCH_TAG
+import id.nearyou.app.screens.shell.ShellTestFakes
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.search.FakeSearchFlow
@@ -78,7 +93,9 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -87,7 +104,7 @@ import kotlin.test.assertTrue
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val IDLE_PROMPT = "Cari postingan atau pengguna."
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading
-private const val EMPTY_RESULTS = "Tidak ada hasil untuk 'jakarta'. Coba kata kunci lain."
+private const val EMPTY_RESULTS = "Tidak ada postingan untuk 'jakarta'. Coba kata kunci lain."
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
 private const val GATE_BODY =
@@ -101,7 +118,7 @@ private const val DISABLED = "Pencarian sedang tidak tersedia. Coba lagi nanti."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…"
 private const val LOAD_MORE = "Lihat lebih banyak"
 private const val SUGGESTIONS_HEADER = "Pengguna" // search_suggestions_header
-private const val EMPTY_RESULTS_ADI = "Tidak ada hasil untuk 'adi'. Coba kata kunci lain."
+private const val EMPTY_RESULTS_ADI = "Tidak ada postingan untuk 'adi'. Coba kata kunci lain."
 
 /**
  * Render + behavior coverage of `SearchScreen` via the Robolectric-backed CMP UI runner. Drives each
@@ -139,6 +156,8 @@ class SearchScreenTest {
         fake = FakeSearchFlow(firstOutcome = firstOutcome, loadMoreOutcome = loadMoreOutcome, suspendForever = suspendForever)
         startKoin {
             modules(
+                // The shell around the section, for the tests under the host.
+                ShellTestFakes().module,
                 module {
                     single<SearchFlow> { fake }
                     single<ProfileFlow> { FakeProfileFlow(selfProfile(isPremium = selfPremium)) }
@@ -151,6 +170,7 @@ class SearchScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     // The host-push test navigates onward to PaywallRoute, whose screen injects a
                     // PurchaseController (Unavailable → the fail-soft Unconfigured state; the test asserts the
                     // route push, not paywall content). Unused by the screen-level tests, which never push it.
@@ -171,6 +191,14 @@ class SearchScreenTest {
         waitForIdle()
     }
 
+    /** The Cari section of the real shell. */
+    private fun ComposeUiTest.openCariUnderHost(onBackStack: (NavBackStack<NavKey>) -> Unit) {
+        setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = onBackStack) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SHELL_NAV_SEARCH_TAG).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(SHELL_NAV_SEARCH_TAG).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @AfterTest
     fun tearDown() {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
@@ -180,7 +208,7 @@ class SearchScreenTest {
     fun idle_showsThePrompt_noFetch() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             onNodeWithText(IDLE_PROMPT).assertExists()
             // #253: a Premium self read opens to the prompt, never the on-entry upsell.
             onNodeWithText(GATE_BODY).assertDoesNotExist()
@@ -194,7 +222,7 @@ class SearchScreenTest {
         installKoin(selfPremium = false)
         runComposeUiTest {
             var activated = 0
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onActivatePremium = { activated++ }) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen(onActivatePremium = { activated++ }) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GATE_BODY).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(GATE_CTA).assertExists()
             onNodeWithText(IDLE_PROMPT).assertDoesNotExist()
@@ -206,12 +234,13 @@ class SearchScreenTest {
     }
 
     @Test
-    fun loading_showsTheSkeletonCopy() {
+    fun loading_showsPostRows_withoutASpinner() {
         installKoin(suspendForever = true)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
-            onNodeWithText(LOADING).assertExists()
+            // One node says that posts load and carries the progress; a spinner would be a second node with it.
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertTextEquals(LOADING)
         }
     }
 
@@ -219,7 +248,7 @@ class SearchScreenTest {
     fun results_showHitsAndCard() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_CARI")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText("HALO_CARI").assertExists()
             assertEquals(true, onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).fetchSemanticsNodes().isNotEmpty())
@@ -230,9 +259,19 @@ class SearchScreenTest {
     fun emptyResults_showsTheQueryFormattedCopy() {
         installKoin(SearchOutcome.Results(emptyList(), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(EMPTY_RESULTS).assertExists()
+        }
+    }
+
+    @Test
+    fun emptyResults_keepAQueryWithAnAbbreviationInTheTitle() {
+        installKoin(SearchOutcome.Results(emptyList(), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery("Jl. Sudirman")
+            onNodeWithText("Tidak ada postingan untuk 'Jl.\u00A0Sudirman'", useUnmergedTree = true).assertExists()
         }
     }
 
@@ -240,10 +279,10 @@ class SearchScreenTest {
     fun error_showsConnectivityCopyAndRetry() {
         installKoin(SearchOutcome.NetworkError)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(ERROR_NETWORK).assertExists()
-            onNodeWithTag(SEARCH_RETRY_TAG).assertExists()
+            onNodeWithText(RETRY).assertExists()
         }
     }
 
@@ -256,7 +295,7 @@ class SearchScreenTest {
             setContent {
                 KoinContext {
                     NearYouTheme {
-                        SearchScreen(onBack = {}, onOpenPost = { opened++ }, onActivatePremium = { activated++ })
+                        SearchScreen(onOpenPost = { opened++ }, onActivatePremium = { activated++ })
                     }
                 }
             }
@@ -273,6 +312,23 @@ class SearchScreenTest {
         }
     }
 
+    // mobile-design-system § "List states share one centered look".
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun premiumGate_isCenteredBelowTheField_withItsIcon() {
+        installKoin(SearchOutcome.PremiumGate)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery()
+            val space = onNodeWithTag(SEARCH_STATE_TAG).getUnclippedBoundsInRoot()
+            val iconAndGap = 88.dp // a circle of 68 dp and 20 dp below it
+            val above = onNodeWithText(GATE_BODY).getUnclippedBoundsInRoot().top - iconAndGap - space.top
+            val below = space.bottom - onNodeWithTag(SEARCH_PREMIUM_CTA_TAG).getUnclippedBoundsInRoot().bottom
+            assertTrue(above > 40.dp, "there is room to center in: $above")
+            assertTrue(abs((above - below).value) <= 1f, "above $above, below $below")
+        }
+    }
+
     // #517: after a confirmed purchase a 403 can only be the server tier lagging the webhook — the gate
     // panel reads the activating notice, and its button re-runs the same query instead of opening the paywall.
     @Test
@@ -280,14 +336,13 @@ class SearchScreenTest {
         installKoin(SearchOutcome.PremiumGate, confirmedPurchase = true)
         var activated = 0
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onActivatePremium = { activated++ }) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen(onActivatePremium = { activated++ }) } } }
             submitQuery()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(ACTIVATING).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(GATE_BODY).assertDoesNotExist()
             onNodeWithTag(SEARCH_PREMIUM_CTA_TAG).assertDoesNotExist()
             onNodeWithText(GATE_CTA).assertDoesNotExist()
             val before = fake.invocationCount
-            onNodeWithTag(SEARCH_RETRY_TAG).assertDoesNotExist() // the gate's retry, not the error state's
             onNodeWithTag(SEARCH_GATE_RETRY_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { fake.invocationCount == before + 1 }
             assertEquals("jakarta", fake.calls.last().query, "the retry re-runs the gated query")
@@ -296,7 +351,7 @@ class SearchScreenTest {
     }
 
     // mobile-paywall-screen (#254) — the host-push half of the MODIFIED search-gate scenario: under the
-    // REAL appEntryProvider (TestNavHost started at SearchRoute), the Premium-gate CTA pushes
+    // REAL appEntryProvider the Premium-gate CTA pushes
     // PaywallRoute(entry = SEARCH_GATE) onto the root stack (NOT LIKE_CAP — the entry-context distinguishes
     // the two gated surfaces). The screen-level callback firing is covered by the test above.
     @Test
@@ -304,8 +359,7 @@ class SearchScreenTest {
         installKoin(SearchOutcome.PremiumGate)
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(SearchRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openCariUnderHost { backStack = it }
             submitQuery()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_PREMIUM_CTA_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(SEARCH_PREMIUM_CTA_TAG).performClick()
@@ -324,7 +378,7 @@ class SearchScreenTest {
             // re-trigger RateLimited indefinitely). The fetch itself runs on viewModelScope (Main), not
             // the compose clock, so submit still completes.
             mainClock.autoAdvance = false
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("jakarta")
             onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
             // autoAdvance is off, so manually pump one frame to apply the RateLimited recomposition
@@ -339,7 +393,7 @@ class SearchScreenTest {
         installKoin(SearchOutcome.RateLimited(retryAfterSeconds = 60)) // capCountdownMinutes(60) = 1 minute
         runComposeUiTest {
             mainClock.autoAdvance = false
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("jakarta")
             onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
             mainClock.advanceTimeByFrame()
@@ -349,9 +403,9 @@ class SearchScreenTest {
             mainClock.advanceTimeBy(60_000)
             mainClock.advanceTimeByFrame()
             onNodeWithText(RATE_LIMIT_RESET).assertExists()
-            onNodeWithTag(SEARCH_RETRY_TAG).assertExists()
+            onNodeWithText(RETRY).assertExists()
             // Tapping it re-issues the query (a deliberate user action, not an auto-fetch).
-            onNodeWithTag(SEARCH_RETRY_TAG).performClick()
+            onNodeWithText(RETRY).performClick()
             mainClock.advanceTimeByFrame()
             assertEquals(before + 1, fake.invocationCount, "the retry control re-issues the query")
         }
@@ -362,7 +416,7 @@ class SearchScreenTest {
         // fakeSearchHit seeds the PII fields (authorId UUID + rank) that must NOT reach the rendered tree.
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_CARI")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText("HALO_CARI").assertExists()
             // Display identity IS rendered…
@@ -380,7 +434,7 @@ class SearchScreenTest {
     fun disabled_showsKillSwitchCopy_notConnectivity() {
         installKoin(SearchOutcome.Disabled)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(DISABLED).assertExists()
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
@@ -391,7 +445,7 @@ class SearchScreenTest {
     fun sessionExpired_showsRedirect_noRetry_notConnectivity() {
         installKoin(SearchOutcome.SessionExpired)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(SESSION_REDIRECT).assertExists()
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
@@ -406,7 +460,7 @@ class SearchScreenTest {
             loadMoreOutcome = SearchOutcome.Results(listOf(fakeSearchHit(postId = "p2", content = "PAGE_TWO")), nextOffset = null),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText("PAGE_ONE").assertExists()
             onNodeWithTag(SEARCH_LOAD_MORE_TAG).assertExists()
@@ -431,7 +485,7 @@ class SearchScreenTest {
             ),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).assertCountEquals(2)
             onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
@@ -467,7 +521,7 @@ class SearchScreenTest {
         )
         runComposeUiTest {
             var tapped: PostDetailTarget? = null
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onOpenPost = { tapped = it }) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen(onOpenPost = { tapped = it }) } } }
             submitQuery()
             onNodeWithTag(SEARCH_RESULT_CARD_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { tapped != null }
@@ -480,6 +534,7 @@ class SearchScreenTest {
                     createdAtIso = "2026-05-31T10:00:00Z",
                     likedByViewer = false,
                     replyCount = 0,
+                    likeCount = null,
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = null,
@@ -502,7 +557,7 @@ class SearchScreenTest {
                 KoinContext {
                     NearYouTheme {
                         // Reading `tick` here lets the test force a recomposition of the screen's caller.
-                        if (tick >= 0) SearchScreen(onBack = {}, onOpenPost = { opened += it })
+                        if (tick >= 0) SearchScreen(onOpenPost = { opened += it })
                     }
                 }
             }
@@ -535,7 +590,7 @@ class SearchScreenTest {
                 KoinContext {
                     NearYouTheme {
                         // The VM is scoped to the activity's store here, so it outlives the screen's composition.
-                        if (show) SearchScreen(onBack = {}, onOpenPost = { opened += it })
+                        if (show) SearchScreen(onOpenPost = { opened += it })
                     }
                 }
             }
@@ -553,24 +608,12 @@ class SearchScreenTest {
     }
 
     @Test
-    fun backAffordance_invokesOnBack() {
-        installKoin()
-        runComposeUiTest {
-            var backs = 0
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = { backs++ }) } } }
-            onNodeWithTag(SEARCH_BACK_TAG).performClick()
-            waitForIdle()
-            assertEquals(1, backs, "the back affordance invokes the hoisted onBack once")
-        }
-    }
-
-    @Test
     fun resultTap_inFlightRead_showsTheCardSpinner() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1", content = "HALO_CARI")), null))
         fake.resolveGates["p1"] = CompletableDeferred()
         runComposeUiTest {
             var opened = 0
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onOpenPost = { opened++ }) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen(onOpenPost = { opened++ }) } } }
             submitQuery()
             onNodeWithTag(SEARCH_RESULT_RESOLVING_TAG).assertDoesNotExist()
             onNodeWithTag(SEARCH_RESULT_CARD_TAG).performClick()
@@ -586,8 +629,7 @@ class SearchScreenTest {
         fake.resolutions["p1"] = hydrated("p1")
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(SearchRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openCariUnderHost { backStack = it }
             submitQuery()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(SEARCH_RESULT_CARD_TAG).performClick()
@@ -601,6 +643,7 @@ class SearchScreenTest {
                     createdAtIso = "2026-10-03T09:00:00Z",
                     likedByViewer = true,
                     replyCount = 4,
+                    likeCount = 12,
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = "https://img.example/p1.jpg",
@@ -621,7 +664,7 @@ class SearchScreenTest {
     fun usernameQuery_withEmptySuggestions_rendersOnlyResultCards() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             typeAndSettle("kopi")
             assertEquals(2, onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).fetchSemanticsNodes().size, "only the hits render")
             assertEquals(listOf("kopi"), fake.suggestedPrefixes, "one suggestion request, answered empty")
@@ -635,7 +678,7 @@ class SearchScreenTest {
     fun clear_emptiesTheField_andReturnsToIdle() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_CARI")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText("HALO_CARI").assertExists()
             onNodeWithTag(SEARCH_CLEAR_TAG).performClick()
@@ -668,7 +711,7 @@ class SearchScreenTest {
         installKoin()
         fake.suggestOutcome = twoSuggestions()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             typeAndSettle("adi")
 
             assertEquals(listOf("adi"), fake.suggestedPrefixes, "one debounced request")
@@ -687,7 +730,7 @@ class SearchScreenTest {
         fake.suggestOutcome = twoSuggestions()
         val opened = mutableListOf<String>()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onOpenProfile = { opened += it }) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen(onOpenProfile = { opened += it }) } } }
             typeAndSettle("adi")
             onNodeWithText("Adinda Putri").performClick()
             waitForIdle()
@@ -706,7 +749,7 @@ class SearchScreenTest {
             installKoin(firstOutcome = outcome)
             fake.suggestOutcome = twoSuggestions()
             runComposeUiTest {
-                setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+                setContent { KoinContext { NearYouTheme { SearchScreen() } } }
                 typeAndSettle("adi")
                 // The 300 ms fetch lands before the 500 ms post search answers: a non-empty list is hidden.
                 assertEquals(listOf("adi"), fake.suggestedPrefixes, "$outcome")
@@ -722,8 +765,7 @@ class SearchScreenTest {
         fake.suggestOutcome = twoSuggestions()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(SearchRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openCariUnderHost { backStack = it }
             typeAndSettle("adi")
             onNodeWithText("Adinda Putri").performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is ProfileRoute }
@@ -737,7 +779,7 @@ class SearchScreenTest {
         installKoin(firstOutcome = SearchOutcome.Results(emptyList(), null))
         fake.suggestOutcome = UsernameSuggestOutcome.Suggestions(listOf(fakeSuggestion(username = "adi_kopi")))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             typeAndSettle("adi")
             onNodeWithText(EMPTY_RESULTS_ADI).assertExists()
             onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(1)
@@ -751,7 +793,7 @@ class SearchScreenTest {
         fake.suggestOutcome =
             UsernameSuggestOutcome.Suggestions((1..5).map { fakeSuggestion(userId = "id-$it", username = "adi_$it") })
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             typeAndSettle("adi")
             val block = onNodeWithTag(SEARCH_SUGGESTIONS_TAG).fetchSemanticsNode().size.height
             val root = onRoot().fetchSemanticsNode().size.height
@@ -761,7 +803,7 @@ class SearchScreenTest {
             val contentAtMost = root - (field.positionInRoot.y + field.size.height)
             assertTrue(block <= contentAtMost / 2, "block $block px must not exceed half of $contentAtMost px")
             onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(5)
-            onNodeWithTag(SEARCH_RETRY_TAG).assertIsDisplayed()
+            onNodeWithText(RETRY).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -770,12 +812,51 @@ class SearchScreenTest {
         installKoin(firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_SUGGEST")), null))
         fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             typeAndSettle("adi")
             onNodeWithText("HALO_SUGGEST").assertExists()
             onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
             assertEquals(listOf("adi"), fake.suggestedPrefixes)
+        }
+    }
+
+    // mobile-search § "The search field is the top bar".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theField_isTheTopBar_andItsTextIsWholeAt200Percent() {
+        for (fontScale in listOf(1f, 2f)) {
+            installKoin()
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                        KoinContext { NearYouTheme { SearchScreen() } }
+                    }
+                }
+                onNodeWithText("Cari").assertDoesNotExist() // no title: the bottom bar names the section
+                val field = onNodeWithTag(SEARCH_FIELD_TAG)
+                field.performTextInput("kopi")
+                val bounds = field.getUnclippedBoundsInRoot()
+                assertEquals(0.dp, bounds.top)
+                if (fontScale == 1f) assertEquals(48.dp, bounds.bottom)
+                val layouts = mutableListOf<TextLayoutResult>()
+                field.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue(bounds.bottom.value >= layouts.single().size.height, "$bounds, text ${layouts.single().size}")
+            }
+        }
+    }
+
+    @Test
+    fun resultRows_touchEachOther() {
+        installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery()
+            val rows = onAllNodesWithTag(SEARCH_RESULT_CARD_TAG)
+            rows.assertCountEquals(2)
+            assertEquals(rows[0].getUnclippedBoundsInRoot().bottom, rows[1].getUnclippedBoundsInRoot().top)
+            assertEquals(onRoot().getUnclippedBoundsInRoot().width, rows[0].getUnclippedBoundsInRoot().width)
         }
     }
 
@@ -789,6 +870,7 @@ class SearchScreenTest {
             createdAtIso = "2026-10-03T09:00:00Z",
             likedByViewer = true,
             replyCount = 4,
+            likeCount = 12,
             imageUrl = "https://img.example/$postId.jpg",
             authorIsPremium = true,
         )

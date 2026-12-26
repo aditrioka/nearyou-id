@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Instant
 
 /**
  * Shell-NavEntry-scoped ViewModel owning the notifications feed's load state + the optimistic read
@@ -25,12 +26,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * (the `HomeRoute` `NavEntry`), so the VM binds to that store and **survives bottom-nav section switches**
  * without re-fetch (design D7), mirroring the `HomeRoute`-scoped feed ViewModels. Constructed on the first
  * composition of the Notifikasi section; the first page loads once in [init]; [reload] re-fetches
- * (pull-to-refresh + error retry); [onUnreadCount] re-fetches when the shell's badge count shows unread
- * notifications the loaded list does not hold (STG-45), so a section switch alone still never re-fetches.
+ * (pull-to-refresh + error retry); [onUnreadCount] silently reloads the loaded rows when the shell's badge count
+ * shows unread notifications the loaded list does not hold (STG-45), so a section switch alone still never re-fetches.
  *
  * Mark-read / mark-all-read are **optimistic** local mutations of the `Loaded` items: the row(s) flip to
  * read immediately, then `204`/`404` keeps the flip while any other transport failure reverts it — no full
- * re-fetch (design D8). Both map over the retained `Loaded.items`, so once load-more has appended pages
+ * re-fetch (design D8), except when another load overlaps [markAllRead]: then one silent reload follows.
+ * Both map over the retained `Loaded.items`, so once load-more has appended pages
  * they operate over the GROWN list (mark-all-read flips appended rows too). The unread **badge** count is
  * owned separately by the shell (a one-shot `unread-count` fetch, refreshed on leaving the section), so it
  * is NOT recomputed here.
@@ -53,6 +55,9 @@ class NotificationsViewModel(
     // flag (2026-06-10 audit, finding 05-#2): refresh tore Content down to the
     // skeleton AND showed two progress indicators at once.
     private val initialLoad = MutableStateFlow(true)
+
+    // Any load of the list, a silent one included. Declared before `init`, which starts the first one.
+    private var loadInFlight = false
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -127,7 +132,7 @@ class NotificationsViewModel(
     private val navResolver = NotificationNavTargetResolver(flow)
 
     init {
-        load(initial = true)
+        load(silent = false)
     }
 
     /** Scroll-end trigger from the screen — appends the next page (no-op during initial/refresh or at end). */
@@ -140,12 +145,12 @@ class NotificationsViewModel(
     fun reload() {
         // Reentrancy guard (2026-06-10 audit, 06 medium): stacked PTR + retry taps
         // raced concurrent fetches — latest-writer-wins on outcome and a flickering
-        // isRefreshing. One reload at a time; the next gesture re-fires after.
-        if (_isRefreshing.value || initialLoad.value) return
+        // isRefreshing. One load at a time, a silent one included; the next gesture re-fires after.
+        if (loadInFlight) return
         // Refresh resets paging: load() swaps in a fresh first page (dropping the appended tail) and the
         // footer state is cleared here (mobile-design-system § load-more pattern).
         loadMoreController.reset()
-        load(initial = false)
+        load(silent = false)
     }
 
     // The shell's unread count as last reported by [onUnreadCount]; null until the first report, which is only
@@ -156,48 +161,108 @@ class NotificationsViewModel(
     // so one trailing reload runs when it settles — if the loaded rows still fall short of the count.
     private var reloadQueued = false
 
+    // The last silent reload failed, so the list still lacks the rows its count named: the next report tries again.
+    private var silentReloadFailed = false
+
+    // The server marked everything read while a load was in flight: that load may hold rows from before it, after it or
+    // both, so one trailing reload asks the server which are read.
+    private var allReadDuringLoad = false
+
     /**
      * The screen forwards the shell's unread-badge count on every Notifikasi entry and on every change while
      * the section is open (STG-45: the badge was lit but the list still showed the stale / empty inbox until a
-     * manual pull-to-refresh). The list reloads page 1 when the count CHANGED since the last report AND exceeds
+     * manual pull-to-refresh). The list reloads silently when the count CHANGED since the last report AND exceeds
      * the unread rows already loaded — i.e. the server holds unread notifications this list has not fetched (a
      * push or the resume re-read, while away or while open). The loaded rows, not the last count, are the
      * baseline because the shell count goes stale-high while rows are read here (it re-reads only on leave,
      * resume and push arrival), so a "rose since last time" test would miss a push that lands after the user
      * read rows here. An unchanged
      * count, or one the loaded rows already cover (the user read some), keeps the list: a plain section switch
-     * still does not re-fetch, nor does a backlog of unread rows beyond page 1.
+     * still does not re-fetch, nor does a backlog of unread rows beyond page 1. After a failed reload an unchanged
+     * count is enough.
      */
     fun onUnreadCount(count: Long) {
         val previous = seenUnreadCount
         seenUnreadCount = count
-        if (previous == null || previous == count || count <= loadedUnreadRows()) return
-        if (initialLoad.value || _isRefreshing.value) reloadQueued = true else reload()
+        if (previous == null || (previous == count && !silentReloadFailed) || count <= loadedUnreadRows()) return
+        if (loadInFlight) reloadQueued = true else load(silent = true)
     }
 
-    private fun loadedUnreadRows(): Int = (_outcome.value as? NotificationsOutcome.Loaded)?.items?.count { it.readAt == null } ?: 0
+    private fun loadedRows(): List<NotificationDto> = (_outcome.value as? NotificationsOutcome.Loaded)?.items.orEmpty()
 
-    private fun load(initial: Boolean) {
+    private fun loadedUnreadRows(): Int = loadedRows().count { it.readAt == null }
+
+    // One load at a time: the construction load, a pull or a retry, or a silent reload.
+    private fun load(silent: Boolean) {
+        loadInFlight = true
+        allReadDuringLoad = false
+        if (!silent && !initialLoad.value) _isRefreshing.value = true
         viewModelScope.launch {
-            if (!initial) _isRefreshing.value = true
             try {
-                _outcome.value = flow.loadFirstPage()
-            } catch (cancellation: CancellationException) {
-                // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
-                throw cancellation
-            } catch (_: Throwable) {
-                // The fetch threw → existing retryable error state. No new outcome member.
-                _outcome.value = NotificationsOutcome.NetworkError
+                val result =
+                    try {
+                        read(coverLoadedRows = silent)
+                    } catch (cancellation: CancellationException) {
+                        // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        // The fetch threw → existing retryable error state. No new outcome member.
+                        NotificationsOutcome.NetworkError
+                    }
+                silentReloadFailed = silent && (result == NotificationsOutcome.NetworkError || result == NotificationsOutcome.Error)
+                // A failed background reload never swaps loaded rows for the error state.
+                if (!silentReloadFailed || loadedRows().isEmpty()) show(result, silent)
             } finally {
+                loadInFlight = false
                 initialLoad.value = false
                 _isRefreshing.value = false
-                if (reloadQueued) {
-                    reloadQueued = false
-                    // The settled load may already hold the rows the queued count named (it ran after the push).
-                    if ((seenUnreadCount ?: 0L) > loadedUnreadRows()) reload()
-                }
             }
+            val queued = reloadQueued
+            reloadQueued = false
+            // The settled load may already hold the rows the queued count named (it ran after the push).
+            if (allReadDuringLoad || (queued && (seenUnreadCount ?: 0L) > loadedUnreadRows())) load(silent = true)
         }
+    }
+
+    /**
+     * Page 1. With [coverLoadedRows] it goes on until it holds the last loaded row or an older one, so a user far down
+     * keeps the row they were reading. Not until it holds as many rows: new ones push the old ones down, and loaded ones
+     * can be gone. The last loaded row is looked up per page, because a further page may land meanwhile.
+     *
+     * ponytail: one request per loaded page, in sequence, as in `ConversationListViewModel`.
+     */
+    private suspend fun read(coverLoadedRows: Boolean): NotificationsOutcome {
+        var read = flow.loadFirstPage()
+        while (coverLoadedRows) {
+            val soFar = read as? NotificationsOutcome.Loaded ?: break
+            val cursor = soFar.nextCursor ?: break
+            val lastLoaded = loadedRows().lastOrNull() ?: break
+            if (soFar.items.lastOrNull()?.isNewerThan(lastLoaded) != true) break
+            val next = flow.loadMore(cursor)
+            read = if (next is NotificationsOutcome.Loaded) next.copy(items = soFar.items + next.items) else next
+        }
+        return read
+    }
+
+    private fun show(
+        result: NotificationsOutcome,
+        silent: Boolean,
+    ) {
+        // A further page that is in flight or has failed belongs to the replaced list's cursor: ask again with the new
+        // one, because the scroll-end trigger has already fired for these rows.
+        val repeatLoadMore = loadMoreController.isLoadingMore.value || loadMoreController.loadMoreError.value
+        loadMoreController.reset()
+        // A row opened during a silent reload stays read: its page may have been read before the mark-read request. So do
+        // the rows of a mark-all during any load.
+        val keepRead = silent || allReadDuringLoad
+        val readIds = if (keepRead) loadedRows().filter { it.readAt != null }.map { it.id }.toSet() else emptySet()
+        _outcome.value =
+            if (result is NotificationsOutcome.Loaded) {
+                result.copy(items = result.items.map { if (it.id in readIds) it.asRead() else it })
+            } else {
+                result
+            }
+        if (repeatLoadMore) loadMoreController.loadMore()
     }
 
     /**
@@ -250,7 +315,8 @@ class NotificationsViewModel(
 
     /**
      * Optimistically flips ALL loaded rows to read, then issues `PATCH /read-all`. On success the flip
-     * stays; on any failure the pre-mutation snapshot is restored.
+     * stays; on any failure the pre-mutation snapshot is restored. Rows that a load or a further page brings
+     * meanwhile are not flipped, because one may be newer than the request: a silent reload asks the server.
      */
     fun markAllRead() {
         val current = _outcome.value as? NotificationsOutcome.Loaded ?: return
@@ -269,7 +335,17 @@ class NotificationsViewModel(
                     MarkAllReadResult.Failed
                 }
             when (result) {
-                is MarkAllReadResult.Success -> Unit // keep the flip
+                is MarkAllReadResult.Success -> {
+                    // A load that landed since the tap may have brought the flipped rows back as unread.
+                    (_outcome.value as? NotificationsOutcome.Loaded)?.let { now ->
+                        _outcome.value = now.copy(items = now.items.map { if (it.id in flippedIds) it.asRead() else it })
+                    }
+                    if (loadInFlight) {
+                        allReadDuringLoad = true
+                    } else if (loadMoreController.isLoadingMore.value || loadedUnreadRows() > 0) {
+                        load(silent = true)
+                    }
+                }
                 MarkAllReadResult.Failed -> {
                     val now = _outcome.value as? NotificationsOutcome.Loaded ?: return@launch
                     _outcome.value = now.copy(items = now.items.map { if (it.id in flippedIds) it.asUnread() else it })
@@ -362,3 +438,9 @@ private fun NotificationDto.asRead(): NotificationDto = if (readAt != null) this
  * it flipped, so this is never applied to a genuinely server-read row (which it would silently un-read).
  */
 private fun NotificationDto.asUnread(): NotificationDto = copy(readAt = null)
+
+/** Whether this row stands above [other] in the server's order: `created_at`, then `id`, both descending. */
+private fun NotificationDto.isNewerThan(other: NotificationDto): Boolean {
+    val byTime = Instant.parse(createdAt).compareTo(Instant.parse(other.createdAt))
+    return if (byTime == 0) id > other.id else byTime > 0
+}

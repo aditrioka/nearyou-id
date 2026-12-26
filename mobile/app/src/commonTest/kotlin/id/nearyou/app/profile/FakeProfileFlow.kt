@@ -16,14 +16,15 @@ class FakeProfileFlow(
     var blockOutcome: BlockOutcome = BlockOutcome.Blocked,
     var reportOutcome: ReportOutcome = ReportOutcome.Submitted,
 ) : ProfileFlow {
-    var loadedUserId: String? = null
     var followedUserId: String? = null
     var unfollowedUserId: String? = null
     var blockedUserId: String? = null
     var reportedUserId: String? = null
     var lastReportCategory: ReportReasonCategory? = null
     var lastReportNote: String? = null
-    var loadCalls = 0
+    val loadedUserIds = mutableListOf<String>()
+    val loadedUserId: String? get() = loadedUserIds.lastOrNull()
+    val loadCalls: Int get() = loadedUserIds.size
     var blockCalls = 0
     var reportCalls = 0
 
@@ -35,8 +36,7 @@ class FakeProfileFlow(
     var actionGate: CompletableDeferred<Unit>? = null
 
     override suspend fun loadProfile(userId: String): ProfileOutcome {
-        loadCalls++
-        loadedUserId = userId
+        loadedUserIds += userId
         loadGate?.await()
         return profileOutcome
     }

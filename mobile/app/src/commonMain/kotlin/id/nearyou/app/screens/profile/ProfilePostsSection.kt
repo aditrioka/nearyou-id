@@ -1,14 +1,16 @@
 package id.nearyou.app.screens.profile
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -30,23 +33,27 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.ProfilePostsFlow
-import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.profile.UserProfile
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.home.toTarget
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.timeline.toCardModel
-import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
+import id.nearyou.app.ui.components.FEED_BOTTOM_CLEARANCE
 import id.nearyou.app.ui.components.ListErrorContent
 import id.nearyou.app.ui.components.ListLoadingContent
 import id.nearyou.app.ui.components.ListMessageContent
 import id.nearyou.app.ui.components.PostFeedList
-import id.nearyou.app.ui.components.ReportDialog
+import id.nearyou.app.ui.components.TextTabRow
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.ic_edit_square
+import id.nearyou.resources.generated.resources.ic_lock
+import id.nearyou.resources.generated.resources.ic_nav_profile
+import id.nearyou.resources.generated.resources.ic_post_like
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.profile_liked_empty
 import id.nearyou.resources.generated.resources.profile_not_found
@@ -54,13 +61,13 @@ import id.nearyou.resources.generated.resources.profile_posts_empty_other
 import id.nearyou.resources.generated.resources.profile_posts_empty_self
 import id.nearyou.resources.generated.resources.profile_private_body
 import id.nearyou.resources.generated.resources.profile_private_title
-import id.nearyou.resources.generated.resources.profile_report_reason_title
 import id.nearyou.resources.generated.resources.profile_tab_liked
 import id.nearyou.resources.generated.resources.profile_tab_posts
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
@@ -76,6 +83,9 @@ internal class ProfilePostsCallbacks(
     val onOpenPostChat: (PostChatTarget) -> Unit,
 )
 
+/** The key of the header item with the name. */
+private const val PROFILE_IDENTITY_KEY = "profileIdentity"
+
 /**
  * A loaded profile (`mobile-profile-post-tabs`): ONE scrolling list — the frame-3 header, the self-only
  * Postingan / Disukai tab row and the selected tab's state, all passed through the shared [PostFeedList] header
@@ -88,12 +98,12 @@ internal class ProfilePostsCallbacks(
 @Composable
 internal fun ProfileLoaded(
     profile: UserProfile,
-    header: @Composable (modifier: Modifier, onBlock: () -> Unit, onReport: () -> Unit) -> Unit,
+    listState: LazyListState,
+    actions: @Composable RowScope.() -> Unit,
+    onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit,
     settledFollowedByViewer: StateFlow<Boolean?>,
     resumeEpoch: StateFlow<Int>,
     onRefreshProfile: () -> Unit,
-    onBlockConfirmed: () -> Unit,
-    onReportSubmitted: (ReportReasonCategory, String?) -> Unit,
     callbacks: ProfilePostsCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -149,8 +159,8 @@ internal fun ProfileLoaded(
         }
     val listViewModel = if (selectedTab == TAB_LIKED && likedViewModel != null) likedViewModel else postsViewModel
     // The resume refresh: the SHOWN list re-reads page 1 silently when a screen ON_RESUME happened since its last
-    // read. Keyed on the list too, so Disukai shown after a resume on Postingan, or after the section re-entered
-    // (its tab resets to Postingan), refreshes instead of showing its stale cached list.
+    // read. Keyed on the list too, so a list that was not on screen at that resume (a section return counts as one)
+    // refreshes when it is shown next, instead of showing its stale cached list.
     LaunchedEffect(listViewModel, epoch) { listViewModel.onShown(epoch) }
     // A server-confirmed own-post delete (either list) silently re-reads the header, so its post count and
     // location follow; the count itself is never adjusted locally.
@@ -164,16 +174,14 @@ internal fun ProfileLoaded(
         }
     }
 
-    var showBlockDialog by remember { mutableStateOf(false) }
-    var showReportDialog by remember { mutableStateOf(false) }
-
     ProfilePostsList(
         viewModel = listViewModel,
-        emptyCopy =
+        listState = listState,
+        empty =
             when {
-                listViewModel === likedViewModel -> Res.string.profile_liked_empty
-                profile.isSelf -> Res.string.profile_posts_empty_self
-                else -> Res.string.profile_posts_empty_other
+                listViewModel === likedViewModel -> ProfileEmptyList(Res.string.profile_liked_empty, Res.drawable.ic_post_like)
+                profile.isSelf -> ProfileEmptyList(Res.string.profile_posts_empty_self, Res.drawable.ic_edit_square)
+                else -> ProfileEmptyList(Res.string.profile_posts_empty_other, Res.drawable.ic_edit_square)
             },
         profileUserId = profile.userId,
         onRefresh = {
@@ -181,17 +189,24 @@ internal fun ProfileLoaded(
             listViewModel.reload()
         },
         header = {
-            item(key = "profileHeader", contentType = "profileHeader") {
-                header(Modifier.fillMaxWidth(), { showBlockDialog = true }, { showReportDialog = true })
+            // Two items: the bar takes over the name when the first one is gone (ProfileScreen).
+            item(key = PROFILE_IDENTITY_KEY, contentType = PROFILE_IDENTITY_KEY) {
+                ProfileIdentity(profile, Modifier.fillMaxWidth().padding(top = if (profile.isSelf) 8.dp else 4.dp), actions)
+            }
+            item(key = "profileDetails", contentType = "profileDetails") {
+                ProfileDetails(profile, onOpenFollowList, Modifier.fillMaxWidth().padding(bottom = if (profile.isSelf) 10.dp else 12.dp))
+                if (!profile.isSelf) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
             }
             if (profile.isSelf) {
                 item(key = "profileTabs", contentType = "profileTabs") {
-                    ProfileTabs(
+                    TextTabRow(
+                        labels = listOf(stringResource(Res.string.profile_tab_posts), stringResource(Res.string.profile_tab_liked)),
                         selected = selectedTab,
                         onSelect = { tab ->
                             if (tab == TAB_LIKED) likedOpened = true
                             selectedTab = tab
                         },
+                        tabModifier = { Modifier.testTag(if (it == TAB_LIKED) PROFILE_TAB_LIKED_TAG else PROFILE_TAB_POSTS_TAG) },
                     )
                 }
             }
@@ -199,57 +214,10 @@ internal fun ProfileLoaded(
         callbacks = callbacks,
         modifier = modifier,
     )
-
-    // The profile's own block / report dialogs live outside the list, so scrolling the header away never
-    // drops an open dialog's state.
-    if (showBlockDialog) {
-        // The shared ui/components dialog (mobile-block-from-content D3).
-        BlockConfirmDialog(
-            username = profile.username,
-            onConfirm = {
-                showBlockDialog = false
-                onBlockConfirmed()
-            },
-            onDismiss = { showBlockDialog = false },
-            testTag = PROFILE_BLOCK_DIALOG_TAG,
-        )
-    }
-    if (showReportDialog) {
-        ReportDialog(
-            title = Res.string.profile_report_reason_title,
-            testTag = PROFILE_REPORT_DIALOG_TAG,
-            onSubmit = { category, note ->
-                showReportDialog = false
-                onReportSubmitted(category, note)
-            },
-            onDismiss = { showReportDialog = false },
-        )
-    }
 }
 
 private const val TAB_POSTS = 0
 private const val TAB_LIKED = 1
-
-@Composable
-private fun ProfileTabs(
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
-    SecondaryTabRow(selectedTabIndex = selected) {
-        Tab(
-            selected = selected == TAB_POSTS,
-            onClick = { onSelect(TAB_POSTS) },
-            text = { Text(stringResource(Res.string.profile_tab_posts)) },
-            modifier = Modifier.testTag(PROFILE_TAB_POSTS_TAG),
-        )
-        Tab(
-            selected = selected == TAB_LIKED,
-            onClick = { onSelect(TAB_LIKED) },
-            text = { Text(stringResource(Res.string.profile_tab_liked)) },
-            modifier = Modifier.testTag(PROFILE_TAB_LIKED_TAG),
-        )
-    }
-}
 
 /**
  * One profile list in its `PullToRefreshBox`: the header items ([header]), then the state body item for a
@@ -261,7 +229,8 @@ private fun ProfileTabs(
 @Composable
 private fun ProfilePostsList(
     viewModel: ProfilePostsViewModel,
-    emptyCopy: StringResource,
+    listState: LazyListState,
+    empty: ProfileEmptyList,
     profileUserId: String,
     onRefresh: () -> Unit,
     header: LazyListScope.() -> Unit,
@@ -289,6 +258,7 @@ private fun ProfilePostsList(
             posts = (state as? ProfilePostsUiState.Content)?.posts.orEmpty(),
             keyOf = { it.id },
             cardModelOf = { it.toCardModel() },
+            isRefreshing = isRefreshing,
             isLoadingMore = isLoadingMore,
             loadMoreError = loadMoreError,
             onLoadMore = viewModel::onLoadMore,
@@ -311,10 +281,16 @@ private fun ProfilePostsList(
                 header()
                 if (state !is ProfilePostsUiState.Content) {
                     item(key = "profileListState", contentType = "profileListState") {
-                        ProfileListState(state = state, emptyCopy = emptyCopy, onRetry = viewModel::reload)
+                        ProfileListState(state = state, empty = empty, onRetry = viewModel::reload)
                     }
                 }
             },
+            listState = listState,
+            verticalArrangement =
+                when (state) {
+                    is ProfilePostsUiState.Content, ProfilePostsUiState.Loading -> Arrangement.Top
+                    else -> CenteredState
+                },
         )
         TimelineActionsOverlay(
             reportingPostId = reportingPostId,
@@ -359,31 +335,67 @@ private fun ProfilePostsList(
     }
 }
 
+/** What an empty list of the profile says. */
+private class ProfileEmptyList(
+    val copy: StringResource,
+    val icon: DrawableResource,
+)
+
+/**
+ * The header's items from the top, and the state below them in the middle of what is left of the screen. A `LazyColumn`
+ * asks its arrangement only while everything fits; otherwise it stacks the items and scrolls.
+ */
+private object CenteredState : Arrangement.Vertical {
+    override fun Density.arrange(
+        totalSize: Int,
+        sizes: IntArray,
+        outPositions: IntArray,
+    ) {
+        // The load-more footer is always the last item, and empty here.
+        val state = sizes.lastIndex - 1
+        val bottom = totalSize + FEED_BOTTOM_CLEARANCE.roundToPx()
+        var y = 0
+        sizes.forEachIndexed { index, size ->
+            if (index == state) y += (bottom - y - size) / 2
+            outPositions[index] = y
+            y += size
+        }
+    }
+}
+
 /** A non-`Content` list state below the header, via the list-state kit's in-list bodies. */
 @Composable
 private fun ProfileListState(
     state: ProfilePostsUiState,
-    emptyCopy: StringResource,
+    empty: ProfileEmptyList,
     onRetry: () -> Unit,
 ) {
+    if (state == ProfilePostsUiState.Loading) {
+        ListLoadingContent(
+            message = stringResource(Res.string.timeline_loading),
+            showSkeleton = true,
+            modifier = Modifier.testTag(PROFILE_POSTS_STATE_TAG),
+        )
+        return
+    }
     Box(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag(PROFILE_POSTS_STATE_TAG),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag(PROFILE_POSTS_STATE_TAG),
         contentAlignment = Alignment.TopCenter,
     ) {
         when (state) {
-            ProfilePostsUiState.Loading ->
-                ListLoadingContent(message = stringResource(Res.string.timeline_loading), showSkeleton = true)
-            ProfilePostsUiState.Empty -> ListMessageContent(message = stringResource(emptyCopy))
+            ProfilePostsUiState.Empty -> ListMessageContent(message = stringResource(empty.copy), icon = empty.icon)
             ProfilePostsUiState.Private ->
                 ListMessageContent(
                     title = stringResource(Res.string.profile_private_title),
                     message = stringResource(Res.string.profile_private_body),
+                    icon = Res.drawable.ic_lock,
                 )
-            ProfilePostsUiState.NotFound -> ListMessageContent(message = stringResource(Res.string.profile_not_found))
+            ProfilePostsUiState.NotFound ->
+                ListMessageContent(message = stringResource(Res.string.profile_not_found), icon = Res.drawable.ic_nav_profile)
             ProfilePostsUiState.Error -> ListErrorContent(onRetry = onRetry)
             ProfilePostsUiState.SessionRedirect ->
                 ListMessageContent(message = stringResource(Res.string.timeline_session_redirect))
-            is ProfilePostsUiState.Content -> Unit
+            ProfilePostsUiState.Loading, is ProfilePostsUiState.Content -> Unit
         }
     }
 }

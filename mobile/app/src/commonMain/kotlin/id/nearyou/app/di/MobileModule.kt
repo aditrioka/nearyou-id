@@ -53,6 +53,7 @@ import id.nearyou.app.data.guest.GuestApiClient
 import id.nearyou.app.data.guest.GuestFeedFlow
 import id.nearyou.app.data.guest.GuestFeedRepository
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.ProfileEditApiClient
 import id.nearyou.app.data.profile.ProfileEditFlow
@@ -217,7 +218,7 @@ val mobileModule =
         // mobile-session-expiry-and-proactive-refresh (D2) — the single-flight refresh round-trip,
         // shared by the bearer plugin's refreshTokens callback AND the proactive on-resume trigger.
         // Exactly ONE instance so an overlapping proactive + reactive refresh performs one POST.
-        single { TokenRefresher(get(), get()) }
+        single { TokenRefresher(get(), get(), get()) }
         single {
             HttpClientFactory.create(
                 apiBaseUrl = apiBaseUrl,
@@ -396,6 +397,7 @@ val mobileModule =
             PostEditRepository(
                 get(),
                 get(),
+                get(),
                 diagnosticLog = { status, errorCode -> sink.log("edit_post_error: status=$status code=$errorCode") },
             )
         }
@@ -493,6 +495,7 @@ val mobileModule =
             PostDetailRepository(
                 get(),
                 get(),
+                get(),
                 diagnosticLog = { status, errorCode -> sink.log("post_detail_error: status=$status code=$errorCode") },
             )
         }
@@ -538,6 +541,9 @@ val mobileModule =
             val sink = get<DiagnosticSink>()
             PostDeleteRepository(get<HttpClient>(), diagnosticLog = { status: Int -> sink.log("post_delete_error: status=$status") })
         }
+
+        // The one record of likes, replies and edits that the Beranda feeds apply to their loaded rows (docs/11 §2.3).
+        single { PostChanges() }
 
         // mobile-profile — the profile surface graph (read + follow/block/report). Reuses the shared
         // HttpClient (Bearer via the Auth plugin; NO X-Session-Id — none of these endpoints are
@@ -662,8 +668,8 @@ val mobileModule =
         // content-moderation-appeal (mobile-appeal) — the ban/suspension appeal graph. The appeal call is
         // ban-exempt and the caller has NO normal token, so AppealApiClient is wired to a RAW client
         // (createUnauthenticated — no Auth plugin) so the limited appeal token it attaches explicitly is not
-        // overridden by the bearer plugin. AppealSession holds the token captured at the sign-in 403 (a
-        // single, never persisted, never on a NavKey — the PendingSignupIdentity precedent). AppealFlow is
+        // overridden by the bearer plugin. AppealSession holds the token captured at the sign-in 403 or at a
+        // refused refresh (a single, never persisted, never on a NavKey — the PendingSignupIdentity precedent). AppealFlow is
         // the testable seam (FakeAppealFlow drives the screen + ViewModel tests).
         single { AppealSession() }
         // sessionClient = the shared bearer-authed client: the signed-in status read from an appeal_decided

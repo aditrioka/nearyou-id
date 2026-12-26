@@ -56,7 +56,7 @@ actual val platformModule: Module =
         single<NotificationPromptOneShot> { IosNotificationPromptOneShot() }
         // mobile-fcm-token-registration — the iOS FCM token provider (Firebase Messaging Pod). The
         // vendor SDK import is confined to this actual (FcmPushSourceGuardTest enforces the boundary).
-        single<FcmTokenProvider> { IosFcmTokenProvider() }
+        single<FcmTokenProvider> { IosFcmTokenProvider(get()) }
         // mobile-push-message-handling — the content-privacy preference (default OFF); persisted into the
         // group.id.nearyou.shared App-Group suite so the out-of-process NSE can read it (design D4).
         single<NotificationContentPreference> {

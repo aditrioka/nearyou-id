@@ -96,8 +96,8 @@ fun Application.singlePostRoutes(service: PostReadService) {
 
 /**
  * Wire DTO for the single-post read. Mixed-case keys match the shipped timeline post DTO
- * (`TimelineRoutes.kt`): snake_case `city_name` / `liked_by_viewer` / `reply_count`, bare camelCase
- * otherwise. Deliberately NO `latitude`/`longitude` (issue #202's coordinate discipline + the
+ * (`TimelineRoutes.kt`): snake_case `city_name` / `liked_by_viewer` / `reply_count` / `like_count`, bare
+ * camelCase otherwise. Deliberately NO `latitude`/`longitude` (issue #202's coordinate discipline + the
  * `PostDetailRoute` rule). `authorUserId` IS carried as of `mobile-block-from-content` — at parity
  * with the timeline post wire, never rendered client-side, existing solely to drive the post-context
  * block action (`POST /api/v1/blocks/{authorUserId}`); a deliberate, scoped relaxation of issue
@@ -129,6 +129,8 @@ data class SinglePostResponse(
     val editedAt: String? = null,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // feed-like-count: the public like count, the number GET /likes/count returns. No default, so `0` is sent too.
+    @SerialName("like_count") val likeCount: Long,
     val isAuthor: Boolean = false,
     // image-attached-posts: public Cloudflare delivery URL of the attached image, or null/omitted
     // (explicitNulls=false) for a text-only post. Coordinate-independent — no PII. Built server-side

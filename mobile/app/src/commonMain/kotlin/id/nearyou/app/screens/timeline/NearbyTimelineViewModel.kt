@@ -7,6 +7,7 @@ import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -21,6 +22,7 @@ import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.ui.timeline.InlineLikeController
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.PostChangeController
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineBlockController
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -30,6 +32,8 @@ import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
+import id.nearyou.app.ui.timeline.afterLikeChange
+import id.nearyou.app.ui.timeline.likeCountAfter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +80,7 @@ class NearbyTimelineViewModel(
     reportSubmitter: ReportSubmitter,
     blockSubmitter: BlockSubmitter,
     postDeleteRepository: PostDeleteRepository,
+    postChanges: PostChanges,
     // premium-entitlement-lifecycle: the client-confirmed purchase (PremiumEntitlementSession). Effective tier
     // = self-profile isPremium OR this, so a buyer returning from the paywall (pushed atop this HomeRoute-scoped
     // VM) unlocks the Premium radii without a cold start; the radius_premium_only 403 still backstops.
@@ -127,13 +132,37 @@ class NearbyTimelineViewModel(
             likeFlow = likeFlow,
             scope = viewModelScope,
             idOf = { it.id },
-            setLiked = { post, liked -> post.copy(likedByViewer = liked) },
+            setLiked = { post, liked ->
+                post.copy(likedByViewer = liked, likeCount = post.likeCount.afterLikeChange(post.likedByViewer, liked))
+            },
             readPosts = { (_outcome.value as? NearbyTimelineOutcome.Loaded)?.posts },
             writePosts = { posts ->
                 val current = _outcome.value
                 if (current is NearbyTimelineOutcome.Loaded) _outcome.value = current.copy(posts = posts)
             },
             onPostGone = ::reload,
+        )
+
+    // What happened to a loaded post on another screen (a like, a reply, an edit), applied to the retained rows.
+    private val postChangeController =
+        PostChangeController<NearbyPostDto>(
+            postChanges = postChanges,
+            scope = viewModelScope,
+            idOf = { it.id },
+            applyChange = { post, change ->
+                post.copy(
+                    content = change.content ?: post.content,
+                    editedAt = change.editedAt ?: post.editedAt,
+                    likedByViewer = change.likedByViewer ?: post.likedByViewer,
+                    likeCount = change.likeCountAfter(post.likeCount, post.likedByViewer),
+                    replyCount = change.replyCount ?: post.replyCount,
+                )
+            },
+            readPosts = { (_outcome.value as? NearbyTimelineOutcome.Loaded)?.posts },
+            writePosts = { posts ->
+                val current = _outcome.value
+                if (current is NearbyTimelineOutcome.Loaded) _outcome.value = current.copy(posts = posts)
+            },
         )
 
     /** Non-null while the Free like-cap dialog should be shown (one-shot state, docs/11 § 2.2). */
@@ -155,10 +184,11 @@ class NearbyTimelineViewModel(
                     LoadMorePage.Failure
                 } else {
                     val radiusM = _selectedRadiusM.value
+                    val mark = postChangeController.mark()
                     when (val result = flow.loadMore(cursor, anchor, radiusM)) {
                         is NearbyFetchResult.Loaded ->
                             (result.outcome as? NearbyTimelineOutcome.Loaded)
-                                ?.let { LoadMorePage.Success(it.posts, it.nextCursor) }
+                                ?.let { LoadMorePage.Success(postChangeController.since(mark, it.posts), it.nextCursor) }
                                 ?: LoadMorePage.Failure
                         // The radius_premium_only backstop on a load-more (#518): revert + upsell, then a page-1
                         // reload at 20 km. reload() resets this controller's generation, so the Failure below is
@@ -251,6 +281,9 @@ class NearbyTimelineViewModel(
     // The last HomeRoute feed reload key this VM observed (#173); null until the first observation.
     // Declared before `init` — the first load() reads it.
     private var feedReloadKey: Int? = null
+
+    // A radius selected during a load, for the next one: the sheet stays open, so its slider can be faster than the feed.
+    private var radiusChanged = false
 
     init {
         load(initial = true)
@@ -409,12 +442,16 @@ class NearbyTimelineViewModel(
         // during a slow refresh) re-fetches once more when it lands. Null = issued before any key was observed
         // (the VM's own first load, already current) — no follow-up.
         val keyAtStart = feedReloadKey
+        radiusChanged = false
         viewModelScope.launch {
             // A refresh keeps the prior outcome + flips only isRefreshing (the list stays mounted, the
             // screen keeps rendering Content). The initial load keeps isInitialLoad = true (skeleton).
             if (!initial) _isRefreshing.value = true
             try {
-                _outcome.value = fetchFirstPage()
+                val mark = postChangeController.mark()
+                val page = fetchFirstPage()
+                _outcome.value =
+                    if (page is NearbyTimelineOutcome.Loaded) page.copy(posts = postChangeController.since(mark, page.posts)) else page
             } catch (cancellation: CancellationException) {
                 // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
                 throw cancellation
@@ -427,7 +464,7 @@ class NearbyTimelineViewModel(
                 initialLoad.value = false
                 _isRefreshing.value = false
             }
-            if (keyAtStart != null && keyAtStart != feedReloadKey) reload()
+            if (radiusChanged || (keyAtStart != null && keyAtStart != feedReloadKey)) reload()
         }
     }
 
@@ -460,16 +497,13 @@ class NearbyTimelineViewModel(
      *  radius (re)loads page 1; a Free/unknown viewer choosing a Premium-only radius keeps 20 km AND
      *  raises the upsell one-shot (no fetch issued). */
     fun selectRadius(radiusM: Int) {
-        // The slider is inert during the initial load or an in-flight reload (one fetch at a time). The
-        // guard is race-free because viewModelScope dispatches Dispatchers.Main.immediate: reload() sets
-        // _isRefreshing = true synchronously (before the first suspension) so a second rapid selectRadius
-        // sees it set — the same reentrancy discipline reload() itself relies on.
-        if (initialLoad.value || _isRefreshing.value) return
         when (val decision = radiusSelectionDecision(_isPremiumKnown.value, radiusM)) {
             is RadiusSelectionDecision.Apply -> {
                 if (decision.radiusM == _selectedRadiusM.value) return // no-op when unchanged
                 // A new radius is a fresh page-1 load at it (new cursor lineage) — the same fetch as a refresh.
                 _selectedRadiusM.value = decision.radiusM
+                // One fetch at a time: during a load reload() does nothing, and load() follows up when it lands.
+                radiusChanged = true
                 reload()
             }
             RadiusSelectionDecision.SnapBackAndUpsell -> _radiusUpsell.value = true

@@ -1,29 +1,22 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -33,6 +26,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -50,10 +44,11 @@ import id.nearyou.app.ui.components.HardLimitState
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
-import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.RadiusPremiumUpsellDialog
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -63,21 +58,21 @@ import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.cta_see_global
+import id.nearyou.resources.generated.resources.ic_globe
+import id.nearyou.resources.generated.resources.ic_location_off
+import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.location_open_settings
 import id.nearyou.resources.generated.resources.nearby_last_position_notice
 import id.nearyou.resources.generated.resources.nearby_location_denied
+import id.nearyou.resources.generated.resources.nearby_outside_region
 import id.nearyou.resources.generated.resources.position_unavailable
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
-import id.nearyou.resources.generated.resources.radius_endpoint_farthest
-import id.nearyou.resources.generated.resources.radius_endpoint_nearest
-import id.nearyou.resources.generated.resources.radius_value_km
 import id.nearyou.resources.generated.resources.timeline_empty_nearby
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
-import kotlin.math.roundToInt
 
 /** Test tag on the scrollable surface — lets the screen test target a pull-to-refresh swipe AND lets
  *  the tab host detect "the Nearby feed is on screen" from ANY state (the redundant header is gone).
@@ -86,11 +81,11 @@ import kotlin.math.roundToInt
  *  "Canonical list loading and refresh pattern"). */
 const val NEARBY_TIMELINE_LIST_TAG: String = "nearbyTimelineList"
 
+/** Test tag on the state without the location permission, where there is no list to refresh. */
+const val NEARBY_LOCATION_DENIED_TAG: String = "nearbyLocationDenied"
+
 /** Test tag on each post card — lets the screen test target the open-detail tap. */
 const val NEARBY_POST_CARD_TAG: String = "nearbyPostCard"
-
-/** Test tag on the radius slider (mobile-nearby-radius-slider) — lets the screen test drag/assert it. */
-const val NEARBY_RADIUS_SLIDER_TAG: String = "nearbyRadiusSlider"
 
 /** Test tag on the timeline report dialog (timeline-card-report-kebab). */
 const val NEARBY_REPORT_DIALOG_TAG: String = "nearbyReportDialog"
@@ -146,6 +141,10 @@ fun NearbyTimelineScreen(
     // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
     onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // The host's Sekitar tab names the radius (null = no location permission, so no radius) and opens the sheet.
+    onRadiusChange: (km: Int?) -> Unit = {},
+    radiusSheetOpen: Boolean = false,
+    onCloseRadiusSheet: () -> Unit = {},
 ) {
     val controller = koinInject<LocationPermissionController>()
     // HomeRoute-scoped (audit 05-#12): resolved against the same NavEntry store as the feed VM, so the gate
@@ -163,6 +162,9 @@ fun NearbyTimelineScreen(
         gateViewModel.refresh()
     }
 
+    if (gateState == LocationGateUiState.Rationale || gateState == LocationGateUiState.Denied) {
+        LaunchedEffect(Unit) { onRadiusChange(null) }
+    }
     when (gateState) {
         LocationGateUiState.Loading -> LocationGateSpinner()
         LocationGateUiState.Rationale -> {
@@ -184,6 +186,9 @@ fun NearbyTimelineScreen(
                 onOpenProfile = onOpenProfile,
                 onOpenPostChat = onOpenPostChat,
                 onActivatePremium = onActivatePremium,
+                onRadiusChange = onRadiusChange,
+                radiusSheetOpen = radiusSheetOpen,
+                onCloseRadiusSheet = onCloseRadiusSheet,
             )
     }
 }
@@ -209,6 +214,9 @@ private fun NearbyFeed(
     onOpenProfile: (authorUserId: String) -> Unit,
     onOpenPostChat: (PostChatTarget) -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit,
+    onRadiusChange: (km: Int?) -> Unit,
+    radiusSheetOpen: Boolean,
+    onCloseRadiusSheet: () -> Unit,
 ) {
     val flow = koinInject<NearbyTimelineFlow>()
     // The extracted cross-surface like seam (mobile-inline-post-actions D1) — the SAME
@@ -230,6 +238,7 @@ private fun NearbyFeed(
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     // premium-entitlement-lifecycle: the confirmed-purchase signal (fail-safe: never-confirmed when unbound).
     val premiumConfirmed = rememberPremiumConfirmed()
     val viewModel =
@@ -242,6 +251,7 @@ private fun NearbyFeed(
                 reportSubmitter,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 premiumConfirmed,
                 chatFlow,
             )
@@ -256,10 +266,12 @@ private fun NearbyFeed(
     val likeCapRetryAfterSeconds by viewModel.likeCapRetryAfterSeconds.collectAsStateWithLifecycle()
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
-    // mobile-nearby-radius-slider: the selected radius drives the slider thumb; the upsell one-shot drives
-    // both the snap-back re-sync (in the selector) and the Premium upsell dialog (below).
+    // mobile-nearby-radius-slider: the selected radius drives the host's tab and the sheet's slider thumb; the upsell
+    // one-shot drives both the snap-back re-sync (in the sheet) and the Premium upsell dialog (below).
     val selectedRadiusM by viewModel.selectedRadiusM.collectAsStateWithLifecycle()
     val radiusUpsell by viewModel.radiusUpsell.collectAsStateWithLifecycle()
+    val isPremiumKnown by viewModel.isPremiumKnown.collectAsStateWithLifecycle()
+    LaunchedEffect(selectedRadiusM) { onRadiusChange(selectedRadiusM / 1000) }
     // timeline-card-report-kebab: the collected self id feeds reportActionFor so the kebabs appear once
     // the id resolves (compose-state read → the cards recompose); the dialog/message one-shots below.
     val selfUserId by viewModel.selfUserId.collectAsStateWithLifecycle()
@@ -273,20 +285,13 @@ private fun NearbyFeed(
     val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // The 4-position radius control above the feed (Premium-gated). Free sliding bounces back to 20 km
-        // + raises the upsell; Premium picks any of 10/20/50/100 km, re-fetching page 1 at the new radius.
-        NearbyRadiusSelector(
-            selectedRadiusM = selectedRadiusM,
-            radiusUpsell = radiusUpsell,
-            onSelect = viewModel::selectRadius,
-        )
         // nearby-missing-position: the distances below are measured from the older position, so say so.
         if (uiState.fromLastKnownPosition) {
             Text(
                 text = stringResource(Res.string.nearby_last_position_notice),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -368,6 +373,20 @@ private fun NearbyFeed(
         )
     }
 
+    if (radiusSheetOpen) {
+        NearbyRadiusSheet(
+            selectedRadiusM = selectedRadiusM,
+            radiusUpsell = radiusUpsell,
+            offerPremium = isPremiumKnown == false,
+            onSelect = viewModel::selectRadius,
+            onActivatePremium = {
+                onCloseRadiusSheet()
+                onActivatePremium(PaywallEntry.RADIUS_GATE)
+            },
+            onDismiss = onCloseRadiusSheet,
+        )
+    }
+
     // mobile-nearby-radius-slider: the Premium radius upsell (one-shot). Raised when a Free viewer drags
     // to a Premium-only radius (the slider has already snapped back to 20 km) OR on a `radius_premium_only`
     // 403 backstop. "Aktifkan Premium" pushes the paywall via the host; both CTAs clear the one-shot.
@@ -376,67 +395,11 @@ private fun NearbyFeed(
             onDismiss = viewModel::onRadiusUpsellShown,
             onActivatePremium = {
                 viewModel.onRadiusUpsellShown()
+                onCloseRadiusSheet()
                 // cap-upsell-parity: the radius gate names its OWN entry (the paywall leads with radius).
                 onActivatePremium(PaywallEntry.RADIUS_GATE)
             },
         )
-    }
-}
-
-/**
- * The 4-position Nearby radius slider (`mobile-nearby-radius-slider`): an M3 [Slider] over
- * [NEARBY_RADIUS_POSITIONS_M] with a centered live km value above a slider flanked by "Terdekat" /
- * "Terjauh" endpoint labels (mockup screens frame 12), the value updating live as the thumb drags.
- * The thumb is driven by the VM's [selectedRadiusM]; on release [onSelect] commits the snapped position.
- * A Free viewer's drag is rejected by the VM (radius stays 20 km + [radiusUpsell] fires), so the thumb
- * bounces back — the [LaunchedEffect] re-syncs it to the permitted position whenever the selection OR the
- * upsell signal changes (a rejected attempt doesn't move [selectedRadiusM], so [radiusUpsell] is the
- * second re-sync trigger). All copy via `stringResource`.
- */
-@Composable
-private fun NearbyRadiusSelector(
-    selectedRadiusM: Int,
-    radiusUpsell: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    val positions = NEARBY_RADIUS_POSITIONS_M
-    val selectedIndex = positions.indexOf(selectedRadiusM).coerceAtLeast(0)
-    var sliderPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedRadiusM, radiusUpsell) {
-        sliderPosition = positions.indexOf(selectedRadiusM).coerceAtLeast(0).toFloat()
-    }
-    val displayKm = positions[sliderPosition.roundToInt().coerceIn(0, positions.lastIndex)] / 1000
-    // Mockup (screens frame 12, .radius-bar `padding:8px 16px 0`): the current value sits above a slider
-    // flanked by "Terdekat" / "Terjauh" endpoint labels — NOT a left-aligned header + right-aligned value.
-    Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
-        Text(
-            text = stringResource(Res.string.radius_value_km, displayKm),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(Res.string.radius_endpoint_nearest),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Slider(
-                value = sliderPosition,
-                onValueChange = { sliderPosition = it },
-                onValueChangeFinished = {
-                    onSelect(positions[sliderPosition.roundToInt().coerceIn(0, positions.lastIndex)])
-                },
-                valueRange = 0f..positions.lastIndex.toFloat(),
-                steps = positions.size - 2,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag(NEARBY_RADIUS_SLIDER_TAG),
-            )
-            Text(
-                text = stringResource(Res.string.radius_endpoint_farthest),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -455,26 +418,19 @@ private fun LocationGateSpinner() {
  */
 @Composable
 private fun LocationDeniedState(onOpenSettings: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    ListCenteredMessageState(
+        message = stringResource(Res.string.nearby_location_denied),
+        testTag = NEARBY_LOCATION_DENIED_TAG,
+        modifier = Modifier.feedArea(showsPosts = false),
+        icon = Res.drawable.ic_location_off,
     ) {
-        Text(
-            text = stringResource(Res.string.nearby_location_denied),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
-            Text(text = stringResource(Res.string.location_open_settings))
-        }
+        ListStateButton(text = stringResource(Res.string.location_open_settings), onClick = onOpenSettings)
     }
 }
 
 /**
  * Inset-free stateless render of the Nearby surface: a `PullToRefreshBox` filling the space under the
- * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the seven states; every non-`Content`
+ * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the states of [NearbyTimelineUiState]; every non-`Content`
  * state is rendered inside a scrollable tagged [NEARBY_TIMELINE_LIST_TAG], so the pull-to-refresh
  * gesture is recognized from each of them too (mobile-design-system § "Canonical list loading and
  * refresh pattern"). [isRefreshing] drives only the pull-to-refresh indicator (the refresh-of-content
@@ -525,7 +481,7 @@ private fun NearbyTimelineContent(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.feedArea(showsPosts = uiState is NearbyTimelineUiState.WithPosts || uiState == NearbyTimelineUiState.Loading),
     ) {
         // mobile-admob-ads-foundation — resolves the shared ad controller, runs the once-per-session config
         // fetch + UMP gate, and exposes the placement frequency (null = no ads) + the native-ad slot.
@@ -538,17 +494,29 @@ private fun NearbyTimelineContent(
                     showSkeleton = true,
                 )
             is NearbyTimelineUiState.Empty ->
-                MessageWithActionState(
+                ListCenteredMessageState(
                     message = stringResource(Res.string.timeline_empty_nearby),
-                    actionLabel = stringResource(Res.string.cta_see_global),
-                    onAction = onSeeGlobal,
-                )
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_post_location,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             NearbyTimelineUiState.PositionUnavailable ->
-                MessageWithActionState(
+                ListCenteredMessageState(
                     message = stringResource(Res.string.position_unavailable),
-                    actionLabel = stringResource(Res.string.cta_retry),
-                    onAction = onRetry,
-                )
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_location_off,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_retry), onClick = onRetry)
+                }
+            NearbyTimelineUiState.OutsideRegion ->
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.nearby_outside_region),
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_globe,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             // The Free read cap (Free-only, so never a Premium reader): copy + "Aktifkan Premium" → TIMELINE_CAP.
             NearbyTimelineUiState.HardLimit ->
                 HardLimitState(onActivatePremium = onReadCapUpsell, onRetry = onRetry, testTag = NEARBY_TIMELINE_LIST_TAG)
@@ -560,7 +528,7 @@ private fun NearbyTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = NEARBY_TIMELINE_LIST_TAG,
                 )
-            is NearbyTimelineUiState.Content ->
+            is NearbyTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -575,29 +543,8 @@ private fun NearbyTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = NEARBY_TIMELINE_LIST_TAG,
                     cardTag = NEARBY_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                    deleteActionOf = deleteActionOf,
-                )
-            is NearbyTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = NEARBY_TIMELINE_LIST_TAG,
-                    cardTag = NEARBY_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    isRefreshing = isRefreshing,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is NearbyTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
@@ -627,7 +574,7 @@ private fun NearbyTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,
             onDeleteConfirm = onDeleteConfirm,
@@ -635,35 +582,6 @@ private fun NearbyTimelineContent(
             onDeleteMessageShown = onDeleteMessageShown,
             deleteDialogTestTag = NEARBY_DELETE_DIALOG_TAG,
         )
-    }
-}
-
-/**
- * A centered message plus one button: the sparse-area empty state ("lihat Global" → the tab host selects the
- * Global tab) and the missing-position state ("Coba lagi"). Rendered inside a scrollable so pull-to-refresh
- * works from both (`mobile-nearby-timeline` § "Pull-to-refresh works from the empty / error state").
- */
-@Composable
-private fun MessageWithActionState(
-    message: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-) {
-    ListScrollableState(testTag = NEARBY_TIMELINE_LIST_TAG) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = actionLabel)
-            }
-        }
     }
 }
 
@@ -681,6 +599,7 @@ private fun NearbyTimelinePost.toCardModel(): PostCardModel =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )

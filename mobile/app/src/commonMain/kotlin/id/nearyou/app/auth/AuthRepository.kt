@@ -200,10 +200,16 @@ class AuthRepository(
         return true
     }
 
-    /** [AuthApiClient.logout] swallows transport / non-2xx failures, so this never throws for those. */
+    /** [AuthApiClient.logout] swallows transport / non-2xx failures, so this never throws for those. With an
+     *  expired access token the call refreshes first, and the refusal for a banned account stashes an appeal token: a
+     *  sign-out keeps none. */
     override suspend fun revokeSession(fcmToken: String?) {
         val refreshToken = tokenStore.read()?.refreshToken ?: return
-        authApiClient.logout(refreshToken, fcmToken)
+        try {
+            authApiClient.logout(refreshToken, fcmToken)
+        } finally {
+            appealSession.clear()
+        }
     }
 
     // handleTerminal401 was removed by the 2026-06-10 audit (finding 05-#8): it had no
@@ -257,16 +263,16 @@ class AuthRepository(
                     // Only the backend's `account_banned` 403 is a ban; any other 403 (an edge/WAF
                     // block in front of the origin) falls through to the connectivity state below
                     // instead of showing ban copy to a user who isn't banned.
-                    api.status == 403 && api.code == "account_banned" -> {
-                        // Stash the limited appeal token (when present) so the appeal screen can submit.
-                        // Capture is sub-state-independent — done BEFORE the suspension/permanent branch.
-                        api.appealToken?.let { appealSession.set(it) }
+                    api.status == 403 && api.code == ACCOUNT_BANNED -> {
                         // appeal-sign-in-ban-distinction: branch on `suspended_until` null-ness.
                         // A non-null (parseable) timestamp ⇒ suspension copy; null OR absent OR unparseable
                         // ⇒ permanent-ban copy (the safe degrade). Both get the appeal entry; the server
                         // re-derives eligibility on submit. `SignInOutcome.Banned` carries the parsed expiry so #208 can
                         // reuse it for a countdown without a second wire field.
-                        SignInOutcome.Banned(suspendedUntil = parseSuspendedUntil(api.suspendedUntil))
+                        val suspendedUntil = parseSuspendedUntil(api.suspendedUntil)
+                        // Stash the limited appeal token (when present) so the appeal screen can submit.
+                        api.appealToken?.let { appealSession.set(it, suspendedUntil) }
+                        SignInOutcome.Banned(suspendedUntil)
                     }
                     api.status == 401 ->
                         // invalid_id_token: re-run the Google ceremony ONCE for a fresh token,
@@ -392,16 +398,16 @@ class AuthRepository(
                 SignUpOutcome.RetryableError
             }
         }
-
-    /**
-     * appeal-sign-in-ban-distinction: parse the raw `suspended_until` from the `account_banned` 403
-     * into an [Instant], or `null` for a permanent ban. The discriminator is null-ness, so an absent
-     * field, an explicit `null`, OR an unparseable value all collapse to `null` (the safe degrade to
-     * the permanent sub-state). A non-null value already in the PAST still parses to a non-null
-     * [Instant] (suspension sub-state) — null-ness, not future-ness, is the discriminator.
-     */
-    private fun parseSuspendedUntil(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 }
+
+/**
+ * appeal-sign-in-ban-distinction: parse the raw `suspended_until` from the `account_banned` 403
+ * into an [Instant], or `null` for a permanent ban. The discriminator is null-ness, so an absent
+ * field, an explicit `null`, OR an unparseable value all collapse to `null` (the safe degrade to
+ * the permanent sub-state). A non-null value already in the PAST still parses to a non-null
+ * [Instant] (suspension sub-state) — null-ness, not future-ness, is the discriminator.
+ */
+internal fun parseSuspendedUntil(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
 /**
  * The six distinct UI states from Decision 7. (Seven RESULT rows converge into six OUTCOMES:

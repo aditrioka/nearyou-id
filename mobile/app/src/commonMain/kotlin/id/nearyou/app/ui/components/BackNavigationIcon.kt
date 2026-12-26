@@ -20,8 +20,9 @@ import org.jetbrains.compose.resources.stringResource
 fun BackNavigationIcon(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    IconButton(onClick = onBack, modifier = modifier) {
+    IconButton(onClick = onBack, modifier = modifier, enabled = enabled) {
         Icon(
             painter = painterResource(Res.drawable.ic_arrow_back),
             contentDescription = stringResource(Res.string.cta_back),

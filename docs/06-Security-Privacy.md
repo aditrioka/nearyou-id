@@ -70,7 +70,7 @@ The server value is authoritative across devices. The client keeps a device mirr
 
 ### User Can Change Anytime
 
-Settings > Privasi > "Pengaturan Data" (user-facing). Toggles apply immediately to future events; past events remain (immutable audit) — deleting past analytics data requires the "Hapus Akun" flow.
+Settings > Privasi > "Privasi & data" (user-facing). Toggles apply immediately to future events; past events remain at the vendor. "Hapus Akun" does not remove them either: the hard-delete worker contacts neither Amplitude, Sentry nor RevenueCat. Deleting them is manual work in each vendor's own dashboard.
 
 ---
 
@@ -190,7 +190,7 @@ POST /api/v1/post
 
 ### Legal Documentation
 
-- RoPA includes moderation decision data retention for 1 year
+- RoPA includes the retention of moderation decision data: 1 year for resolved queue rows and reports, no end date for the admin action log (§ Retention Policy)
 - Yearly transparency report (post-Month 12): removal stats by category
 
 ### Premium Username Customization Moderation
@@ -254,7 +254,7 @@ Block vs shadow ban: block = user-initiated, visible friction (user-facing "Peng
 
 > Schema + query rules + CI lint: `05-Implementation.md` (Block User Implementation).
 
-**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there, with the Premium badge if the author has one. Only a private profile (Premium) hides posts from guests.
+**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there, with the reply and like counts and the Premium badge if the author has one. Only a private profile (Premium) hides posts from guests.
 
 ---
 
@@ -268,13 +268,13 @@ Principle: **all actions succeed from the banned user's perspective, invisible t
 
 ### Known Leak Surfaces (Accepted Risk, Documented)
 
-Shadow ban is not 100% invisible across multiple devices:
+Shadow ban is not 100% invisible:
 
 | Surface | Leak mechanism | Mitigation |
 |---------|----------------|------------|
-| Like counter cross-device | Device A shows +1, Device B shows real count | Client caches like state per-user-per-post TTL 5 min. Stale-consistent 5 min is acceptable. |
+| Like counter | The banned user's own like shows as liked (`liked_by_viewer`), but the public number leaves it out. One feed response shows both (`like_count`), so no second device is needed | Accepted, no mitigation. A number that included that like would differ from what everyone else sees. |
 | Reply visible on device A, missing on device B | Thread fetch on device B returns the canonical list | Client optimistic reply injection, no re-fetch for 30 min. Force refresh then reply "disappears". |
-| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Same 5-minute client cache per follow relationship. |
+| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Accepted, no mitigation. |
 | Guest Global feed (`guest-global-feed`) | The signed-in feeds show an author their own shadow-banned or auto-hidden post; the guest feed does not, so a new post missing from the first 10 is a hint that needs no second account | Accepted. Showing the post to guests would defeat the moderation. |
 | Chat "delivered" status | Other party not replying = suspicious | Accepted. Banned user eventually realizes via social signals. Shadow ban = friction + time-buy for admin, not eternal deception. |
 
@@ -306,8 +306,9 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 - Google/Apple ID is never exposed to other users
 - Privacy policy live before public launch
 - Chat admin-readable disclosure: explicit on the username page after sign-up, in the in-app FAQ, and in the Privacy Policy
-- Read receipts (`chat-read-receipts`): Settings › PRIVASI › "Tanda dibaca" is on by default and works both ways: off means you neither send nor see them. The other person learns which of their own messages you read (live while they have the chat open), never your stored read time. Nothing crosses a block, and the reads of a deleted or hidden account are never shown to anyone
+- Read receipts (`chat-read-receipts`): Settings › Privasi › "Tanda dibaca" is on by default and works both ways: off means you neither send nor see them. The other person learns which of their own messages you read (live while they have the chat open), never your stored read time. Nothing crosses a block, and the reads of a deleted or hidden account are never shown to anyone
 - Age gate + DOB declaration mandatory (18+ only)
+- Terms and Privacy Policy (`signup-terms-acceptance`): accepted by creating the account, on the age gate, before anything can be posted. Nothing extra is stored: every account was made through that button, so `users.created_at` is the time of acceptance, and the version is the page that was live then: each publication is recorded (`10-Setup-Checklist.md` § 7). This tap is not a UU PDP consent; processing that needs one asks separately, as the analytics page does. Accounts from before this change are not asked again: production has none, staging has test data only. If the terms later change in a way that needs a fresh yes, add `users.terms_accepted_at` then, filled from `created_at`
 - Analytics consent screen at onboarding (Amplitude + Sentry + AdMob)
 - Third-party data processor disclosure in Privacy Policy: Resend (email), Amplitude (analytics), Sentry (error tracking), RevenueCat (subscription), Cloudflare (CDN + CSAM), Firebase (FCM + Remote Config), Google Play / Apple (auth + billing), Supabase (DB), Upstash (cache), Grafana Cloud (OpenTelemetry trace backend — receives pseudonymous trace data: hashed user IDs, parameterized SQL, route patterns)
 
@@ -320,8 +321,8 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | Post edit history | 1 year after `edited_at` (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`); held while the post is under moderation (same hold as the post purge); removed with the post when the post is purged |
 | Session trail (`login_events` — sign-in / refresh: time, IP + /24, device-fingerprint hash, identifier hash) | 90 days auto-purge (the `/internal/cleanup` worker, `login-history-tracking`) |
 | Location on app open | Not stored, request-only. Setup steps per environment: `07-Operations.md` § Log settings for the Nearby request position |
-| "Hapus Akun" user account | 30-day grace then tombstone (PII null, messages retained with "Akun Dihapus" label) |
-| Moderation action log | 1 year (audit & appeal) |
+| "Hapus Akun" user account | 30-day grace then tombstone (PII overwritten or nulled, messages retained with "Akun Dihapus" label) |
+| Moderation action log (`admin_actions_log`) | Indefinite (audit & appeal). Append-only: the V43 triggers reject UPDATE, DELETE and TRUNCATE for every role, and no job purges it |
 | Moderation queue (resolved rows) | 1 year (the `/internal/cleanup` worker, `retention-cleanup-deferred-sweeps` — clock starts at `resolved_at`) |
 | Reports (resolved) | 1 year (the `/internal/cleanup` worker, `retention-cleanup-deferred-sweeps` — clock starts at `reviewed_at`) |
 | Notifications (in-app list) | 90 days auto-purge |
@@ -336,7 +337,7 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | Deletion log (R2, `deletion-log/`) | 7 years (backup integrity); write-once objects from the hard-delete worker, protected by a bucket lock rule (`docs/04` § Backup Strategy) |
 | Encrypted database dumps (R2) | 84 days weekly, 1 year monthly, 5 years yearly; a deleted account inside a dump is deleted again by every restore (`docs/04` § Post-restore reconciliation) |
 | Email sent via Resend | 30-day log retention in Resend dashboard |
-| Amplitude event data | 5 years (default tier retention) |
+| Amplitude event data | 5 years (default tier retention); not removed by "Hapus Akun" (§ User Can Change Anytime) |
 | Sentry error data | 90 days (default tier) |
 
 ### Account Deletion (Tombstone Pattern)
@@ -345,7 +346,8 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 
 **Tombstone pattern for the user row**:
 - `deleted_at` column set
-- PII nulled: `display_name`, `bio`, `google_id_hash`, `apple_id_hash`, `device_fingerprint_hash`, `date_of_birth`, `email`
+- PII nulled: `bio`, `google_id_hash`, `apple_id_hash`, `device_fingerprint_hash`, `email`
+- PII overwritten, because the columns are NOT NULL: `display_name` with "Akun Dihapus", `date_of_birth` with `1900-01-01`
 - Username replaced with `deleted_user_<uuid_prefix>`
 - `invite_code_prefix` rotated to a random value (`'0'` + 7 hex — the leading `0` is outside the base32 alphabet live codes use, so it never collides with one): the old code was shared with third parties by design, so keeping it would let anyone who knew it link the tombstone back to the person (issue #347). The code was already unredeemable (invite resolution filters `deleted_at IS NULL`); rotation removes the linkage.
 - `private_profile_opt_in` set to whether the account was effectively private at that moment, and `privacy_flip_scheduled_at` cleared (see Posts below)
@@ -371,7 +373,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 - Reports submitted by the user (audit integrity)
 - Post edit history
 
-**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior. A redacted message is masked everywhere it reaches a user: the chat API returns `content = null`, and the data export emits empty content + `redacted = true` (§ Data Export Scope Matrix).
+**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior. A redacted message is masked everywhere it reaches a user: the chat API returns `content = null`, the notification list returns its `chat_message` row with `preview = null`, and the data export emits empty content + `redacted = true` (§ Data Export Scope Matrix).
 
 **30-day grace period**: data intact, user can restore. After 30 days the hard-delete worker executes and writes an entry to the deletion log.
 
@@ -411,7 +413,7 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 - **Premium subscription history** — `subscription_events` has no tier column; the export emits event_type/source/dates (no tier).
 - **Analytics consent** — only `users.analytics_consent` (current state) exists, not a history table; the export emits the current state, not a history.
 
-**Delivery**: an async worker packs the ZIP, uploads to R2, creates a signed URL TTL 24 hours, and emails via Resend (user-facing): "Data export kamu siap diunduh".
+**Delivery**: an async worker packs the ZIP, uploads to R2, creates a signed URL TTL 24 hours, and writes the `data_export_ready` notification. The user opens the link from the banner in Settings. The worker can also email it via Resend, but the server stores no email address for a user, so that step is skipped today (`event=data_export_email_skipped reason=no_email`).
 
 **SLA**: 7 days (confirm with legal advisor before launch).
 

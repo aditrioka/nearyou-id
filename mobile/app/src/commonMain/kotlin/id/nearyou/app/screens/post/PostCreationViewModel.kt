@@ -13,11 +13,13 @@ import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -26,7 +28,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *    [postCreationUiState] projection the counter, the CTA gate and the banner read;
  *  - [imageAttach], the image-attach two-step sub-state;
  *  - [isPremium], the on-entry self-Premium gate: `null` while the self read is in flight (the attach affordance
- *    is inert until resolved, avoiding a wrong-gate race); a read failure degrades to `false` (Free) and the
+ *    is disabled until resolved, avoiding a wrong-gate race); a read failure degrades to `false` (Free) and the
  *    reactive upload 403 backstops;
  *  - [routeToPaywall], a one-shot raised when a Free viewer taps attach, cleared by [PostCreationViewModel.onPaywallRouted];
  *  - [selfIdentity], the viewer's own identity for the frame-6 composer avatar (`null` → no avatar).
@@ -76,6 +78,10 @@ class PostCreationViewModel(
      *  content field reads its value with no extra async hop between a keystroke and the field. */
     val uiState: StateFlow<PostCreationScreenState> = state.asStateFlow()
 
+    /** Called for every post that arrives. [uiState] cannot say it: the screen stops reading it as soon as it starts to
+     *  close. The screen keeps this on the callback of its current composition, also after a rotation. */
+    var onPosted: () -> Unit = {}
+
     private var imageJob: Job? = null
 
     init {
@@ -114,8 +120,8 @@ class PostCreationViewModel(
     /**
      * The attach affordance tap. A Premium viewer → open the OS picker, then upload the chosen image
      * (two-step flow). A Free viewer → raise the paywall one-shot WITHOUT invoking the picker (the spec's
-     * "Free viewer is upsold, not given the picker"). The screen renders the affordance only once Premium has
-     * resolved. Re-entrancy is blocked while a pick/upload job is already in flight.
+     * "Free viewer is upsold, not given the picker"). The screen keeps the affordance disabled until Premium
+     * has resolved. Re-entrancy is blocked while a pick/upload job is already in flight.
      */
     fun onAttachClick() {
         if (state.value.isPremium != true) {
@@ -169,6 +175,8 @@ class PostCreationViewModel(
      * double-POST the non-idempotent create, 2026-06-10 audit 05-#10). The attached image id (only present
      * on [ImageAttachUiState.Attached]) is threaded into the create request; a failed/missing upload
      * carries no id, so a post can never reference a dangling image.
+     *
+     * Must-complete (docs/11 §2.2): closing the composer clears this ViewModel, but not the post on its way.
      */
     fun onSubmit() {
         val current = state.value
@@ -177,7 +185,12 @@ class PostCreationViewModel(
         state.update { it.copy(inFlight = true) }
         viewModelScope.launch {
             try {
-                val outcome = flow.submit(content = current.content, imageId = attachedImageId)
+                val outcome =
+                    withContext(NonCancellable) {
+                        flow.submit(content = current.content, imageId = attachedImageId).also {
+                            if (it is PostCreationOutcome.Success) onPosted()
+                        }
+                    }
                 state.update { it.copy(outcome = outcome) }
             } finally {
                 state.update { it.copy(inFlight = false) }

@@ -46,7 +46,7 @@
                 <td><span class="st {{ row.statusClass }}">{{ row.statusLabel }}</span></td>
                 <td>
                 {% if row.delivered %}
-                    notif <span class="code">data_export_ready</span> + email
+                    notif <span class="code">data_export_ready</span>
                 {% else %}
                     —
                 {% endif %}

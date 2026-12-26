@@ -1,6 +1,9 @@
 package id.nearyou.app.screens.settings
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,6 +31,7 @@ private const val HANDLE = "@raka.jkt"
 private const val UUID = "11111111-1111-1111-1111-111111111111"
 private const val UNBLOCK = "Buka blokir"
 private const val EMPTY = "Belum ada pengguna yang diblokir."
+private const val NETWORK_ERROR = "Tidak bisa terhubung. Periksa koneksi internet kamu." // signin_error_network
 
 /**
  * Render coverage of `BlockedUsersScreen` (the block-list management surface). The DTO/outcome mapping is
@@ -99,6 +103,34 @@ class BlockedUsersScreenTest {
             setContent { KoinContext { NearYouTheme { BlockedUsersScreen(onBack = {}, onTokenInvalid = { redirected++ }) } } }
             waitUntil { redirected == 1 }
             assertEquals(1, redirected, "a terminal 401 routes to sign-in")
+        }
+    }
+
+    @Test
+    fun onlyThePillOfARowReacts() {
+        installKoin(FakeBlockedUsersFlow(fetchOutcome = BlockedUsersOutcome.Loaded(listOf(raka), nextCursor = null)))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { BlockedUsersScreen(onBack = {}, onTokenInvalid = {}) } } }
+            onNodeWithText(NAME).performClick()
+            waitForIdle()
+            onNodeWithText(NAME).assertExists()
+            // The two targets are the back button and "Buka blokir".
+            onAllNodes(hasClickAction()).assertCountEquals(2)
+            onNodeWithText(UNBLOCK).assertHasClickAction()
+        }
+    }
+
+    @Test
+    fun aFailedRead_isRetried() {
+        val flow = FakeBlockedUsersFlow(fetchOutcome = BlockedUsersOutcome.RetryableError)
+        installKoin(flow)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { BlockedUsersScreen(onBack = {}, onTokenInvalid = {}) } } }
+            onNodeWithText(NETWORK_ERROR).assertExists()
+            flow.fetchOutcome = BlockedUsersOutcome.Loaded(listOf(raka), nextCursor = null)
+            onNodeWithText("Coba lagi").performClick()
+            waitUntil { onAllNodesWithText(NAME).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(NETWORK_ERROR).assertDoesNotExist()
         }
     }
 }

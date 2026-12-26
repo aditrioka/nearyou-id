@@ -1,26 +1,20 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -32,9 +26,10 @@ import id.nearyou.app.ui.components.HardLimitState
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
-import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -43,6 +38,7 @@ import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_see_global
+import id.nearyou.resources.generated.resources.ic_person_add
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.timeline_following_placeholder
 import id.nearyou.resources.generated.resources.timeline_loading
@@ -114,11 +110,22 @@ fun FollowingTimelineScreen(
     // timeline-card-block-kebab: the shared block seam (the SAME BlockSubmitter singleton the
     // profile/post-detail surfaces use).
     val blockSubmitter = koinInject<BlockSubmitter>()
+    val postChanges = koinInject<PostChanges>()
     // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no send action.
     val koin = getKoin()
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     val viewModel =
-        viewModel { FollowingTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, chatFlow) }
+        viewModel {
+            FollowingTimelineViewModel(
+                flow,
+                likeFlow,
+                reportSubmitter,
+                selfUserIdProvider,
+                blockSubmitter,
+                postChanges,
+                chatFlow,
+            )
+        }
     // The single screen state — the followingTimelineUiState projection now lives in the VM (docs/11 §2.2),
     // collected here instead of re-derived in the composable.
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -250,7 +257,10 @@ private fun FollowingTimelineContent(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+            Modifier.feedArea(
+                showsPosts = uiState is FollowingTimelineUiState.WithPosts || uiState == FollowingTimelineUiState.Loading,
+            ),
     ) {
         // mobile-admob-ads-foundation — shared ad controller (config fetch + UMP gate once/session) → the
         // placement frequency (null = no ads) + native-ad slot.
@@ -264,7 +274,14 @@ private fun FollowingTimelineContent(
                 )
             // The DIVERGENCE from Global: a directive empty (placeholder copy + "Lihat Global" CTA), NOT
             // the loading skeleton — Following-empty is a real expected state (docs/03 § Empty State).
-            FollowingTimelineUiState.Empty -> FollowingEmptyState(onSeeGlobal = onSeeGlobal)
+            FollowingTimelineUiState.Empty ->
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.timeline_following_placeholder),
+                    testTag = FOLLOWING_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_person_add,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             // The Free read cap (Free-only, so never a Premium reader): copy + "Aktifkan Premium" → TIMELINE_CAP.
             FollowingTimelineUiState.HardLimit ->
                 HardLimitState(onActivatePremium = onReadCapUpsell, onRetry = onRetry, testTag = FOLLOWING_TIMELINE_LIST_TAG)
@@ -276,7 +293,7 @@ private fun FollowingTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = FOLLOWING_TIMELINE_LIST_TAG,
                 )
-            is FollowingTimelineUiState.Content ->
+            is FollowingTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -291,28 +308,8 @@ private fun FollowingTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = FOLLOWING_TIMELINE_LIST_TAG,
                     cardTag = FOLLOWING_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                )
-            is FollowingTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = FOLLOWING_TIMELINE_LIST_TAG,
-                    cardTag = FOLLOWING_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    isRefreshing = isRefreshing,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is FollowingTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
@@ -341,35 +338,8 @@ private fun FollowingTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
-    }
-}
-
-/**
- * The directive empty state: the `timeline_following_placeholder` copy ("Kamu belum mengikuti siapa
- * pun…") plus a "Lihat Global" CTA that invokes the hoisted [onSeeGlobal] (the tab host selects the
- * Global tab). Rendered inside a scrollable so pull-to-refresh works from the empty state too. Mirrors
- * the Nearby sparse-area empty (`docs/03-UX-Design.md` § Empty State "Following empty → direct user to
- * Nearby/Global").
- */
-@Composable
-private fun FollowingEmptyState(onSeeGlobal: () -> Unit) {
-    ListScrollableState(testTag = FOLLOWING_TIMELINE_LIST_TAG) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.timeline_following_placeholder),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onSeeGlobal, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = stringResource(Res.string.cta_see_global))
-            }
-        }
     }
 }
 
@@ -386,6 +356,7 @@ private fun FollowingTimelinePost.toCardModel(): PostCardModel =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )

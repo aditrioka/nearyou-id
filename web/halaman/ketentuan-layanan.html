@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ketentuan Layanan NearYouID</title>
+<meta name="description" content="Aturan memakai NearYouID: umur, konten, moderasi, banding, dan langganan Premium.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='31 31 46 46' fill='none' stroke='%231E4FD6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5 M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7 M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6 M64.2,73.7 L56.7,73.7'/%3E%3Ccircle cx='51.5' cy='73.7' r='2' fill='%231E4FD6' stroke='none'/%3E%3C/svg%3E">
+<style>
+/* Warna dari NearYouColorScheme.kt. Blok ini harus sama di kedua halaman (siapkan.test.mjs memeriksanya). */
+:root {
+  --latar: #faf8ff; --kotak: #f4f2fa; --teks: #1a1b21; --teks-lembut: #45464f;
+  --utama: #1e4fd6; --garis: #c4c5d7; --isian: #ffdad6; --teks-isian: #93000a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --latar: #121318; --kotak: #1e1f25; --teks: #e3e1e9; --teks-lembut: #c6c5d0;
+    --utama: #b7c4ff; --garis: #45464f; --isian: #93000a; --teks-isian: #ffdad6;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--latar); color: var(--teks); overflow-wrap: break-word;
+  font: 1rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header, main, footer { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding-top: 1rem; padding-bottom: 1rem; }
+.merek { display: flex; align-items: center; gap: .5rem; margin-right: auto; font-weight: 700; }
+.merek svg { width: 2rem; height: 2rem; color: var(--utama); }
+nav a { display: inline-block; padding: .625rem 0; }
+nav a + a { margin-left: 1rem; }
+nav a[aria-current] { color: var(--teks); font-weight: 600; text-decoration: none; }
+h1 { margin: 1rem 0 .25rem; font-size: 1.875rem; line-height: 1.25; }
+h2 { margin: 2.5rem 0 .5rem; font-size: 1.375rem; line-height: 1.3; }
+h3 { margin: 1.5rem 0 .25rem; font-size: 1.0625rem; line-height: 1.4; }
+p, ul, ol { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.25rem; }
+li { margin-bottom: .375rem; }
+a { color: var(--utama); text-underline-offset: .15em; }
+a:focus-visible { outline: 2px solid var(--utama); outline-offset: 2px; border-radius: 2px; }
+:target { scroll-margin-top: 1rem; }
+.tanggal, footer { color: var(--teks-lembut); }
+.ringkasan { margin: 1.5rem 0; padding: 1rem 1.25rem .5rem; background: var(--kotak); border-radius: 1rem; }
+.ringkasan h2 { margin-top: 0; font-size: 1.125rem; }
+.daftar-isi ol { columns: 17rem; padding-left: 1.75rem; }
+.daftar-isi a { display: inline-block; padding: .125rem 0; }
+dl { margin: 0 0 1rem; border-top: 1px solid var(--garis); }
+dl div { padding: .75rem 0; border-bottom: 1px solid var(--garis); }
+dt { font-weight: 600; }
+dd { margin: 0; color: var(--teks-lembut); }
+mark { padding: 0 .25em; border-radius: .25em; background: var(--isian); color: var(--teks-isian); font-weight: 600; }
+footer { margin-top: 3rem; padding-top: 1rem; padding-bottom: 3rem; border-top: 1px solid var(--garis); font-size: .9375rem; }
+@media (min-width: 40rem) {
+  dl div { display: grid; grid-template-columns: 13rem 1fr; gap: 1rem; }
+}
+@media print { nav { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="merek">
+    <svg viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5 M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7 M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6 M64.2,73.7 L56.7,73.7"/><circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/></svg>
+    NearYouID
+  </div>
+  <nav aria-label="Dokumen"><a href="/kebijakan-privasi">Privasi</a><a href="/ketentuan-layanan" aria-current="page">Ketentuan</a></nav>
+</header>
+
+<main>
+<h1>Ketentuan Layanan NearYouID</h1>
+<p class="tanggal">Berlaku mulai <mark data-isian="tanggal_berlaku">[ISIAN: tanggal berlaku]</mark></p>
+<p>Ketentuan ini adalah perjanjian antara kamu dan <mark data-isian="nama_pengelola">[ISIAN: nama pengelola]</mark>, pengelola NearYouID (“kami”). Dengan membuat akun atau memakai NearYouID, kamu setuju dengan ketentuan ini. Kalau tidak setuju, jangan memakai NearYouID.</p>
+<p>Cara kami memproses data pribadimu dijelaskan di <a href="/kebijakan-privasi">Kebijakan Privasi</a>.</p>
+
+<section class="ringkasan" aria-labelledby="ringkasan">
+  <h2 id="ringkasan">Ringkasan</h2>
+  <ul>
+    <li>Kamu harus berusia 18 tahun atau lebih.</li>
+    <li>Kamu bertanggung jawab atas yang kamu tulis. Konten yang melanggar bisa disembunyikan atau dihapus.</li>
+    <li>Akun yang melanggar bisa ditangguhkan 7 hari atau dinonaktifkan permanen. Kamu bisa mengajukan banding di aplikasi.</li>
+    <li>Premium diperpanjang otomatis sampai kamu membatalkannya di Google Play.</li>
+  </ul>
+</section>
+
+<nav class="daftar-isi" aria-labelledby="daftar-isi">
+  <h2 id="daftar-isi">Isi halaman</h2>
+  <ol>
+    <li><a href="#akun">Umur dan akun</a></li>
+    <li><a href="#konten">Kontenmu</a></li>
+    <li><a href="#aturan">Aturan konten dan perilaku</a></li>
+    <li><a href="#moderasi">Moderasi, laporan, dan blokir</a></li>
+    <li><a href="#tindakan">Tindakan pada akun dan banding</a></li>
+    <li><a href="#bertemu">Bertemu orang dari NearYouID</a></li>
+    <li><a href="#gratis">Pemakaian gratis</a></li>
+    <li><a href="#premium">Premium</a></li>
+    <li><a href="#berhenti">Berhenti memakai NearYouID</a></li>
+    <li><a href="#layanan">Ketersediaan dan tanggung jawab</a></li>
+    <li><a href="#perubahan">Perubahan ketentuan</a></li>
+    <li><a href="#hukum">Hukum yang berlaku dan kontak</a></li>
+  </ol>
+</nav>
+
+<h2 id="akun">1. Umur dan akun</h2>
+<ul>
+  <li>NearYouID hanya untuk orang berusia <strong>18 tahun ke atas</strong>. Isi tanggal lahirmu dengan benar saat mendaftar.</li>
+  <li>Kamu masuk dengan akun Google. Akun NearYouID terikat ke akun Google itu. Kalau aksesnya hilang, kami tidak bisa memulihkan akun NearYouID lewat email, nomor HP, atau kata sandi.</li>
+  <li>Jaga keamanan akun Google dan perangkatmu. Jangan menjual, meminjamkan, atau memindahkan akunmu ke orang lain.</li>
+  <li>Jangan membuat akun baru untuk menghindari penangguhan atau penonaktifan.</li>
+</ul>
+
+<h2 id="konten">2. Kontenmu</h2>
+<ul>
+  <li>Postingan, balasan, profil, dan pesanmu tetap milikmu.</li>
+  <li>Kamu mengizinkan kami menyimpan, menampilkan, dan mengirimkan konten itu sejauh diperlukan untuk menjalankan NearYouID, termasuk memeriksanya untuk moderasi. Izin ini tidak eksklusif dan tanpa bayaran.</li>
+  <li>Pastikan kamu berhak membagikan apa yang kamu tulis.</li>
+  <li>Postingan publik bisa dibaca siapa saja di aplikasi bersama nama kotanya, termasuk oleh orang tanpa akun. Pengguna yang masuk juga bisa melihat jarak perkiraannya.</li>
+  <li>Setelah akunmu dihapus, postingan dan pesanmu tetap tersimpan atas nama “Akun Dihapus”. Izin di atas berlaku selama konten itu masih tersimpan. Hapus dulu postingan yang tidak ingin kamu tinggalkan.</li>
+</ul>
+
+<h2 id="aturan">3. Aturan konten dan perilaku</h2>
+<p>Aturan ini berlaku untuk postingan, balasan, profil, username, dan chat. Kamu tidak boleh membagikan atau melakukan:</p>
+<ul>
+  <li><strong>Eksploitasi seksual anak</strong> dalam bentuk apa pun.</li>
+  <li><strong>Konten dewasa</strong>, yaitu pornografi, ajakan seksual, atau penawaran jasa seksual.</li>
+  <li><strong>Pelecehan dan ancaman</strong>, termasuk perundungan, penguntitan, pemerasan, dan ajakan melakukan kekerasan.</li>
+  <li><strong>Ujaran kebencian</strong> berdasarkan suku, agama, ras, antargolongan (SARA), gender, orientasi seksual, atau disabilitas.</li>
+  <li><strong>Misinformasi</strong>, yaitu berita bohong yang bisa merugikan atau membahayakan orang lain.</li>
+  <li><strong>Spam dan penipuan</strong>, termasuk tautan berbahaya dan promosi berulang.</li>
+  <li><strong>Data pribadi orang lain tanpa izin</strong>, misalnya alamat rumah, nomor telepon, atau keberadaan seseorang.</li>
+  <li><strong>Menyamar</strong> sebagai orang, lembaga, atau admin NearYouID.</li>
+  <li><strong>Kegiatan yang melanggar hukum</strong>, misalnya jual beli narkoba atau senjata, dan perjudian.</li>
+  <li><strong>Mengganggu layanan</strong>, misalnya memalsukan lokasi, mengambil data secara massal, mengakali batas pemakaian, atau mencoba menembus keamanan.</li>
+</ul>
+
+<h2 id="moderasi">4. Moderasi, laporan, dan blokir</h2>
+<ul>
+  <li>Teks diperiksa otomatis. Sebagian pemeriksaan postingan dan balasan dilakukan lewat OpenAI. Sistem bisa menolak teks, menandainya, atau menyembunyikannya sampai diperiksa admin. Pemeriksaan otomatis bisa keliru.</li>
+  <li><strong>Chat tidak dienkripsi ujung ke ujung (end-to-end).</strong> Admin bisa membacanya untuk keperluan moderasi.</li>
+  <li><strong>Laporkan</strong> postingan, balasan, profil, atau pesan yang melanggar lewat menu di aplikasi. Jangan mengirim laporan palsu.</li>
+  <li><strong>Blokir</strong> orang yang mengganggumu. Kalian tidak bisa lagi saling melihat postingan, balasan, dan profil, atau saling mengirim pesan baru. Orang yang tidak masuk ke akunnya masih bisa membaca postingan publik terbaru di Global.</li>
+  <li>Kami tidak memeriksa semua konten sebelum tampil. Kalau ada bahaya langsung, hubungi polisi di 110 atau layanan darurat di 112.</li>
+</ul>
+
+<h2 id="tindakan">5. Tindakan pada akun dan banding</h2>
+<p>Kalau kamu melanggar ketentuan ini, kami bisa melakukan satu atau beberapa hal berikut, sesuai beratnya pelanggaran:</p>
+<ul>
+  <li>menyembunyikan atau menghapus konten;</li>
+  <li>membatasi siapa yang bisa melihat kontenmu, yang bisa kami lakukan <strong>tanpa memberi tahu kamu</strong>;</li>
+  <li>menangguhkan akunmu selama 7 hari;</li>
+  <li>menonaktifkan akunmu secara permanen.</li>
+</ul>
+<p><strong>Banding.</strong> Kalau akunmu ditangguhkan atau dinonaktifkan, coba masuk ke aplikasi, lalu pilih <strong>Ajukan banding</strong> dan tulis alasanmu, paling banyak 1.000 karakter. Tim kami meninjaunya dan hasilnya terlihat di aplikasi. Untuk konten yang disembunyikan atau tindakan lain, kirim keberatan ke <mark data-isian="email_kontak">[ISIAN: email kontak]</mark>.</p>
+<p>Penangguhan atau penonaktifan akun tidak menghentikan langganan di Google Play. Kamu perlu membatalkannya sendiri.</p>
+
+<h2 id="bertemu">6. Bertemu orang dari NearYouID</h2>
+<p>Kami tidak memeriksa identitas pengguna. Umur berasal dari tanggal lahir yang mereka isi sendiri, dan jarak yang tampil hanya perkiraan. Berhati-hatilah kalau mau bertemu seseorang. Pilih tempat umum, beri tahu orang yang kamu percaya, dan jangan mengirim uang kepada orang yang belum kamu kenal.</p>
+
+<h2 id="gratis">7. Pemakaian gratis</h2>
+<p>NearYouID bisa dipakai tanpa membayar. Akun gratis punya batas harian, misalnya untuk jumlah postingan, balasan, like, dan pesan. Aplikasi memberi tahu kamu saat batasnya tercapai. Batas ini bisa berubah.</p>
+
+<h2 id="premium">8. Premium</h2>
+<ul>
+  <li><strong>Isi.</strong> Fitur yang kamu dapat tercantum di halaman Premium di aplikasi sebelum kamu membayar. Fitur Premium dapat berubah atau ditambahkan seiring waktu.</li>
+  <li><strong>Paket dan harga.</strong> Tersedia paket mingguan, bulanan, dan tahunan. Harga dan masa langganannya tampil di aplikasi dan di Google Play sebelum kamu membayar.</li>
+  <li><strong>Perpanjangan otomatis.</strong> Setiap kali masa langganan habis, langganan diperpanjang dan ditagih otomatis lewat akun Google Play kamu, sampai kamu membatalkannya.</li>
+  <li><strong>Cara membatalkan.</strong> Buka <a href="https://play.google.com/store/account/subscriptions">langganan di Google Play</a>, pilih NearYouID, lalu ketuk Batalkan langganan. Langkah lengkapnya ada di <a href="https://support.google.com/googleplay/answer/7018481?hl=id">panduan Google Play</a>. Batalkan sebelum tanggal perpanjangan supaya tidak ditagih lagi.</li>
+  <li><strong>Setelah dibatalkan.</strong> Premium tetap aktif sampai akhir masa yang sudah dibayar, lalu akunmu kembali gratis.</li>
+  <li><strong>Pengembalian dana.</strong> Pembayaran diproses Google Play, jadi permintaan pengembalian dana mengikuti <a href="https://support.google.com/googleplay/answer/2479637?hl=id">aturan Google Play</a>. Hak kamu menurut hukum tetap berlaku.</li>
+  <li><strong>Pembayaran gagal.</strong> Kami memberi tahu kamu di aplikasi. Kalau masalahnya tidak selesai, Premium berakhir.</li>
+  <li><strong>Profil privat.</strong> Kalau Premium berakhir, profil privat menjadi publik 72 jam kemudian. Kami memberi tahu kamu sebelum itu terjadi.</li>
+  <li><strong>Hapus akun atau aplikasi.</strong> Menghapus akun NearYouID atau aplikasinya <strong>tidak</strong> membatalkan langganan. Batalkan dulu di Google Play.</li>
+</ul>
+
+<h2 id="berhenti">9. Berhenti memakai NearYouID</h2>
+<p>Kamu bisa menghapus akun lewat Pengaturan. Kalau akunmu ditangguhkan atau dinonaktifkan, kirim permintaannya ke <mark data-isian="email_pelindungan_data">[ISIAN: email pelindungan data]</mark>. Akun dihapus setelah 30 hari, dan selama itu kamu bisa membatalkannya. Yang dihapus dan yang tetap disimpan dijelaskan di <a href="/kebijakan-privasi#hapus-akun">Kebijakan Privasi</a>.</p>
+
+<h2 id="layanan">10. Ketersediaan dan tanggung jawab</h2>
+<ul>
+  <li>Kami berusaha menjaga NearYouID tetap berjalan, tetapi tidak bisa menjamin layanan selalu tersedia atau bebas kesalahan.</li>
+  <li>Fitur bisa berubah atau dihentikan. Untuk perubahan besar yang merugikan pengguna Premium, kami memberi tahu lebih dulu.</li>
+  <li>Konten dan tindakan pengguna lain adalah tanggung jawab mereka. Jarak, kota, dan informasi dari pengguna lain bisa keliru.</li>
+  <li>Ketentuan ini tidak mengurangi hak kamu sebagai konsumen dan pemilik data pribadi menurut hukum Indonesia, atau tanggung jawab kami yang tidak boleh dibatasi oleh hukum.</li>
+</ul>
+
+<h2 id="perubahan">11. Perubahan ketentuan</h2>
+<p>Kalau ketentuan ini berubah, kami memperbarui halaman ini dan tanggal berlakunya. Untuk perubahan penting, kami memberi tahu kamu sebelum berlaku. Kalau kamu tidak setuju dengan perubahannya, kamu bisa berhenti memakai NearYouID dan menghapus akunmu.</p>
+
+<h2 id="hukum">12. Hukum yang berlaku dan kontak</h2>
+<p>Ketentuan ini mengikuti hukum Republik Indonesia. Kalau ada masalah, hubungi kami dulu supaya bisa diselesaikan bersama. Kalau tidak selesai, masalahnya bisa dibawa ke lembaga penyelesaian sengketa atau pengadilan yang berwenang di Indonesia.</p>
+<ul>
+  <li>Pengelola: <mark data-isian="nama_pengelola">[ISIAN: nama pengelola]</mark></li>
+  <li>Alamat: <mark data-isian="alamat_pengelola">[ISIAN: alamat pengelola]</mark></li>
+  <li>Kontak: <mark data-isian="email_kontak">[ISIAN: email kontak]</mark></li>
+</ul>
+</main>
+
+<footer>
+  <p><a href="/kebijakan-privasi">Kebijakan Privasi</a></p>
+</footer>
+</body>
+</html>

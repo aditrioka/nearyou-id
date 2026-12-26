@@ -4,6 +4,7 @@ import id.nearyou.app.infra.revenuecat.OfferingsResult
 import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.revenuecat.PurchaseResult
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -21,6 +22,8 @@ class FakePurchaseController(
 ) : PurchaseController {
     var purchaseInvocations: Int = 0
         private set
+    var restoreInvocations: Int = 0
+        private set
     var entitlementChecks: Int = 0
         private set
     val loggedInIds = mutableListOf<String>()
@@ -29,6 +32,11 @@ class FakePurchaseController(
 
     /** When set, [purchase] suspends until it completes — lets a test observe the in-flight state. */
     var purchaseGate: CompletableDeferred<Unit>? = null
+
+    var restoreResult: RestoreResult = RestoreResult.NOTHING_TO_RESTORE
+
+    /** When set, [restore] suspends until it completes — lets a test observe the in-flight state. */
+    var restoreGate: CompletableDeferred<Unit>? = null
 
     /** When set, the identity calls throw it — proves callers never let a vendor hiccup escape. */
     var identityFailure: Throwable? = null
@@ -39,12 +47,24 @@ class FakePurchaseController(
     /** Completes on the first counted [logOut] — awaitable when the call lands after a signal the test sees. */
     val logOutCalled = CompletableDeferred<Unit>()
 
-    override suspend fun fetchOfferings(): OfferingsResult = offerings
+    /** When set, [fetchOfferings] suspends until it completes — holds the loading state. */
+    var offeringsGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun fetchOfferings(): OfferingsResult {
+        offeringsGate?.await()
+        return offerings
+    }
 
     override suspend fun purchase(pkg: PaywallPackage): PurchaseResult {
         purchaseInvocations++
         purchaseGate?.await()
         return purchaseResult
+    }
+
+    override suspend fun restore(): RestoreResult {
+        restoreInvocations++
+        restoreGate?.await()
+        return restoreResult
     }
 
     override suspend fun isPremiumEntitlementActive(): Boolean {

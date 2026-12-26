@@ -5,7 +5,7 @@
 {% block content %}
 {% import "icons.peb" %}
 <h2>Hard Delete Queue</h2>
-<p class="pg-sub">deletion_requests — accounts awaiting scheduled hard-delete (UU PDP right-to-erasure). Expedite advances the deadline so the next daily worker run erases the account; the hard delete is IRREVERSIBLE (cascade per the retention matrix).</p>
+<p class="pg-sub">deletion_requests — accounts awaiting scheduled hard-delete (UU PDP right-to-erasure). Expedite advances the deadline so the next daily worker run erases the account; the hard delete is IRREVERSIBLE.</p>
 
 {# Read list over pending `deletion_requests` + a per-row manual "expedite" write
    that advances the deadline. Every value is autoescaped; `username` is
@@ -46,6 +46,6 @@
 
 <div class="banner warn">
     {{ icon("warning") }}
-    <span>Expedite requires a reason and a confirmation, and writes an audit-log row. Hard delete is irreversible: it cascades per the retention matrix (the reporter's reports are removed too; the user already holds a copy via Data Export before deletion).</span>
+    <span>Expedite requires a reason and a confirmation, and writes an audit-log row. Hard delete is irreversible: the profile, follows, blocks, notifications and sign-in history are removed. Posts, replies, likes, chat messages and reports the user submitted stay, without a name ("Akun Dihapus"). The user can ask for a Data Export before the deletion.</span>
 </div>
 {% endblock %}

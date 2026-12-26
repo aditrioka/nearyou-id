@@ -13,6 +13,7 @@ import id.nearyou.app.search.SearchOutcome
 import id.nearyou.app.search.SearchQueryGuard
 import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.UsernameSuggestionDto
+import id.nearyou.app.ui.components.capCountdownMinutes
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -25,12 +26,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
- * The `SearchRoute`-scoped ViewModel owning the search query + result state. Resolved via
- * `viewModel { … }` under the root `NavDisplay`'s entry decorator for `SearchRoute` (the pushed-route
- * precedent `PostDetailScreen` uses), so it survives recomposition + config change and is cleared when
- * `SearchRoute` is popped. Exposes ONE [uiState] (docs/11 §2.2) — one private [VmState] mapped through the
+ * The `HomeRoute`-scoped ViewModel owning the search query + result state of the Cari section, so both survive a
+ * section switch like the state of the other sections. Exposes ONE [uiState] (docs/11 §2.2) — one private [VmState] mapped through the
  * pure [searchUiState] projection via `stateIn` (the `UsernameCustomizationViewModel` shape).
  *
  * A query fires on a [DEBOUNCE_MILLIS] debounce after the last keystroke (via [onQueryChange]) AND
@@ -38,8 +39,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * passes (below-2-char queries issue no request). A "Lihat lebih banyak" [loadMore] appends the next page
  * to the retained results.
  *
- * **On-entry Premium gate (#253).** The viewer's tier is resolved once on entry from the self-profile read
- * (the `UsernameCustomizationViewModel` / `NearbyTimelineViewModel` seam), ORed with [premiumConfirmed]. A
+ * **On-entry Premium gate (#253).** The viewer's tier is resolved from the self-profile read each time the section
+ * opens ([onOpened]), until it is known Premium: this ViewModel lives as long as the shell, and Premium can start
+ * elsewhere (the `UsernameCustomizationViewModel` / `NearbyTimelineViewModel` seam), ORed with [premiumConfirmed]. A
  * known-Free viewer sees the upsell panel in place of the Idle prompt before typing; the field stays usable
  * and an eligible query still goes to the server, whose answer governs (the profile `isPremium` is
  * `premium_active` only, while search also admits `premium_billing_retry`). Known Premium is sticky: a
@@ -67,12 +69,13 @@ class SearchViewModel(
     private val profileFlow: ProfileFlow,
     private val selfUserIdProvider: SelfUserIdProvider,
     // premium-entitlement-lifecycle: a purchase confirmed while a gate is shown (the buyer returns from the
-    // paywall pushed atop this route) lifts the on-entry gate and re-runs a 403-gated query once; the server 403
+    // paywall pushed atop the shell) lifts the on-entry gate and re-runs a 403-gated query once; the server 403
     // stays authoritative.
     private val premiumConfirmed: StateFlow<Boolean> = MutableStateFlow(false),
     // mobile-post-deletion: the app-wide session-deleted set (PostDeleteRepository.deletedPostIds); its ids
     // are filtered from the results without a re-query.
     private val deletedPostIds: StateFlow<Set<String>>,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : ViewModel() {
     private data class VmState(
         val query: String = "",
@@ -110,17 +113,23 @@ class SearchViewModel(
     // non-username query: a later first-page `Results` clears that gate and fetches them, no keystroke needed.
     private var suggestionsDeferred = false
 
+    // When the last 429 arrived. The section leaves the composition when another one opens, and its countdown with it.
+    private var rateLimitedAt: TimeMark? = null
+
     init {
-        resolvePremiumOnEntry()
         viewModelScope.launch { deletedPostIds.collect { ids -> state.update { it.copy(deleted = ids) } } }
         viewModelScope.launch {
             premiumConfirmed.first { it }
-            // A confirmed purchase lifts an on-entry gate (no request) and re-runs a 403-gated query once.
-            state.update { it.copy(viewerPremium = true) }
-            if (state.value.outcome == SearchOutcome.PremiumGate) retry()
-            // Any earlier suggestion answer was a 403 (Unavailable): fetch for the current query now.
-            scheduleSuggestions(state.value.query)
+            liftGate()
         }
+    }
+
+    /** The viewer became Premium: lifts an on-entry gate (no request) and re-runs a 403-gated query once. */
+    private fun liftGate() {
+        state.update { it.copy(viewerPremium = true) }
+        if (state.value.outcome == SearchOutcome.PremiumGate) retry()
+        // Any earlier suggestion answer was a 403 (Unavailable): fetch for the current query now.
+        scheduleSuggestions(state.value.query)
     }
 
     private fun VmState.toUiState(): SearchScreenUiState {
@@ -134,16 +143,28 @@ class SearchViewModel(
         )
     }
 
-    /** On-entry self read → the tier. A missing id or a non-`Loaded` read leaves it unknown (the Idle prompt;
-     *  the reactive 403 backstops correctness — never an error wall). */
-    private fun resolvePremiumOnEntry() {
+    /** The section came on screen: self read → the tier. A missing id or a non-`Loaded` read leaves the earlier answer,
+     *  at first unknown (the Idle prompt; the reactive 403 backstops correctness — never an error wall). */
+    fun onOpened() {
+        if (state.value.viewerPremium == true) return
         viewModelScope.launch {
             val id = selfUserIdProvider.selfUserId() ?: return@launch
             val outcome = profileFlow.loadProfile(id) as? ProfileOutcome.Loaded ?: return@launch
             // OR the confirmed purchase: a read lagging the webhook must not gate a buyer.
             val premium = outcome.profile.isPremium || premiumConfirmed.value
-            state.update { if (it.viewerPremium == true) it else it.copy(viewerPremium = premium) }
+            val gated = state.value.viewerPremium == false || state.value.outcome == SearchOutcome.PremiumGate
+            when {
+                state.value.viewerPremium == true -> Unit
+                premium && gated -> liftGate()
+                else -> state.update { it.copy(viewerPremium = premium) }
+            }
         }
+    }
+
+    /** The whole minutes left of a 429 that named [retryAfterSeconds], counted from its arrival. */
+    fun rateLimitMinutesLeft(retryAfterSeconds: Long): Int {
+        val waited = rateLimitedAt?.elapsedNow()?.inWholeMinutes ?: 0
+        return (capCountdownMinutes(retryAfterSeconds) - waited).coerceAtLeast(0).toInt()
     }
 
     /** The text field's change handler: caps the input at 100 code points, then either schedules a
@@ -237,6 +258,7 @@ class SearchViewModel(
                 // Commit only if this job is still the active search (a newer query did not supersede it).
                 ensureActive()
                 // Results / RateLimited (a Premium-tier limit) prove Premium access — sticky (design D4).
+                if (result is SearchOutcome.RateLimited) rateLimitedAt = timeSource.markNow()
                 val provesPremium = result is SearchOutcome.Results || result is SearchOutcome.RateLimited
                 state.update {
                     it.copy(outcome = result, isLoading = false, viewerPremium = if (provesPremium) true else it.viewerPremium)
@@ -338,6 +360,7 @@ private fun SearchHit.toFallbackTarget(): PostDetailTarget =
         createdAtIso = createdAt,
         likedByViewer = false,
         replyCount = 0,
+        likeCount = null,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
         authorIsPremium = authorIsPremium,

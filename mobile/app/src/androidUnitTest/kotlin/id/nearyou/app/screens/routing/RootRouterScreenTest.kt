@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.routing
 
 import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
@@ -45,6 +48,7 @@ import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
 import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -56,6 +60,7 @@ import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.timeline.FakeSelfUserId
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineFlow
@@ -78,10 +83,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 
-// HomeScreen now hosts NearbyTimelineScreen (mobile-nearby-timeline-screen): its top-bar title
-// `timeline_nearby_title` is the unique-to-Home marker (the old "Versi 1.0" placeholder is gone).
-// The authenticated home marker is the shell's always-present "Beranda" bottom-nav label (section_home)
-// — robust across the feed's gate/loading/empty states (the redundant Nearby header is removed).
+// The home marker is the name of the bottom bar's always-present Beranda item (section_home, a content description).
 private const val HOME_MARKER = "Beranda"
 private const val SIGNIN_MARKER = "Masuk dengan Google" // SignInScreen CTA — unique to SignIn
 private const val GUEST_MARKER = "Halo dari Global" // the guest feed's fake post
@@ -115,6 +117,7 @@ class RootRouterScreenTest {
     // "Beranda" is on both homes, so the guest-home cases assert the back stack.
     private var liveBackStack: MutableList<NavKey> = mutableListOf()
     private val backStack get() = liveBackStack.toList()
+    private val systemBack = FakeSystemBack()
 
     private fun installKoin(
         authFlow: AuthFlow,
@@ -152,6 +155,7 @@ class RootRouterScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     // mobile-nearby-radius-slider: NearbyTimelineScreen now resolves the self-profile read.
                     single<ProfileFlow> { FakeProfileFlow() }
                     single<SelfUserIdProvider> { FakeSelfUserId() }
@@ -186,7 +190,7 @@ class RootRouterScreenTest {
         installKoin(FakeAuthFlow(authenticated = true), consentFlow = consentFlow)
         runComposeUiTest {
             hostRouter(RootRoute)
-            waitForText(HOME_MARKER)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithContentDescription(HOME_MARKER).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(listOf<NavKey>(HomeRoute), backStack)
         }
         // consent-read-reconcile: the router decides on the device snapshot alone — it never reads the server.
@@ -214,7 +218,7 @@ class RootRouterScreenTest {
                 onAllNodesWithText(CONSENT_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithText(CONSENT_MARKER).assertExists()
-            onNodeWithText(HOME_MARKER).assertDoesNotExist()
+            onNodeWithContentDescription(HOME_MARKER).assertDoesNotExist()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
             waitUntil(timeoutMillis = 5_000) { consentFlow.fetchInvocationCount == 1 }
             waitForIdle()
@@ -348,7 +352,11 @@ class RootRouterScreenTest {
     }
 
     private fun ComposeUiTest.hostRouter(vararg start: NavKey) {
-        setContent { KoinContext { TestNavHost(*start, onBackStack = { liveBackStack = it }) } }
+        setContent {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                KoinContext { TestNavHost(*start, onBackStack = { liveBackStack = it }) }
+            }
+        }
     }
 
     private fun ComposeUiTest.waitForText(text: String) =
@@ -411,10 +419,16 @@ class RootRouterScreenTest {
     }
 
     @Test
-    fun backFromTheAgeGate_afterARefusedSignUp_leavesSignInAsTheOnlyEntry() = backFromTheAgeGate(refused = true)
+    fun backFromTheAgeGate_afterARefusedSignUp_leavesSignInAsTheOnlyEntry() = backFromTheAgeGate(refused = true, arrow = false)
 
     @Test
-    fun backFromTheAgeGate_withoutARefusal_keepsTheGuestHomeBelow() = backFromTheAgeGate(refused = false)
+    fun arrowOfTheAgeGate_afterARefusedSignUp_leavesSignInAsTheOnlyEntry() = backFromTheAgeGate(refused = true, arrow = true)
+
+    @Test
+    fun backFromTheAgeGate_withoutARefusal_keepsTheGuestHomeBelow() = backFromTheAgeGate(refused = false, arrow = false)
+
+    @Test
+    fun arrowOfTheAgeGate_withoutARefusal_keepsTheGuestHomeBelow() = backFromTheAgeGate(refused = false, arrow = true)
 
     // The refusal was answered only after the user had already gone back to the guest home.
     @Test
@@ -463,20 +477,25 @@ class RootRouterScreenTest {
         }
     }
 
-    private fun backFromTheAgeGate(refused: Boolean) {
-        val authFlow = FakeAuthFlow(authenticated = false)
+    // mobile-age-gate § "Arrow and system back do the same" and § "Back after a refusal".
+    private fun backFromTheAgeGate(
+        refused: Boolean,
+        arrow: Boolean,
+    ) {
+        val authFlow = FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false)
         installKoin(authFlow)
-        KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>().set("g-id")
+        val identity = KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>()
         runComposeUiTest {
             hostRouter(GuestHomeRoute, SignInRoute)
             waitForText(SIGNIN_MARKER)
-            runOnUiThread { liveBackStack.add(AgeGateRoute) }
+            onNodeWithText(SIGNIN_MARKER).performClick()
             waitForText(AGE_GATE_MARKER)
             assertEquals(listOf(GuestHomeRoute, SignInRoute, AgeGateRoute), backStack)
 
             // The refusal lands here, after the sign-in screen has already been shown once.
             authFlow.guestBrowsingClosed = refused
-            runOnUiThread { liveBackStack.removeLastOrNull() }
+            assertEquals("g-id", identity.peek())
+            if (arrow) onNodeWithContentDescription(BACK_DESC).performClick() else runOnUiThread { systemBack.back() }
             waitForText(SIGNIN_MARKER)
             if (refused) {
                 waitForBackStack(SignInRoute)
@@ -488,6 +507,53 @@ class RootRouterScreenTest {
                 onNodeWithContentDescription(BACK_DESC).assertExists()
             }
         }
+        assertNull(identity.peek(), "going back must forget the Google token")
+    }
+
+    // Both pops land before a redraw, so the SignInRoute entry never sees the first one.
+    @Test
+    fun twoQuickBacksFromTheAgeGate_forgetTheGoogleToken() {
+        installKoin(FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false))
+        val identity = KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>()
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitForText(AGE_GATE_MARKER)
+            runOnUiThread { repeat(2) { liveBackStack.removeLastOrNull() } }
+            waitForBackStack(GuestHomeRoute)
+            waitForIdle()
+        }
+        assertNull(identity.peek(), "going back must forget the Google token")
+    }
+
+    // mobile-age-gate § "Back waits for a running sign-up".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    fun backDuringTheSignUp_staysUntilTheAnswer_thenOpensConsent() {
+        val authFlow = FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false)
+        installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore())
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitForText(AGE_GATE_MARKER)
+            onNodeWithText("Tanggal lahir").performClick()
+            onNodeWithText("1998").performClick()
+            // The calendar opens in the current month, and every month has a first day.
+            onNodeWithText(" 1, 1998", substring = true).performClick()
+            onNodeWithText("Lanjut").performClick()
+            authFlow.gate = CompletableDeferred()
+            onNodeWithText(AGE_GATE_MARKER).performClick()
+            waitForText("Sedang membuat akun…")
+
+            runOnUiThread { systemBack.back() }
+            waitForIdle()
+            assertEquals(listOf(GuestHomeRoute, SignInRoute, AgeGateRoute), backStack)
+            authFlow.gate!!.complete(Unit)
+            waitForBackStack(ConsentRoute)
+        }
+        assertEquals(0, systemBack.leftTheApp)
     }
 
     // mobile-onboarding § "Going back just after the account was created".
@@ -523,7 +589,7 @@ class RootRouterScreenTest {
             onNodeWithText(SIGNIN_MARKER).performClick()
             waitForText(AGE_GATE_MARKER)
             onNodeWithText("Pilih tanggal lahir").performClick()
-            onNodeWithContentDescription("Switch to text input mode").performClick()
+            onNodeWithContentDescription("Ketik tanggal").performClick()
             onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("01151995")
             onNodeWithText("Lanjut").performClick()
             onNodeWithText("Buat akun").performClick()
@@ -684,7 +750,7 @@ class RootRouterScreenTest {
             setContent { KoinContext { TestNavHost(RootRoute) } }
 
             onNodeWithContentDescription(LOGO_DESC).assertExists()
-            onNodeWithText(HOME_MARKER).assertDoesNotExist()
+            onNodeWithContentDescription(HOME_MARKER).assertDoesNotExist()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
         }
     }

@@ -1,14 +1,27 @@
 package id.nearyou.app.screens.home
 
+import android.graphics.Bitmap
+import android.graphics.Bitmap.createBitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -19,6 +32,7 @@ import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -55,13 +69,14 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val FAB_CD = "Posting" // cta_post — the icon-only FAB contentDescription (no visible label)
-private const val COMPOSER_TITLE = "Buat postingan" // post_create_title — the appended composer surface
 private const val CTA_POST = "Posting" // cta_post — the composer's submit CTA text
 
 /**
@@ -93,6 +108,7 @@ class HomeScreenFabTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single { PostChanges() }
                     // mobile-nearby-radius-slider: NearbyTimelineScreen now resolves the self-profile read.
                     single<ProfileFlow> { FakeProfileFlow() }
                     single<SelfUserIdProvider> { FakeSelfUserId() }
@@ -128,9 +144,35 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists() // the hosted Nearby feed surface
             onNodeWithContentDescription(FAB_CD).assertExists() // the icon-only compose FAB (no text label)
-            onNodeWithText(COMPOSER_TITLE).assertDoesNotExist() // composer not yet open
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertDoesNotExist() // composer not yet open
         }
     }
+
+    // mobile-home-tab-host § "FAB is a circle in the main color".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFabIsACircleInTheMainColor() =
+        runComposeUiTest {
+            var dark by mutableStateOf(false)
+            var primary = Color.Unspecified
+            var view: View? = null
+            setContent {
+                NearYouTheme(darkTheme = dark) {
+                    view = LocalView.current
+                    primary = MaterialTheme.colorScheme.primary
+                    ComposerFab(onClick = {})
+                }
+            }
+            for (theme in listOf(false, true)) {
+                dark = theme
+                waitForIdle()
+                onNodeWithContentDescription(FAB_CD).assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
+                val picture = createBitmap(56, 56, Bitmap.Config.ARGB_8888)
+                runOnUiThread { view!!.draw(Canvas(picture)) }
+                assertEquals(primary.toArgb(), picture.getPixel(4, 28), "the edge, dark=$theme")
+                assertNotEquals(primary.toArgb(), picture.getPixel(4, 4), "the corner, dark=$theme")
+            }
+        }
 
     @Test
     fun activatingTheFab_appendsTheComposer() {
@@ -140,8 +182,8 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(FAB_CD).performClick()
             waitForIdle()
-            // PostCreationScreen is now the current entry (its title renders); the Nearby feed is gone.
-            onNodeWithText(COMPOSER_TITLE).assertExists()
+            // PostCreationScreen is now the current entry (its field renders); the Nearby feed is gone.
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists()
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
     }
@@ -162,7 +204,7 @@ class HomeScreenFabTest {
 
             // Open the composer (FAB → append PostCreationRoute) — HomeRoute goes off-screen…
             onNodeWithContentDescription(FAB_CD).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             // …then pop back to Home.
             runOnIdle { backStack.removeLastOrNull() }
@@ -190,7 +232,7 @@ class HomeScreenFabTest {
             waitUntil(timeoutMillis = 5_000) { nearbyFake.loadInvocationCount == 1 }
 
             onNodeWithContentDescription(FAB_CD).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COMPOSER_TITLE).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick() // FakeCreatePostFlow → Success → onPostCreated
 

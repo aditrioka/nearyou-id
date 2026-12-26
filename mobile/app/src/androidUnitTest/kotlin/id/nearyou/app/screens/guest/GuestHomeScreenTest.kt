@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.guest
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -8,15 +9,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -38,6 +46,11 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.ads.AdFeedController
@@ -69,9 +82,11 @@ import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_HOME_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_NOTIFICATIONS_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
-import id.nearyou.app.screens.shell.SHELL_SEARCH_ACTION_TAG
+import id.nearyou.app.screens.shell.SHELL_NAV_SEARCH_TAG
 import id.nearyou.app.screens.shell.SHELL_TOP_APP_BAR_TAG
+import id.nearyou.app.screens.shell.SIDE_BAR_TAG
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.PAGE_COLUMN_TAG
 import id.nearyou.app.ui.components.POST_CARD_IDENTITY_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
@@ -85,11 +100,15 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical copy (byte-identical to strings.xml).
 private const val LOGIN_FOR_MORE = "Login untuk lihat lebih banyak"
@@ -145,10 +164,17 @@ class GuestHomeScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    private fun onGuestHome(block: ComposeUiTest.() -> Unit) {
+    private fun onGuestHome(
+        fontScale: Float = 1f,
+        block: ComposeUiTest.() -> Unit,
+    ) {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) } }
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                    KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) }
+                }
+            }
             waitForIdle()
             block()
         }
@@ -172,7 +198,7 @@ class GuestHomeScreenTest {
 
     private fun ComposeUiTest.assertGlobalAndBerandaSelected() {
         onNodeWithText("Global").assertIsSelected()
-        onNodeWithText("Beranda").assertIsSelected()
+        onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
     }
 
     /**
@@ -198,26 +224,42 @@ class GuestHomeScreenTest {
             assertEquals(emptyList(), resolved, "a guest starts no push, notification, ad, chat or permission work")
         }
 
-    // chat-bottom-nav-section: the guest bar has the four signed-in sections and no badge; the top bar keeps search only.
+    // The guest bar has the five signed-in sections and no badge, and the logo bar no action.
     @Test
-    fun bottomBar_holdsFourSectionsWithoutBadges_andTheTopBarOffersSearchOnly() =
+    fun bottomBar_holdsFiveSectionsWithoutBadges_andTheLogoBarHasNoAction() =
         onGuestHome {
             val items =
                 listOf(
                     SHELL_NAV_HOME_TAG to "Beranda",
+                    SHELL_NAV_SEARCH_TAG to "Cari",
                     SHELL_NAV_NOTIFICATIONS_TAG to "Notifikasi",
                     SHELL_NAV_CHAT_TAG to "Pesan",
                     SHELL_NAV_PROFILE_TAG to "Profil",
                 )
-            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            items.forEach { (tag, name) -> onNodeWithTag(tag).assertContentDescriptionEquals(name) }
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
-            assertEquals(xs.sorted(), xs, "Beranda, Notifikasi, Pesan, Profil")
+            assertEquals(xs.sorted(), xs, "Beranda, Cari, Notifikasi, Pesan, Profil")
             // No badge text on any item: it would be the item's state description (the merged node screen readers read).
             items.forEach { (tag) ->
                 assertEquals(null, onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription), tag)
             }
-            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
-            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(0)
+        }
+
+    // mobile-home-tab-host § "The bars hide while a feed is read", which the guest home shares.
+    @Test
+    fun theBarsHideWhileTheFeedIsRead() =
+        onGuestHome {
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput { swipeUp(endY = top, durationMillis = 500) }
+            waitForIdle()
+            onNodeWithText("Global").assertIsNotDisplayed()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsNotDisplayed()
+            onNodeWithContentDescription("Posting").assertIsDisplayed()
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput { swipeDown(startY = centerY, endY = bottom, durationMillis = 500) }
+            waitForIdle()
+            onNodeWithText("Global").assertIsDisplayed()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsDisplayed()
         }
 
     // section-back-to-home: the guest home has one section, so back leaves the app.
@@ -247,7 +289,68 @@ class GuestHomeScreenTest {
         }
 
     @Test
-    fun everyGatedAction_opensTheSheetWithItsOwnTitle_andDoesNothingElse() =
+    fun everyGatedAction_opensTheSheetWithItsOwnTitle_andDoesNothingElse() = assertEveryGatedActionOpensItsSheet()
+
+    // mobile-guest-browse, "The guest home on a tablet": the side bar has the items and the button of the phone.
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_theSideBarReplacesTheBars() =
+        onGuestHome {
+            val sideBar = hasAnyAncestor(hasTestTag(SIDE_BAR_TAG))
+            onAllNodesWithTag(SHELL_NAV_HOME_TAG).assertCountEquals(1)
+            onNode(hasTestTag(SHELL_NAV_HOME_TAG) and sideBar).assertIsSelected()
+            onAllNodesWithContentDescription("Posting").assertCountEquals(1)
+            onNode(hasContentDescription("Posting") and sideBar).assertExists()
+            onNode(hasContentDescription("NearYouID") and sideBar).assertExists()
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertDoesNotExist()
+            val column = onNodeWithTag(PAGE_COLUMN_TAG).fetchSemanticsNode().boundsInRoot
+            assertEquals(380f to 980f, column.left to column.right)
+        }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_everyGatedActionDoesTheSame() = assertEveryGatedActionOpensItsSheet()
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_theFeedReachesTheBottomEdge_andTheLoginButtonEndsAboveTheSystemNavigation() {
+        val navigation = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(navigation)) {
+                    KoinContext { TestNavHost(GuestHomeRoute) }
+                }
+            }
+            waitForIdle()
+            val list = onNodeWithTag(GUEST_FEED_LIST_TAG)
+            assertEquals(800f, list.fetchSemanticsNode().boundsInRoot.bottom)
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+            waitForIdle()
+            val button = onNodeWithText(LOGIN_FOR_MORE).fetchSemanticsNode().boundsInRoot
+            assertTrue(button.bottom <= 752f, "$button")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun onATablet_aMessageInTheFeedEndsAboveTheSystemNavigation() {
+        flow.outcome = GuestFeedOutcome.Loaded(emptyList())
+        val navigation = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(navigation)) {
+                    KoinContext { TestNavHost(GuestHomeRoute) }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(EMPTY).assertExists()
+            assertEquals(752f, onNodeWithTag(GUEST_FEED_LIST_TAG).fetchSemanticsNode().boundsInRoot.bottom)
+        }
+    }
+
+    private fun assertEveryGatedActionOpensItsSheet() =
         onGuestHome {
             val triggers: Map<String, () -> SemanticsNodeInteraction> =
                 mapOf(
@@ -262,9 +365,9 @@ class GuestHomeScreenTest {
                         { onAllNodesWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).onFirst() },
                     TITLE_CREATE_POST to { onNodeWithContentDescription("Posting") },
                     "Masuk untuk mengirim pesan" to { onNodeWithTag(SHELL_NAV_CHAT_TAG) },
-                    "Masuk untuk mencari" to { onNodeWithContentDescription("Cari") },
-                    "Masuk untuk melihat notifikasi" to { onNodeWithText("Notifikasi") },
-                    "Masuk untuk membuka profil kamu" to { onNodeWithText("Profil") },
+                    "Masuk untuk mencari" to { onNodeWithTag(SHELL_NAV_SEARCH_TAG) },
+                    "Masuk untuk melihat notifikasi" to { onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG) },
+                    "Masuk untuk membuka profil kamu" to { onNodeWithTag(SHELL_NAV_PROFILE_TAG) },
                 )
             assertEquals(GuestWallAction.entries.size, triggers.size)
 
@@ -290,6 +393,45 @@ class GuestHomeScreenTest {
             onNodeWithText("Postingan nomor 1").performTouchInput { swipeLeft() }
             waitForIdle()
             onNodeWithText("Masuk untuk membuka postingan").assertDoesNotExist()
+        }
+
+    // Compose measures the speed of a finger against the list: a list that moves with the bars doubles it.
+    @Test
+    fun aFling_goesAsFarAsWithoutHidingBars() {
+        val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        val tops =
+            listOf(true, false).map { screenReaderOn ->
+                shadowOf(accessibility).setTouchExplorationEnabled(screenReaderOn)
+                var top = 0f
+                onGuestHome {
+                    onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput {
+                        down(center)
+                        repeat(6) { moveBy(Offset(0f, -18f)) }
+                        up()
+                    }
+                    waitForIdle()
+                    top = topOf("Postingan nomor 2")
+                }
+                top
+            }
+        // The first touch event can still find the list one frame behind the bars, hence some room.
+        assertEquals(tops[0], tops[1], absoluteTolerance = 30f)
+    }
+
+    // A thumb moves in an arc: it starts more sideways than vertical. The feed must still take it.
+    @Test
+    fun aSlantedThumbMovement_scrollsTheFeed() =
+        onGuestHome {
+            val before = topOf("Postingan nomor 3")
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput {
+                down(center)
+                val slop = viewConfiguration.touchSlop
+                moveBy(Offset(-1.2f * slop, -0.8f * slop))
+                repeat(3) { moveBy(Offset(-0.5f * slop, -slop)) }
+                up()
+            }
+            waitForIdle()
+            assertTrue(topOf("Postingan nomor 3") < before)
         }
 
     @Test
@@ -340,6 +482,21 @@ class GuestHomeScreenTest {
             onNodeWithText(LOGIN_FOR_MORE).performClick()
             assertSignInOpened()
         }
+
+    // Mockup frame 21: one line, and never under the composer button, which floats above the list. Real text widths.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun endOfFeedButton_isOneLine_andStaysBesideTheComposerButton() {
+        for (fontScale in listOf(1f, 2f)) {
+            onGuestHome(fontScale) {
+                onNodeWithTag(GUEST_FEED_LIST_TAG).performScrollToNode(hasText(LOGIN_FOR_MORE))
+                val login = onNodeWithText(LOGIN_FOR_MORE).getUnclippedBoundsInRoot()
+                val composer = onNodeWithContentDescription("Posting").getUnclippedBoundsInRoot()
+                assertTrue(composer.left - login.right >= 8.dp, "$login beside $composer at $fontScale")
+                if (fontScale == 1f) assertEquals(48.dp, login.height, "one line")
+            }
+        }
+    }
 
     private fun assertStateOffersLogin(
         outcome: GuestFeedOutcome,

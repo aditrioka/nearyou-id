@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a screen-local "Riwayat edit" history modal listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The same `editedAt` projection also drives the "Diedit" label on the Nearby, Following, Global and profile-list cards; `mobile-post-card` renders it. The chat context-card edit-history navigation is tracked follow-up work and is not part of this capability.
+The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a "Riwayat edit" bottom sheet listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The same `editedAt` projection also drives the "Diedit" label on the Nearby, Following, Global and profile-list cards; `mobile-post-card` renders it. The chat context-card edit-history navigation is tracked follow-up work and is not part of this capability.
 ## Requirements
 ### Requirement: The post-detail screen offers an Edit affordance on the viewer's own recent post
 
@@ -41,6 +41,10 @@ Because the post-detail screen is otherwise driven by its navigation route paylo
 
 Selecting the Edit affordance SHALL open a dedicated edit destination prefilled with the post's current content, reusing the post-creation content editor (the 280-character limit and the same empty/over-length client validation). The editor SHALL submit the new content to `PATCH /api/v1/posts/{post_id}`. On a `200` response the flow SHALL return to post-detail rendering the updated content and the "Diedit" label, without requiring a manual refresh. The edit SHALL change content only — the editor SHALL NOT expose a location or any other post field.
 
+The editor SHALL look like the composer (mockup frame 6, `mobile-post-creation`): the shared 48 dp top bar with the close ✕, the title `stringResource(Res.string.post_edit_title)` and "Simpan" as a filled pill; the text without a box in 18/26; and the counter with its ring in a bar directly above the keyboard. An error SHALL stand below the text.
+
+Like the composer, the field SHALL take the focus once, when the editor opens, so the keyboard opens by itself. The cursor SHALL stand behind the text. Coming back from the paywall does not take the focus again. Screen readers SHALL hear the title as the name of the screen. With a screen reader on, the field SHALL take the focus one second after the screen opens, so the name of the screen is said first.
+
 #### Scenario: Successful edit updates the post in place
 
 - **WHEN** the viewer edits their fresh post to new valid content and submits, and the backend returns `200`
@@ -51,6 +55,23 @@ Selecting the Edit affordance SHALL open a dedicated edit destination prefilled 
 
 - **WHEN** the viewer clears the editor or types past 280 characters
 - **THEN** the submit action is blocked by the same client-side validation post creation uses (no network call is made)
+
+#### Scenario: The text field has the cursor when the editor opens
+
+- **GIVEN** a post with the text "isi awal"
+- **WHEN** its editor opens AND the viewer types " baru" without tapping the field
+- **THEN** the field contains "isi awal baru"
+
+#### Scenario: A screen reader says the name of the editor first
+
+- **GIVEN** a screen reader is on
+- **WHEN** the editor opens
+- **THEN** the field has no focus after 0.9 seconds AND has it after 1.2 seconds
+
+#### Scenario: The counter stands in the bar at the bottom
+
+- **WHEN** the editor opens with a text of 8 characters
+- **THEN** it shows the title "Edit postingan" AND the counter "8/280" below the text field
 
 #### Scenario: The editor exposes content only
 
@@ -162,7 +183,7 @@ A post that the post-detail projection reports as edited (its `editedAt` is pres
 
 ### Requirement: Tapping the Diedit label opens the "Riwayat edit" history modal
 
-Tapping the "Diedit" label SHALL open a screen-local "Riwayat edit" modal that loads `GET /api/v1/posts/{post_id}/edits` and lists the content versions in chronological order, each labelled "Versi ke-N" (1-based, as returned by the endpoint). The modal SHALL render content, version label, and edit time only — never a location field (matching the endpoint's no-location contract). The modal SHALL present a loading state while fetching, an empty state for a post with no recorded versions, and an error state (with a retry affordance) on a failed load.
+Tapping the "Diedit" label SHALL open a screen-local "Riwayat edit" modal, the shared bottom sheet (`mobile-design-system` § "Sheets open in 250 ms and close in 200 ms"), that loads `GET /api/v1/posts/{post_id}/edits` and lists the content versions in chronological order, each labelled "Versi ke-N" (1-based, as returned by the endpoint). The modal SHALL render content, version label, and edit time only — never a location field (matching the endpoint's no-location contract). Each version SHALL be a flat row with a 1 dp line below it: the label in bold and the edit time on one line, then the content. System back, a drag down and a tap outside SHALL close the modal and leave post detail open. The modal SHALL present, with the shared list states, a loading state while fetching, an empty state for a post with no recorded versions, and an error state (with a retry affordance) on a failed load.
 
 The client history DTO MUST bind the endpoint's actual wire keys, which are **snake_case** — `version_label`, `content`, `edited_at` — as emitted by `PostEditRoutes.kt` (a hand-built JSON object, NOT the stale spec JSON example). A client DTO derived from camelCase would silently fail to parse (the PR #128 casing-drift precedent); a negative-guard test SHOULD assert the snake_case binding.
 
@@ -185,6 +206,12 @@ The client history DTO MUST bind the endpoint's actual wire keys, which are **sn
 
 - **WHEN** the `GET /api/v1/posts/{post_id}/edits` call fails
 - **THEN** the modal shows an error state with a retry affordance (not a crash or blank modal)
+
+#### Scenario: System back closes the history only
+
+- **GIVEN** the history modal open over post-detail
+- **WHEN** the viewer presses system back
+- **THEN** the modal closes AND post-detail is still shown
 
 ### Requirement: This change does not add chat context-card edit-history navigation
 
@@ -215,4 +242,104 @@ The edited state SHALL NOT be a post-detail-only surface. The Nearby, Following 
 - **GIVEN** a post with no edit history is returned by a Nearby, Following or Global read
 - **WHEN** the feed renders its card
 - **THEN** the card shows no "Diedit" label
+
+### Requirement: Leaving the editor asks before unsaved changes are lost
+
+When the text in the editor differs from the text it opened with, leaving the editor SHALL first ask. Spaces and line breaks at the start and the end do not count as a difference; an emptied field does. The close ✕, the system back button and the back gesture SHALL then open a dialog instead of closing the editor: the title `stringResource(Res.string.post_edit_discard_title)` ("Buang perubahan ini?"), the text `stringResource(Res.string.post_edit_discard_body)`, and the two buttons of the composer's question (`mobile-post-creation`), below each other:
+
+- `stringResource(Res.string.post_create_discard_confirm)` ("Buang") closes the editor. No edit is sent and the post stays as it was.
+- `stringResource(Res.string.post_create_discard_keep)` ("Lanjut menulis") closes the dialog. The changed text stays. A tap outside and system back on the dialog do the same.
+
+Without a difference the editor SHALL close at once, and the back gesture SHALL keep its normal preview. While a save is in flight it SHALL also close at once, because the server may already have the text, and the save SHALL still run to its end. A successful save SHALL never ask. After a failed save, also the `403 premium_required`, leaving SHALL ask again. The question SHALL be asked, and SHALL take system back, only while `EditPostRoute` is the last entry of the root back stack.
+
+#### Scenario: Closing with a change asks first
+
+- **GIVEN** the editor opened with "isi awal" and changed to "isi baru", and again with the field emptied
+- **WHEN** the close ✕ is tapped
+- **THEN** the dialog is shown AND the editor is still open
+
+#### Scenario: System back with a change asks first
+
+- **GIVEN** the editor with a changed text on the root back stack
+- **WHEN** system back is pressed
+- **THEN** the dialog is shown AND the back stack is unchanged
+
+#### Scenario: Throwing the change away closes the editor
+
+- **GIVEN** the dialog over a changed text
+- **WHEN** "Buang" is tapped
+- **THEN** the editor closes AND no edit is sent
+
+#### Scenario: Going on keeps the changed text
+
+- **GIVEN** the dialog over the changed text "isi baru"
+- **WHEN** "Lanjut menulis" is tapped, or system back is pressed on the dialog
+- **THEN** the dialog is gone AND the field still contains "isi baru"
+
+#### Scenario: Without a change there is nothing to ask
+
+- **GIVEN** the editor opened with "isi awal" and not touched, and again changed and changed back, and again with only a space added at the end
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the editor closes without a dialog
+
+#### Scenario: A save in flight does not ask
+
+- **GIVEN** the editor with a changed text, "Simpan" tapped, and no answer from the server yet
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the editor closes without a dialog AND the save is not cancelled
+
+#### Scenario: A saved change does not ask
+
+- **GIVEN** the editor with a changed text
+- **WHEN** it is saved and the server accepts it
+- **THEN** the editor closes without a dialog
+
+#### Scenario: A failed save still asks
+
+- **GIVEN** the editor with a changed text, "Simpan" tapped, the backend answered `403 premium_required`, and the upsell dismissed
+- **WHEN** the close ✕ is tapped
+- **THEN** the dialog is shown AND the editor is still open
+
+#### Scenario: An editor that is sliding away does not ask
+
+- **GIVEN** "Buang" was tapped and the editor is still sliding away
+- **WHEN** the close ✕ is tapped again
+- **THEN** no dialog is shown AND no other screen closes
+
+#### Scenario: Back belongs to the screen over the editor
+
+- **GIVEN** the editor with a changed text and the paywall over it
+- **WHEN** system back is pressed
+- **THEN** only the paywall closes AND no dialog is shown
+
+### Requirement: Post-detail follows a save that ends after the editor was closed
+
+Leaving the editor does not cancel a save on its way, so the save can end after post-detail has read the post. Post-detail SHALL then show the saved text and read the post again for the "Diedit" label. A read that ran while the save ended SHALL NOT bring the old text or the old label state back. When the second read fails, the saved text SHALL stay.
+
+#### Scenario: The save ends after the read
+
+- **GIVEN** the viewer closed the editor during a save, and post-detail has read the post with the old text
+- **WHEN** the save succeeds
+- **THEN** post-detail shows the new text, reads the post once more, and shows the "Diedit" label
+
+#### Scenario: The save ends during the read
+
+- **WHEN** the save succeeds while post-detail's read is on its way, and that read answers with the old text
+- **THEN** post-detail shows the new text
+
+#### Scenario: The second read fails
+
+- **WHEN** the save succeeds after post-detail's read and the next read fails
+- **THEN** post-detail shows the new text
+
+#### Scenario: The post is open on two pages
+
+- **GIVEN** two open post-detail pages of the same post
+- **WHEN** a save succeeds and both pages read the post
+- **THEN** both show the new text and the "Diedit" label, whichever read answers first
+
+#### Scenario: Another post or another kind of change
+
+- **WHEN** an edit of another post, or a like of this post, is recorded
+- **THEN** post-detail does not read the post again
 

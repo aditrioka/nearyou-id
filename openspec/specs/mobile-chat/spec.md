@@ -1,11 +1,11 @@
 # mobile-chat Specification
 
 ## Purpose
-The `:mobile:app` 1:1 chat surface — the messaging half of the social loop — consuming the backend chat data plane (V15: `chat-conversations`, `chat-realtime-broadcast`, `auth-realtime`). `ConversationListScreen`, the body of the shell's Pesan section (`mobile-home-tab-host`), lists conversations (`GET /api/v1/conversations`, partner display identity + the `Akun Dihapus` deleted/shadow-banned placeholder) with a per-row unread badge from the server's `unread_count` ("99+" past 99, primary bold time on unread rows) and a last-message preview ("Kamu: " on own messages, fixed copy for a removed message and a shared post), searches by person, pages past the first 50 rows, opens `NewMessageScreen` (the people the viewer follows) from its floating button, and clears the opened row locally and re-reads the list on return. `ChatThreadScreen` renders the 1:1 thread (cursor history, own-vs-other alignment, redacted-message neutral placeholder) with an optimistic send (`POST /api/v1/chat/{id}/messages`, 1–2000-char client guard, block-403 send-blocked state) and a create-or-return entry; a thread marks the conversation read (`PATCH /api/v1/chat/{id}/read`) after its first page loads and on each partner realtime message, but only while it is shown: a message that arrives under another screen or in the background waits for the return. Own messages the other person has read show a double tick from `partner_read_through`, kept live by `read_receipt` events (`chat-read-receipts`). The thread header reads its conversation by id and shows the partner's city under the name (the handle when there is none); a header menu opens the partner's profile, blocks them (the thread stays open with only "Laporkan" left) and reports them through the shared dialogs; and the one-time notification-permission prompt follows the first stored message in a thread as well as the first send. A live Supabase Realtime subscribe (HS256-token-authed channel `realtime:conversation:<uuid>`, inbound merged by message `id` against REST history + optimistic sends, REST resync on (re)subscribe and on a rejoin the SDK makes on its own after a drop, REST-only degrade on failure; message and read-receipt events share one join) makes two devices see messages without a manual refresh; the vendor supabase-kt SDK is fenced to `:infra:supabase-realtime` behind the vendor-free `ChatRealtimeSubscriber` seam (invariant #16). PII discipline is enforced: the `ChatThreadRoute` carries display identity only (no user UUIDs, no coordinates), shadow-ban filtering stays server-authoritative (the client carries no viewer-ban signal), redaction is honored at render (`content: null` → placeholder), and no message content or token is ever logged.
+The `:mobile:app` 1:1 chat surface — the messaging half of the social loop — consuming the backend chat data plane (V15: `chat-conversations`, `chat-realtime-broadcast`, `auth-realtime`). `ConversationListScreen`, the body of the shell's Pesan section (`mobile-home-tab-host`), lists conversations (`GET /api/v1/conversations`, partner display identity + the `Akun Dihapus` deleted/shadow-banned placeholder) with a per-row unread badge from the server's `unread_count` ("99+" past 99, primary time on unread rows) and a last-message preview ("Kamu: " on own messages, fixed copy for a removed message and a shared post), searches by person, pages past the first 50 rows, opens `NewMessageScreen` (the people the viewer follows) from its floating button, and clears the opened row locally and re-reads the list on return. In a wide tablet window the list and the open thread stand side by side. `ChatThreadScreen` renders the 1:1 thread (cursor history, own-vs-other alignment, redacted-message neutral placeholder) with an optimistic send (`POST /api/v1/chat/{id}/messages`, 1–2000-char client guard, block-403 send-blocked state) and a create-or-return entry; a thread marks the conversation read (`PATCH /api/v1/chat/{id}/read`) after its first page loads and on each partner realtime message, but only while it is shown: a message that arrives under another screen or in the background waits for the return. The thread is a reversed list, so the newest message stays above the input when the keyboard opens; messages in a row from one person share one time (`flat-chat-and-notifications`). Own messages the other person has read show a double tick from `partner_read_through`, kept live by `read_receipt` events (`chat-read-receipts`). The thread header reads its conversation by id and shows the partner's city under the name (the handle when there is none); a header menu opens the partner's profile, blocks them (the thread stays open with only "Laporkan" left) and reports them through the shared dialogs; and the one-time notification-permission prompt follows the first stored message in a thread as well as the first send. A live Supabase Realtime subscribe (HS256-token-authed channel `realtime:conversation:<uuid>`, inbound merged by message `id` against REST history + optimistic sends, REST resync on (re)subscribe and on a rejoin the SDK makes on its own after a drop, REST-only degrade on failure; message and read-receipt events share one join) makes two devices see messages without a manual refresh; the vendor supabase-kt SDK is fenced to `:infra:supabase-realtime` behind the vendor-free `ChatRealtimeSubscriber` seam (invariant #16). PII discipline is enforced: the `ChatThreadRoute` carries display identity only (no user UUIDs, no coordinates), shadow-ban filtering stays server-authoritative (the client carries no viewer-ban signal), redaction is honored at render (`content: null` → placeholder), and no message content or token is ever logged.
 ## Requirements
 ### Requirement: ConversationListScreen renders the Pesan surface
 
-The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list as the body of the Pesan bottom-nav section (`mobile-home-tab-host` § "The Pesan section hosts the conversation list with an unread number on its nav item"); it is not a route of its own. As a section body it SHALL declare no `Scaffold` and no `TopAppBar` (`mobile-design-system` § single shell Scaffold), and SHALL take no back callback. It SHALL display an in-body header titled `stringResource(Res.string.chat_list_title)` ("*Pesan*") with no navigation icon and no actions (mockup frame 2 without its bell), in a header row at least 48 dp tall (the Notifikasi header's height with its "Tandai semua dibaca" button, so the title holds still across a section switch), over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button overlaid at the body's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per § "Conversation list fetches the canonical endpoint and projects six states". The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
+The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list as the body of the Pesan bottom-nav section (`mobile-home-tab-host` § "The Pesan section hosts the conversation list with an unread number on its nav item"); it is not a route of its own. As a section body it SHALL declare no `Scaffold` and call no Material `TopAppBar` (`mobile-design-system` § single shell Scaffold), and SHALL take no back callback. It SHALL start with the shared top bar (`mobile-design-system` § "One 48 dp top bar for every screen") titled `stringResource(Res.string.chat_list_title)` ("*Pesan*"), with no navigation icon and no actions (mockup frame 2), over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button overlaid at the body's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per § "Conversation list fetches the canonical endpoint and projects six states". The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
 
 #### Scenario: Initial render shows the Pesan title
 - **WHEN** a test composes `ConversationListScreen` under `NearYouTheme` with a fake flow emitting a loaded list of conversations
@@ -17,13 +17,17 @@ The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen
 
 #### Scenario: The list is a section body without back or app-bar actions
 - **WHEN** a test composes `ConversationListScreen` under `NearYouTheme` with a fake flow
-- **THEN** the tree holds no back-navigation node (no `contentDescription` matching `stringResource(Res.string.cta_back)` or the former `CONVERSATION_LIST_BACK_TAG`) AND the header row holds the title only, with no clickable action
+- **THEN** the tree holds no back-navigation node (no `contentDescription` matching `stringResource(Res.string.cta_back)` or the former `CONVERSATION_LIST_BACK_TAG`) AND the top bar holds the title only, with no clickable action
 - **AND WHEN** inspecting `screens/chat/ConversationListScreen.kt` with comments stripped
-- **THEN** it declares no `Scaffold(` and no `TopAppBar(`
+- **THEN** it declares no `Scaffold(` and calls no Material `TopAppBar(`; its bar is `NearYouTopBar`
 
 #### Scenario: The search field lifts above the keyboard inside the shell
 - **WHEN** inspecting `ConversationListScreen.kt` and `AppShellScreen.kt` with comments stripped
 - **THEN** the shell body applies `consumeWindowInsets(padding)` around the section bodies AND the list's root applies `imePadding()`, so the keyboard inset is added once, less the consumed bottom bar (checked on a device with the keyboard up in task 7.3)
+
+#### Scenario: The first conversation starts high on the screen
+- **WHEN** the loaded list is composed at font scale 1.0 without system bars
+- **THEN** the first avatar starts at most 110 dp from the top (the 48 dp bar, the search field and the row's own padding)
 
 ### Requirement: Conversation list fetches the canonical endpoint and projects six states
 
@@ -352,25 +356,27 @@ The first time a user successfully sends a message in a thread, AND the first ti
 
 A stored message is one the REST history or the realtime stream holds, whoever sent it: a received message, a post shared through the share picker, or an earlier message of the user. An optimistic row that the server has not accepted SHALL NOT count. The ViewModel SHALL expose this as `chrome.hasStoredMessage`.
 
-This SHALL reuse the app's existing permission seam (`NotificationPermissionController` + `NotificationPromptOneShot`, no duplicate permission machinery) and SHALL be independent of FCM token registration. A denied permission SHALL NOT block sending.
+On iOS the app SHALL skip the rationale and SHALL show the system prompt straight away, at the same moments. iOS lists an app under Settings > Notifications only after the system prompt was shown, so a user who closed the rationale could never switch notifications on. The difference SHALL sit in the permission seam (`NotificationPermissionController.asksWithoutRationale`), not in the screen.
+
+This SHALL reuse the app's existing permission seam (`NotificationPermissionController` + `NotificationPromptOneShot`, no duplicate permission machinery). It is the only place in the app that asks for the notification permission, on Android and on iOS. When the user allows it, the app SHALL register the push token right away through `FcmTokenRegistrar.registerCurrentToken()` (`mobile-fcm-token-registration`), without waiting for it. A denied permission SHALL NOT block sending and SHALL NOT start a registration.
 
 #### Scenario: Prompt shown once on first send
-- **GIVEN** a fresh install that has never seen the prompt and an empty conversation
+- **GIVEN** a fresh install on Android that has never seen the prompt and an empty conversation
 - **WHEN** the user sends their first message successfully
 - **THEN** the notification-permission rationale + request is shown once; a subsequent send does not re-prompt
 
 #### Scenario: Prompt shown on opening a thread with a received message
-- **GIVEN** a fresh install that has never seen the prompt, and a conversation whose history holds a message from the partner
+- **GIVEN** a fresh install on Android that has never seen the prompt, and a conversation whose history holds a message from the partner
 - **WHEN** the user opens the thread
 - **THEN** the rationale is shown once AND opening another thread does not show it again
 
 #### Scenario: Prompt shown when the first message arrives live
-- **GIVEN** a fresh install that has never seen the prompt, and an open thread with no messages
+- **GIVEN** a fresh install on Android that has never seen the prompt, and an open thread with no messages
 - **WHEN** a partner message arrives through realtime
 - **THEN** the rationale is shown once
 
 #### Scenario: Prompt shown on the thread a share opens
-- **GIVEN** a fresh install that has never seen the prompt
+- **GIVEN** a fresh install on Android that has never seen the prompt
 - **WHEN** the user shares a post to a conversation through the share picker and the thread opens with that message
 - **THEN** the rationale is shown once
 
@@ -382,6 +388,26 @@ This SHALL reuse the app's existing permission seam (`NotificationPermissionCont
 #### Scenario: Permission denial does not block chat
 - **WHEN** the user denies the notification permission
 - **THEN** the message still sends and the thread remains fully usable
+
+#### Scenario: Allowing registers the push token
+- **GIVEN** the rationale is shown
+- **WHEN** the user confirms it and the platform reports the permission as granted
+- **THEN** `FcmTokenRegistrar.registerCurrentToken()` runs once from the thread
+
+#### Scenario: Refusing registers nothing
+- **GIVEN** the rationale is shown
+- **WHEN** the user confirms it and then refuses the platform prompt
+- **THEN** the thread starts no token registration
+
+#### Scenario: The iPhone asks the system without the rationale
+- **GIVEN** a fresh install on iOS and an empty conversation
+- **WHEN** the user sends their first message successfully
+- **THEN** the system prompt is requested once AND the rationale is not shown
+
+#### Scenario: Refusing on the iPhone leaves the switch in Settings
+- **GIVEN** the system prompt at the first chat message on iOS
+- **WHEN** the user refuses it
+- **THEN** the app is listed with a Notifications row in the iOS Settings AND switching it on there registers the push token on the next return to the app (`mobile-fcm-token-registration`)
 
 ### Requirement: Chat navigation uses serializable root-stack routes with no PII
 
@@ -439,12 +465,12 @@ The screen stays navigation-free.
 ### Requirement: Conversation rows render an unread badge
 
 The list DTO SHALL parse the item-level `unread_count` (`@SerialName("unread_count")`, defaulting to `0` when absent) and the projected `ConversationRow` SHALL carry it as `unreadCount`. A row with `unreadCount > 0` SHALL render, per mockup frame 2:
-- an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, trailing, under the last-message time, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`, or `stringResource(Res.string.chat_unread_count_overflow_a11y)` ("Lebih dari 99 pesan belum dibaca") over 99 so the spoken label matches the visible "99+";
-- the last-message time in `primary` with bold weight.
+- an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, at least 20 dp high, at the end of the preview line, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`, or `stringResource(Res.string.chat_unread_count_overflow_a11y)` ("Lebih dari 99 pesan belum dibaca") over 99 so the spoken label matches the visible "99+";
+- the last-message time in `primary`.
 
 The row is one clickable element, so a screen reader hears it as one: its merged semantics node SHALL carry the badge's description, and not the badge's number, which the description already says. The avatar initials SHALL be hidden from screen readers: Compose for iOS passes VoiceOver only the first five text parts of such an element, and a Premium partner's row (name, Premium badge, time, preview, unread count) holds exactly five without them. The row SHALL NOT gain a sixth.
 
-A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVariant` (the shipped look). Every badge string SHALL come from CMP Resources. The share-to-chat picker reuses the same row composable and projection, so it shows the same badge.
+A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVariant`. Every badge string SHALL come from CMP Resources. The share-to-chat picker reuses the same row composable and projection, so it shows the same badge.
 
 #### Scenario: The DTO parses unread_count and tolerates its absence
 
@@ -455,7 +481,7 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 
 - **GIVEN** a loaded list whose row has `unreadCount = 3`
 - **WHEN** `ConversationListScreen` renders
-- **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3 AND its time label is `primary` + bold
+- **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3 AND its time label is `primary`
 
 #### Scenario: A screen reader hears the unread count of a Premium partner
 
@@ -472,7 +498,7 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 
 - **GIVEN** a loaded list whose row has `unreadCount = 0`
 - **WHEN** the screen renders
-- **THEN** the row shows no badge node AND its time label is `onSurfaceVariant`, not bold
+- **THEN** the row shows no badge node AND its time label is `onSurfaceVariant`
 
 #### Scenario: A count over 99 renders 99+
 
@@ -716,8 +742,9 @@ The list DTO SHALL parse the item-level `last_message` (`content`, `created_at`,
 | No `last_message` | The partner's `@username`; nothing for a masked partner |
 
 - The caller's own text and shared post SHALL be prefixed through `stringResource(Res.string.chat_preview_own, …)` ("Kamu: …").
-- The line SHALL be one line with an ellipsis, in `bodyMedium`. It is `onSurface` and bold while `unreadCount > 0`, and `onSurfaceVariant` at normal weight otherwise.
-- The row's time SHALL be the preview message's `created_at`. A row without `last_message` SHALL show no time.
+- The line SHALL be one line with an ellipsis, in the `rowMeta` text style. It is `onSurface` and semibold while `unreadCount > 0`, and `onSurfaceVariant` at normal weight otherwise.
+- The row's time SHALL be the preview message's `created_at`, at the end of the name line and always whole: a long name ends in an ellipsis before it. A row without `last_message` SHALL show no time.
+- The avatar SHALL be 44 dp, and rows SHALL have no line between them.
 - The preview text SHALL NOT be logged.
 
 The share-to-chat picker reuses the same row composable and projection, so it shows the same preview.
@@ -743,7 +770,7 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 
 - **GIVEN** a row with `unreadCount = 2` and a partner text
 - **WHEN** the screen renders
-- **THEN** the second line is bold and `onSurface`
+- **THEN** the second line is semibold and `onSurface`
 
 #### Scenario: A redacted message shows the neutral placeholder
 
@@ -781,9 +808,14 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 - **WHEN** the row is projected
 - **THEN** the row's time source is `last_message.created_at`
 
+#### Scenario: A long name leaves the time whole
+- **GIVEN** a Premium partner with a name wider than the row, once at font scale 1.0 and once at 2.0
+- **WHEN** the row renders
+- **THEN** the name is one line with an ellipsis AND the Premium badge and the time are whole and on the name's line
+
 ### Requirement: The conversation list searches by person
 
-`ConversationListScreen` SHALL show the shared `SearchField` (`ui/components/SearchField.kt`, also used by the search screen) under the in-body header, fixed above the list, with the placeholder `stringResource(Res.string.chat_list_search_hint)` ("Cari percakapan") and a clear button while it holds text. The wording names conversations, because message text is not searched.
+`ConversationListScreen` SHALL show the shared `SearchField` (`ui/components/SearchField.kt`, also used by the search screen) under the top bar, fixed above the list. The field SHALL look like a 40 dp high pill on `surfaceContainerHigh`, inside a touch target of at least 48 dp, and grow with the text size. It SHALL have the placeholder `stringResource(Res.string.chat_list_search_hint)` ("Cari percakapan") and a clear button while it holds text. The wording names conversations, because message text is not searched.
 
 `ConversationListViewModel` SHALL own the search:
 - The field text SHALL be its own `StateFlow` backed by one `MutableStateFlow`, capped at 60 Unicode code points. It SHALL NOT be folded into `uiState`, so typing never lags.
@@ -869,6 +901,10 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 - **WHEN** the list re-reads on return, is pulled to refresh, and loads a further page
 - **THEN** every request carries `q = "rina"`
 
+#### Scenario: The field is a full touch target
+- **WHEN** the search field with text is composed at font scale 1.0
+- **THEN** the field is 48 dp high AND its clear button is at least 48 dp wide and high
+
 ### Requirement: The conversation list loads further pages
 
 The conversation list SHALL load every page of `GET /api/v1/conversations`, following `mobile-design-system` § "Canonical list load-more (infinite-scroll) pattern" through its own `LoadMoreController` instance (§ "Shared generic load-more controller"), `LoadMoreOnScrollEnd` and `LoadMoreFooter`. A silent re-read is not a refresh for that pattern's trigger: a load-more may start while one runs, because the re-read covers or re-issues it (§ "The conversation list clears the opened row and re-reads on return"). Appended rows SHALL be de-duplicated by conversation id, the list key. The list SHALL keep free space under its last row so the new-message button does not cover it.
@@ -911,12 +947,12 @@ The conversation list SHALL load every page of `GET /api/v1/conversations`, foll
 
 ### Requirement: A new-message button starts a conversation with a followed person
 
-`ConversationListScreen` SHALL show an icon-only M3 `FloatingActionButton` (mockup frame 2, the `edit_square` glyph) with `contentDescription = stringResource(Res.string.chat_new_message)` ("Pesan baru"). Tapping it SHALL invoke the hoisted `onNewMessage`, which `appEntryProvider` wires to a root-stack `NewMessageRoute` push.
+`ConversationListScreen` SHALL show an icon-only M3 `FloatingActionButton` (mockup frame 2: a 56 dp `primary` circle with the `edit_square` glyph in `onPrimary`, like the composer button) with `contentDescription = stringResource(Res.string.chat_new_message)` ("Pesan baru"). Tapping it SHALL invoke the hoisted `onNewMessage`, which `appEntryProvider` wires to a root-stack `NewMessageRoute` push. In a tablet window the list SHALL NOT show the button: the side bar's button takes its place, with the same glyph, name and push (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet").
 
-`NewMessageScreen` SHALL show a top bar titled `chat_new_message` with a back arrow, and the people the caller follows as shared `UserRow`s, newest follow first, read through the shipped `FollowListFlow` (`FollowListTab.Following`, the caller's own id from `SelfUserIdProvider`) and paged with the shared `LoadMoreController`. Loading, empty and error states SHALL be the shared list-state kit inside a pull-to-refresh container; the empty copy is `chat_new_message_empty` ("Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan."). A failed pull-to-refresh SHALL keep the loaded people. A missing own id and a not-found read SHALL show the error state. It SHALL offer no search over other users: finding people the caller does not follow stays with `premium-search`.
+`NewMessageScreen` SHALL show the shared top bar titled `chat_new_message` with a back arrow and a line below it, and the people the caller follows as shared `UserRow`s, newest follow first, read through the shipped `FollowListFlow` (`FollowListTab.Following`, the caller's own id from `SelfUserIdProvider`) and paged with the shared `LoadMoreController`. Loading, empty and error states SHALL be the shared list-state kit inside a pull-to-refresh container; the empty copy is `chat_new_message_empty` ("Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan."). A failed pull-to-refresh SHALL keep the loaded people. A missing own id and a not-found read SHALL show the error state. It SHALL offer no search over other users: finding people the caller does not follow stays with `premium-search`.
 
 Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
-- `Ready` SHALL pop the screen and push `ChatThreadRoute` with the returned id and the row's display identity, so back from the thread returns to the Pesan list. An answer that arrives after the user left the screen SHALL change nothing, and a second back tap SHALL NOT close the list.
+- `Ready` SHALL pop the screen and push `ChatThreadRoute` with the returned id and the row's display identity, so back from the thread returns to the Pesan list; on a wide tablet the thread replaces the one that is open beside the list (§ "Pesan shows the list and the conversation side by side on a wide tablet"). An answer that arrives after the user left the screen SHALL change nothing, and a second back tap SHALL NOT close the list.
 - Any other outcome SHALL show the snackbar copy the post card's send action uses for it (`timelineChatMessage`) and keep the screen open.
 - A tap while a call is in flight SHALL be ignored.
 
@@ -962,6 +998,11 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 - **WHEN** the first page fails, or the caller's own id cannot be resolved
 - **THEN** the error state with a retry is shown AND retrying loads again
 
+#### Scenario: A tablet has the button in the side bar only
+
+- **GIVEN** Pesan in a window of 1280 x 800 dp
+- **THEN** the list has no button of its own AND the side bar's button is named "Pesan baru"
+
 ### Requirement: The thread header reads its conversation and shows the partner's city
 
 `ChatFlow` SHALL offer `loadPartner(conversationId): ThreadPartnerOutcome`, implemented by `ChatRepository` over the existing `ConversationsApiClient.getConversation` (`GET /api/v1/conversations/{id}`):
@@ -974,7 +1015,7 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 - an `Unavailable` SHALL leave the header as it is: a failed refresh never removes a loaded city or menu;
 - a masked partner (`isMaskedPartner`: the `akun_dihapus` placeholder or a blank name) SHALL have `city = null` and `hasMenu = false`, and the ViewModel SHALL NOT keep its user id.
 
-`ChatThreadTopBar` SHALL render from `chrome.header`. Under the name it SHALL show the filled pin (`ic_post_location`, 13dp, `locationPin`) and the city in `bodySmall` / `onSurfaceVariant` with a 4dp gap when `city` is non-null (mockup frame 5 `.st`), and the `@username` otherwise. It SHALL NOT show a distance.
+`ChatThreadTopBar` SHALL be the shared 48 dp top bar with a line below it, and render from `chrome.header`: a 32 dp avatar, the name in bold with the Premium star, and a second line. That line SHALL show the filled pin (`ic_post_location`, 12 dp, `locationPin`) and the city in `onSurfaceVariant` when `city` is non-null (mockup frame 5), and the `@username` otherwise. It SHALL NOT show a distance. Because the bar keeps its height at every text size, the two lines SHALL grow with the text size up to 1.35 times and no further.
 
 #### Scenario: The partner read maps the by-id body
 - **GIVEN** a Ktor MockEngine answering `GET /api/v1/conversations/{X}` with a partner that has `location_city` "Jakarta Selatan", then one without the key, then a `404`, then a transport failure
@@ -1028,6 +1069,10 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 #### Scenario: The header never holds the partner id
 - **WHEN** inspecting `ThreadHeader` and `ChatThreadRoute`
 - **THEN** neither declares a user-id property AND the only user id in `ThreadChrome` is the one-shot `openProfileUserId`
+
+#### Scenario: Both header lines are whole at the largest text size
+- **WHEN** the top bar renders a header with a city at font scale 1.0 and 2.0
+- **THEN** the bar is 48 dp high both times AND the name and the city lie inside it, one line each
 
 ### Requirement: The thread menu opens the profile, blocks and reports the partner
 
@@ -1114,13 +1159,13 @@ A redacted own message follows the same rule: the value is only a time bound.
 
 The pinned `combine(_historyOutcome, initialLoad, _rows)` shape of § "ChatThreadScreen renders the 1:1 thread" SHALL stay as it is.
 
-A row with `isRead` SHALL draw `painterResource(Res.drawable.ic_done_all)` right after its time label, at the time label's size and color. Its content description SHALL be `stringResource(Res.string.chat_message_read)` ("Dibaca"). No other row SHALL draw a receipt icon, and there SHALL be no single "sent" tick: an unread message and a message nobody may see receipts for look the same. The conversation list SHALL show no receipt.
+The time below a message group (§ "Messages of one person form a group with one time") SHALL be followed by `painterResource(Res.drawable.ic_done_all)`, at the time label's size and color, when the group's messages have `isRead`. A group never mixes read and unread messages, so the tick stands below the last message that was read. Its content description SHALL be `stringResource(Res.string.chat_message_read)` ("Dibaca"). No other group SHALL draw a receipt icon, and there SHALL be no single "sent" tick: an unread message and a message nobody may see receipts for look the same. The conversation list SHALL show no receipt.
 
 #### Scenario: Own messages up to the read-through show the tick
 
 - **GIVEN** a thread whose first page returns own messages M1 (T1) and M2 (T3) and a partner message P (T2), with `partner_read_through = T1`
 - **WHEN** the thread renders
-- **THEN** M1 shows the `done_all` icon with content description "Dibaca" AND M2 and P show no receipt icon
+- **THEN** the time below M1 has the `done_all` icon with content description "Dibaca" AND the times below M2 and P have no receipt icon
 
 #### Scenario: No field means no ticks
 
@@ -1174,6 +1219,12 @@ A row with `isRead` SHALL draw `painterResource(Res.drawable.ic_done_all)` right
 
 - **WHEN** the row-fold function is called with a row list and a read-through value (including null)
 - **THEN** it returns rows whose `isRead` follows the rule above without any Compose or ViewModel dependency
+
+#### Scenario: Two own messages in a row, only the first one read
+
+- **GIVEN** own messages M1 and M2 sent one minute apart, with a read-through between them
+- **WHEN** the thread renders
+- **THEN** M1 has its own time with the receipt icon below it AND M2 has its own time without one
 
 ### Requirement: Read-receipt events move the ticks while the thread is open
 
@@ -1371,4 +1422,179 @@ The re-read keeps the list mounted (`isRefreshing` stays false) and never swaps 
 - **GIVEN** a ViewModel whose construction load is still in flight, whose first report (0) was recorded, and whose next report (1) was queued
 - **WHEN** the construction load settles holding 1 unread row
 - **THEN** no trailing re-read runs (one first-page read in total)
+
+### Requirement: Messages of one person form a group with one time
+
+Messages that follow each other and come from the same person SHALL form a group (mockup frame 5). Only the last message of a group SHALL have the time label below its bubble, on the sender's side, and only its bubble SHALL have the small tail corner. Every other message SHALL show no time.
+
+A pure function SHALL decide whether a message is the last of its group from the message and the next newer one. It is the last when at least one of these holds:
+- there is no newer message;
+- the newer message is from the other person;
+- the newer message starts a local calendar day;
+- the newer message has another read state;
+- the newer message was sent more than 15 minutes later.
+
+A redacted message SHALL count like any other. A bubble SHALL be at most 76% of the list's width.
+
+The side and the color of a bubble alone SHALL NOT say who wrote it. For a screen reader the text, the placeholder and the shared-post card of an own message SHALL carry the state "Pesan kamu" (`chat_message_own`), and the partner's messages carry none. On a partner's message that is not redacted, a screen reader SHALL hear both the long press and the single action named "Laporkan" (`profile_report_action`), and both SHALL open the report menu; a finger's tap SHALL do nothing.
+
+#### Scenario: Two messages in a row share one time
+- **GIVEN** partner messages at 09.10 and 09.12, then an own message at 09.13
+- **WHEN** the thread renders
+- **THEN** exactly two time labels are shown: "09.12" and "09.13"
+
+#### Scenario: A screen reader hears which messages are the reader's own
+- **GIVEN** a partner message "SATU" and an own message "TIGA"
+- **WHEN** the thread renders
+- **THEN** "TIGA" has the state "Pesan kamu" AND "SATU" has no state AND its long press is named "Laporkan"
+- **WHEN** a screen reader performs the single action on "SATU"
+- **THEN** the menu with "Laporkan" opens
+
+#### Scenario: Every cause ends a group
+- **WHEN** the function is called with no newer message, with a newer message of the other person, of a new day, of another read state, and 16 minutes later
+- **THEN** it returns true each time AND it returns false for a newer message of the same person, day and read state 15 minutes later
+
+#### Scenario: A long message leaves room on the other side
+- **GIVEN** a thread on a 411 dp wide screen
+- **WHEN** a message of several lines renders
+- **THEN** its bubble is at most 76% of the list's content width
+
+### Requirement: The newest message stays visible above the input
+
+The message list SHALL keep its lower edge in place when its height changes. When the keyboard, a banner or the shared-post preview takes space from it, the message that stood directly above the input SHALL still stand there, and the messages above it move up. When the space comes back, the same message SHALL stay above the input.
+
+A thread SHALL open at its newest message. A thread that does not fill the screen SHALL start at the top, below the header, and SHALL NOT move while it still fits. Loading an older page SHALL NOT move the messages on screen, and a new newest message SHALL be scrolled into view, also for a reader further up.
+
+#### Scenario: The keyboard does not cover the newest message
+- **GIVEN** a thread longer than the screen, opened at its newest message
+- **WHEN** the height of the list shrinks by 300 dp
+- **THEN** the newest message is fully visible directly above the input
+
+#### Scenario: A reader further up keeps the same lower edge
+- **GIVEN** a reader who has scrolled up in a long thread
+- **WHEN** the height of the list shrinks and grows back
+- **THEN** the message at the lower edge is the same as before, at the same distance from the edge
+
+#### Scenario: A short thread starts at the top
+- **GIVEN** a thread with two messages
+- **WHEN** it renders
+- **THEN** the older message is directly below the header AND the newer one below it
+
+#### Scenario: A short thread stands still when the keyboard opens
+- **GIVEN** a thread with two messages
+- **WHEN** the height of the list shrinks by 300 dp and grows back
+- **THEN** both messages stand at the same place in every frame
+
+### Requirement: The thread input is one pill with the send button inside
+
+The input bar SHALL be one pill on `surfaceContainerHigh`, at least 48 dp high, with the text field and the send button inside it, and a line above the bar (mockup frame 5). The send button SHALL be `primary` while a message can be sent and `onSurfaceVariant` otherwise, with a touch target of at least 48 dp and `contentDescription = stringResource(Res.string.chat_send)`. The field SHALL grow with its text up to five lines and scroll inside itself after that, with the button at the lower end.
+
+#### Scenario: The button is inside the pill
+- **WHEN** the thread renders with an empty input and with text
+- **THEN** the send button lies inside the bounds of the input's pill both times AND is at least 48 dp wide and high AND is enabled only with text
+
+#### Scenario: A long draft does not push the thread away
+- **WHEN** the draft has ten lines
+- **THEN** the field is five lines high AND the send button is fully visible
+
+### Requirement: Leaving the thread removes only the thread
+
+The thread's back arrow SHALL remove the thread's own entry from the back stack and nothing below it, however often it is pressed. The arrow stays pressable while the thread slides away, and an empty back stack closes the app.
+
+#### Scenario: Quick presses on the back arrow
+- **WHEN** the back arrow of a thread is pressed four times before the thread has left the screen
+- **THEN** the screen the thread was opened from is shown
+- **AND** its entry is still on the back stack
+
+### Requirement: Empty chat lists show an icon and the next step
+
+The empty states of the conversation list, a search without a match, "Pesan baru" and the conversation picker SHALL use the shared list state (`mobile-design-system` § "List states share one centered look") with an icon. The empty conversation list SHALL also have a button labelled `stringResource(Res.string.chat_new_message)` that does the same as the new-message button. The other three SHALL have no button.
+
+#### Scenario: The empty list offers a new message
+- **WHEN** the caller has no conversation
+- **THEN** `chat_list_empty` is shown with a button "Pesan baru" below it AND tapping the button invokes the hoisted `onNewMessage`
+
+### Requirement: Pesan shows the list and the conversation side by side on a wide tablet
+
+In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one column") of at least 840 dp, the Pesan section SHALL use the whole space beside the side bar: the conversation list in a column of 400 dp, a 1 dp line, and the open conversation in the rest. In a narrower window the list and the thread SHALL be pages of their own, as on a phone.
+
+- **Open.** A tap on a row SHALL open the conversation in the right column and keep the list in place. With a conversation open, a tap on another row SHALL replace it: the root back stack never holds two threads one above the other through the list. A tap on the row of the open conversation SHALL change nothing.
+- **Marked row.** The row of the open conversation SHALL have a tinted background and be marked as selected for a screen reader.
+- **Reading order.** A screen reader SHALL read each column as one group, the list first.
+- **Nothing open.** The right column SHALL show a short text (`chat_pane_empty`) with an icon, centered.
+- **Close.** The thread SHALL show no back button there. System back SHALL close the conversation, and a second one follows the section rule (Beranda).
+- **New message.** A person picked in "Pesan baru" SHALL open in the right column, in place of the conversation that was open.
+- **Push notification.** A tap on the push notification of a message SHALL do the same: another conversation replaces the open one, and the same one stays as it is.
+- **Fresh list.** The list SHALL be read again, silently, when the open conversation changes or closes, when it was marked as read, and when a message was sent in it, because there is no return to the list that would do it. The Pesan count SHALL be read again with it while a conversation is open. The row of the open conversation SHALL have no unread badge.
+
+A thread that was opened from another place (a post, a profile, a notification while another section is selected) SHALL stand in the one column, with its back button. Another page over the thread (a post, a profile) SHALL stand in the one column too, and closing it SHALL bring back both columns.
+
+#### Scenario: A row opens beside the list
+
+- **GIVEN** Pesan in a window of 1280 x 800 dp with two conversations
+- **THEN** the list is 400 dp wide and the right column shows the text of `chat_pane_empty`
+- **WHEN** the first row is tapped
+- **THEN** the thread is shown at the right without a back button AND the list is still shown AND its first row is marked as selected
+
+#### Scenario: A screen reader reads the columns one after the other
+
+- **GIVEN** a conversation open beside the list
+- **THEN** a screen reader reads the side bar, then the whole list, then the whole conversation
+
+#### Scenario: Another row replaces the conversation
+
+- **GIVEN** the first conversation open beside the list
+- **WHEN** the second row is tapped
+- **THEN** the root back stack is `HomeRoute` and the second `ChatThreadRoute` AND the thread of the second conversation is shown
+
+#### Scenario: Back closes the conversation first
+
+- **GIVEN** a conversation open beside the list on Android
+- **WHEN** the user goes back **THEN** the list stays and the right column shows the text of `chat_pane_empty`; AND **WHEN** the user goes back again **THEN** Beranda is selected
+
+#### Scenario: The list follows the open conversation
+
+- **GIVEN** a conversation open beside the list
+- **WHEN** the user sends a message
+- **THEN** the list is read again without a loading state AND the row shows that message
+
+#### Scenario: A person from "Pesan baru" replaces the conversation
+
+- **GIVEN** a conversation open beside the list
+- **WHEN** "Pesan baru" is opened from the side bar and a person is picked
+- **THEN** the root back stack is `HomeRoute` and the thread of that person AND both columns are shown
+
+#### Scenario: A push notification of a message
+
+- **GIVEN** a conversation open beside the list
+- **WHEN** the push notification of another conversation is tapped
+- **THEN** the root back stack is `HomeRoute` and the other `ChatThreadRoute` AND both columns are shown
+
+#### Scenario: A turned tablet keeps the conversation
+
+- **GIVEN** a conversation open beside the list, with a typed text that is not sent
+- **WHEN** the window becomes 800 dp wide and then 1280 dp wide again
+- **THEN** the thread alone is shown, then both columns, each time with the typed text
+
+#### Scenario: A narrower tablet shows one column
+
+- **GIVEN** Pesan in a window of 800 x 1280 dp
+- **WHEN** a row is tapped
+- **THEN** the thread is shown in the one column with its back button
+
+#### Scenario: A profile over the thread
+
+- **GIVEN** a conversation open beside the list
+- **WHEN** "Lihat profil" is chosen and the profile is closed again
+- **THEN** the profile stood alone in the one column AND the list and the same conversation are shown side by side again
+
+### Requirement: A message on its way is sent although the thread closes
+
+Beside the list one tap opens another conversation, so a thread can close right after a send. The send request SHALL run to its end then (`docs/11` § 2.2); the closed thread shows no result.
+
+#### Scenario: Another row is tapped right after a send
+
+- **GIVEN** a message whose send request is still running
+- **WHEN** the thread closes
+- **THEN** the request ends normally and the message is sent
 

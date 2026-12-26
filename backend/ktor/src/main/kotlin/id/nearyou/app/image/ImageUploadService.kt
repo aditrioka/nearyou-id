@@ -49,7 +49,7 @@ class ImageUploadService(
             return GateResult.Throttled(throttle.retryAfterSeconds)
         }
 
-        val cap = resolveDailyCap(userId)
+        val cap = withContext(dbDispatcher) { resolveDailyCap(userId) }
         val daily =
             withContext(dbDispatcher) {
                 rateLimiter.tryAcquireDaily(userId, cap, computeTTLToNextReset(userId, nowProvider()))
@@ -96,7 +96,7 @@ class ImageUploadService(
 
     /**
      * Resolves the daily upload cap. Reads `premium_image_upload_cap_override` from Remote
-     * Config (the uncached `premium_like_cap_override` precedent); non-positive / out-of-range /
+     * Config (the `premium_like_cap_override` precedent); non-positive / out-of-range /
      * unset / error all collapse to the default 50.
      */
     private fun resolveDailyCap(userId: UUID): Int {

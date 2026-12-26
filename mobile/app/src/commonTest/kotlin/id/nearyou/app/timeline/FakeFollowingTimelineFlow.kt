@@ -27,6 +27,9 @@ class FakeFollowingTimelineFlow(
     /** Records the cursor of each [loadMore] call (Following is cursor-only — no anchor to record). */
     val loadMoreCalls: MutableList<String> = mutableListOf()
 
+    /** Runs while a [loadMore] is in flight, before its page is returned. */
+    var onLoadMore: () -> Unit = {}
+
     override suspend fun loadFirstPage(): FollowingTimelineOutcome {
         loadInvocationCount++
         if (suspendForever || loadInvocationCount >= suspendFromCall) awaitCancellation()
@@ -36,6 +39,7 @@ class FakeFollowingTimelineFlow(
 
     override suspend fun loadMore(cursor: String): FollowingTimelineOutcome {
         loadMoreCalls += cursor
+        onLoadMore()
         // Default to an end page (empty + null cursor) so a test that programs no pages still terminates.
         return if (pages.isEmpty()) FollowingTimelineOutcome.Loaded(emptyList(), null, null) else pages.removeFirst()
     }
@@ -52,6 +56,7 @@ fun fakeFollowingPost(
     createdAt: String = "2026-06-13T10:00:00Z",
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
+    likeCount: Int? = 12,
     editedAt: String? = null,
     authorIsPremium: Boolean = false,
 ): FollowingPostDto =
@@ -65,6 +70,7 @@ fun fakeFollowingPost(
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         editedAt = editedAt,
         authorIsPremium = authorIsPremium,
     )

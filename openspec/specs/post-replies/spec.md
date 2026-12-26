@@ -418,7 +418,7 @@ The emit is subject to the `NotificationEmitter` suppression rules (see `in-app-
 
 Note: `target_type = 'post'` (the parent post) rather than `'reply'`. The notification points the recipient to the post whose comment thread got a new reply; the `reply_id` inside `body_data` lets the client deep-link to the specific reply if desired. This is the documented event-catalog shape at `docs/05-Implementation.md:856`.
 
-Reply deletion (`DELETE /api/v1/posts/{post_id}/replies/{reply_id}`) MUST NOT emit a counter-notification (no `reply_deleted` type in the enum). The previously-written `post_replied` notification MAY remain in the parent author's feed as a historical record; `target_id` continues to point to the parent post (still exists), though `body_data.reply_id` points to a now-soft-deleted reply. Client handling of stale `reply_id` deep-links is the mobile app's responsibility (redirect to parent post).
+Reply deletion (`DELETE /api/v1/posts/{post_id}/replies/{reply_id}`) MUST NOT emit a counter-notification (no `reply_deleted` type in the enum). The previously-written `post_replied` notification MAY remain in the parent author's feed as a historical record; `target_id` continues to point to the parent post (still exists), though `body_data.reply_id` points to a now-soft-deleted reply, and the notification list no longer returns the reply's text (`in-app-notifications` § "body_data shape per emitted type"). Client handling of stale `reply_id` deep-links is the mobile app's responsibility (redirect to parent post).
 
 If the notification INSERT fails (e.g. parent post author hard-deleted between request and emit), the encompassing transaction rolls back; the `post_replies` INSERT does NOT persist.
 
@@ -518,9 +518,9 @@ The daily limiter MUST count successful slot acquisitions (i.e., requests that p
 
 ### Requirement: `premium_reply_cap_override` Firebase Remote Config flag
 
-The reply service SHALL read the Firebase Remote Config flag `premium_reply_cap_override` on every `POST /api/v1/posts/{post_id}/replies` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them).
+The reply service SHALL read the Firebase Remote Config flag `premium_reply_cap_override` on every `POST /api/v1/posts/{post_id}/replies` request from a Free-tier caller (Premium calls skip the daily limiter entirely, so the flag is irrelevant for them). The value MAY come from the shared 30-second Redis cache of flag reads (docs/11 § 3.3), so a changed flag binds within 30 seconds.
 
-When the flag is unset, malformed, ≤ 0, or unavailable due to Remote Config error: the daily cap is `20` (the canonical default). When the flag is set to a positive integer N: the daily cap is `N`. The flag MUST mirror the `premium_like_cap_override` Decision 28 contract from `like-rate-limit` byte-for-byte (default-fallback shape, request-time read, mid-day flip-binds-immediately behavior).
+When the flag is unset, malformed, ≤ 0, or unavailable due to Remote Config error: the daily cap is `20` (the canonical default). When the flag is set to a positive integer N: the daily cap is `N`. The flag MUST mirror the `premium_like_cap_override` Decision 28 contract from `like-rate-limit` byte-for-byte (default-fallback shape, request-time read, mid-day flip-binds-within-30-seconds behavior).
 
 #### Scenario: Flag unset uses 20 default
 - **WHEN** `premium_reply_cap_override` is unset in Remote Config AND Free caller A attempts a 21st reply in a day
@@ -532,7 +532,7 @@ When the flag is unset, malformed, ≤ 0, or unavailable due to Remote Config er
 
 #### Scenario: Flag = 5 lowers the cap mid-day
 - **WHEN** Free caller A has 7 successful replies today (under the original 20 cap) AND `premium_reply_cap_override = 5` is set AND A attempts an 8th reply
-- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are immediately rate-limited)
+- **THEN** the response is HTTP 429 (the override applies at request time; users above the new cap are rate-limited as soon as the new value is read)
 
 #### Scenario: Flag = 0 falls back to default
 - **WHEN** `premium_reply_cap_override = 0` (invalid) AND Free caller A attempts a 21st reply in a day

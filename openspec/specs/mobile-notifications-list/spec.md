@@ -1,7 +1,7 @@
 # mobile-notifications-list Specification
 
 ## Purpose
-The mobile in-app notifications surface — the Notifikasi bottom-nav section's `NotificationsScreen` and its supporting seam (`NotificationsApiClient` / `NotificationsRepository` behind a `NotificationsFlow` interface / a shell-`NavEntry`-scoped `NotificationsViewModel` / a Compose-free `NotificationsUiState` projection) over the **shipped** `/api/v1/notifications` read API. It renders the authenticated caller's notification feed (loading / content / empty / error states; type-keyed Bahasa Indonesia copy that names the actor in bold — display name, else username, from the list's read-time `actor_display_name` / `actor_username` — falling back to generic-actor copy for system or masked actors, + `body_data` excerpts; the `actor_user_id` / `target_id` UUID is never rendered or logged), with optimistic mark-read / mark-all-read (per-id revert on transport failure) and pull-to-refresh, parsing the SHIPPED mixed-case wire (opaque base64url `next_cursor`, non-null `body_data`, `{count}`, `{marked_read}`, `204`/`404 not_found`) — guarded by a negative-regression test against the stale `in-app-notifications` spec. Cursor load-more (infinite scroll) is wired (the list appends pages on scroll-to-end via the shared `LoadMoreController`). Tapping a row also deep-links to its target (post detail, profile, or chat thread, resolved from the row's `(type, target_type, target_id, actor)`): a reply target opens its parent post focused on the reply via `GET /api/v1/replies/{reply_id}/post`, and an actor-less `chat_message_redacted` opens its thread with the partner read from `GET /api/v1/conversations/{conversation_id}`; a failed by-id read shows a transient "tidak tersedia" affordance instead of navigating ([#379](https://github.com/aditrioka/nearyou-id/issues/379)). Actor-name rendering shipped with `notification-actor-identity` ([#194](https://github.com/aditrioka/nearyou-id/issues/194)). The list renders mockup frame 4 since `mobile-notifications-grouping-and-freshness` (STG-4): unread rows are grouped under a **Baru** header and read rows under **Sebelumnya**; each row has a per-type icon container, an unread tint and trailing dot, and a time label; there are no per-row dividers. Since `mobile-relative-age-timestamps` (STG-46) that label is the compact relative age from `relativeAgeLabel` ("5 mnt" / "2 j" / "Kemarin"), not a clock time. A pull-to-refresh prepend stays in view through the shared `PinToTopOnPrepend` helper (`mobile-design-system`). The unread badge stays the shell's concern (`mobile-home-tab-host`): it is re-read on push arrival and resume since `mobile-notifications-live-unread-badge` ([#197](https://github.com/aditrioka/nearyou-id/issues/197)). The shell forwards that count to the list, which reloads page 1 when the count changed and exceeds the unread rows it holds, so a lit badge never opens onto a stale list (STG-45).
+The mobile in-app notifications surface — the Notifikasi bottom-nav section's `NotificationsScreen` and its supporting seam (`NotificationsApiClient` / `NotificationsRepository` behind a `NotificationsFlow` interface / a shell-`NavEntry`-scoped `NotificationsViewModel` / a Compose-free `NotificationsUiState` projection) over the **shipped** `/api/v1/notifications` read API. It renders the authenticated caller's notification feed (loading / content / empty / error states; type-keyed Bahasa Indonesia copy that names the actor in bold — display name, else username, from the list's read-time `actor_display_name` / `actor_username` — falling back to generic-actor copy for system or masked actors, + `body_data` excerpts; the `actor_user_id` / `target_id` UUID is never rendered or logged), with optimistic mark-read / mark-all-read (per-id revert on transport failure) and pull-to-refresh, parsing the SHIPPED mixed-case wire (opaque base64url `next_cursor`, non-null `body_data`, `{count}`, `{marked_read}`, `204`/`404 not_found`) — guarded by a negative-regression test against the superseded keys `unread_count` and `marked`. Cursor load-more (infinite scroll) is wired (the list appends pages on scroll-to-end via the shared `LoadMoreController`). Tapping a row also deep-links to its target (post detail, profile, or chat thread, resolved from the row's `(type, target_type, target_id, actor)`): a reply target opens its parent post focused on the reply via `GET /api/v1/replies/{reply_id}/post`, and an actor-less `chat_message_redacted` opens its thread with the partner read from `GET /api/v1/conversations/{conversation_id}`; a failed by-id read shows a transient "tidak tersedia" affordance instead of navigating ([#379](https://github.com/aditrioka/nearyou-id/issues/379)). Actor-name rendering shipped with `notification-actor-identity` ([#194](https://github.com/aditrioka/nearyou-id/issues/194)). The list renders mockup frame 4 since `mobile-notifications-grouping-and-freshness` (STG-4): unread rows are grouped under a **Baru** header and read rows under **Sebelumnya**; since `flat-chat-and-notifications` the rows are flat with a thin line under each, a per-type icon without a container, the avatar of the person the copy names, a time label and an unread tint without a dot. Since `mobile-relative-age-timestamps` (STG-46) that label is the compact relative age from `relativeAgeLabel` ("5 mnt" / "2 j" / "Kemarin"), not a clock time. A pull-to-refresh prepend stays in view through the shared `PinToTopOnPrepend` helper (`mobile-design-system`). The unread badge stays the shell's concern (`mobile-home-tab-host`): it is re-read on push arrival and resume since `mobile-notifications-live-unread-badge` ([#197](https://github.com/aditrioka/nearyou-id/issues/197)). The shell forwards that count to the list, which reloads every loaded row when the count changed and exceeds the unread rows it holds, so a lit badge never opens onto a stale list (STG-45) and a user further down keeps their place (`keep-section-position`, STG-74).
 ## Requirements
 ### Requirement: NotificationsScreen renders the in-app notifications surface
 
@@ -35,7 +35,7 @@ The mobile app SHALL ship a composable `NotificationsScreen` (file: `mobile/app/
 
 ### Requirement: Response DTOs mirror the SHIPPED notifications wire
 
-`NotificationsApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationListResponse` / `NotificationDto`) — which is **mixed-case, NOT uniformly snake_case** — and which the stale `in-app-notifications` spec prose does NOT accurately describe. The mobile DTOs MUST be generated from that shipped source. Specifically:
+`NotificationsApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationListResponse` / `NotificationDto`) — which is **mixed-case, NOT uniformly snake_case**; the `in-app-notifications` spec describes the same wire. The mobile DTOs MUST follow that shipped source. Specifically:
 - `NotificationDto`: bare (camelCase, no `@SerialName`) `id` (String), `type` (String); `@SerialName` snake_case `actor_user_id` (String?, nullable), `actor_username` (String?, nullable, default null), `actor_display_name` (String?, nullable, default null), `target_type` (String?, nullable), `target_id` (String?, nullable), `body_data` (a non-null JSON object — the backend defaults absent/invalid to `{}`; the DTO field is non-nullable), `created_at` (String), `read_at` (String?, nullable).
 - `NotificationListResponse`: `items: List<NotificationDto>`, `@SerialName("next_cursor") nextCursor: String? = null` where `next_cursor` is an **opaque base64url token** (NOT an ISO timestamp).
 - The unread-count response DTO SHALL parse `{ "count": <Long> }` (NOT `unread_count`); the read-all response DTO SHALL parse `{ "marked_read": <Int> }` (NOT `marked`).
@@ -48,9 +48,9 @@ The shared `Json` (`ignoreUnknownKeys = true`, `explicitNulls = false`) SHALL be
 - **WHEN** the response is parsed
 - **THEN** parsing succeeds AND the parsed item exposes `type`, `actorUserId`, `bodyData`, `createdAt`, and `readAt` AND `nextCursor` is present
 
-#### Scenario: Stale-spec field names would NOT populate — regression guard
+#### Scenario: Other field names do NOT populate — regression guard
 
-- **GIVEN** a MockEngine returning an unread-count body `{ "unread_count": 3 }` and a read-all body `{ "marked": 5 }` (the stale-spec shapes, NOT the shipped wire)
+- **GIVEN** a MockEngine returning an unread-count body `{ "unread_count": 3 }` and a read-all body `{ "marked": 5 }` (names an earlier version of the spec used, NOT the shipped wire)
 - **THEN** the parsed unread-count DTO's `count` is absent/default (the `unread_count` key does not populate it) AND the parsed read-all DTO's `marked_read` is absent/default — a fixture MUST use the shipped keys (`count`, `marked_read`) so this regression cannot slip in
 
 #### Scenario: body_data is non-null and absent next_cursor tolerated
@@ -99,7 +99,7 @@ The shared `Json` (`ignoreUnknownKeys = true`, `explicitNulls = false`) SHALL be
 The screen SHALL render one of four visual states, all copy via `stringResource`:
 - **Loading** (INITIAL load only — `isInitialLoad`, true until the first outcome arrives) → a placeholder/skeleton AND a node with `stringResource(Res.string.notifications_loading)`. A REFRESH does NOT map to Loading: the prior outcome stays mounted and only the pull-to-refresh indicator (driven by a separate `isRefreshing` flag) spins — the canonical `mobile-design-system` "list loading and refresh" split. (Amended 2026-06-10, holistic audit finding 05-#2: this requirement previously encoded the pre-split single `inFlight` flag, which tore Content down to the skeleton mid-refresh and showed two progress indicators at once.)
 - **Content** (`Loaded` with non-empty items) → the notification-row list.
-- **Empty** (`Loaded`, empty items) → a node with `stringResource(Res.string.notifications_empty)` ("*Belum ada notifikasi*").
+- **Empty** (`Loaded`, empty items) → a node with `stringResource(Res.string.notifications_empty)` ("*Belum ada notifikasi*") below the bell icon, without a button.
 - **Error** (`NetworkError` or retryable `Error`) → a node with `stringResource(Res.string.signin_error_network)` AND a retry control labelled `stringResource(Res.string.cta_retry)`.
 
 Every non-Content state SHALL render inside a scrollable container so the pull-to-refresh gesture remains available from Loading/Empty/Error (per `mobile-design-system` § "Pull-to-refresh is available from a non-Content state"; audit finding 05-#3).
@@ -118,13 +118,26 @@ The screen state SHALL be modeled as a Compose-free `NotificationsUiState` (data
 
 ### Requirement: Mark-all-read action
 
-The screen SHALL provide a "mark all read" action (labelled `stringResource(Res.string.notifications_mark_all_read)`, "*Tandai semua dibaca*") that issues `PATCH /api/v1/notifications/read-all` and, on the `{ "marked_read": <Int> }` 200 response, flips all currently-loaded rows to read.
+The screen SHALL provide a "mark all read" action: an icon button (`ic_done_all`) at the end of the top bar with `contentDescription = stringResource(Res.string.notifications_mark_all_read)` ("*Tandai semua dibaca*") and a touch target of at least 48 dp. It SHALL be shown only while the list has rows. It flips every row that is loaded at the tap to read and issues `PATCH /api/v1/notifications/read-all`. After the `{ "marked_read": <Int> }` 200 response those rows SHALL stay read, also when a load has replaced the list since the tap.
+
+A row that a load or a further page brings while the request runs SHALL NOT be flipped by the app, because it may be newer than the request. Instead, one silent reload (§ "A changed unread count that exceeds the loaded unread rows reloads the list") SHALL ask the server which rows are read. It SHALL run after the 200 response when a load or a further page is still in flight or the list holds an unread row, and it SHALL wait for a load that is in flight to settle.
 
 #### Scenario: Mark-all-read flips loaded rows to read
 
 - **GIVEN** a rendered list with at least one unread row AND `PATCH /api/v1/notifications/read-all` returns 200 `{ "marked_read": 3 }`
 - **WHEN** the mark-all-read action is activated
 - **THEN** a `PATCH /api/v1/notifications/read-all` request is issued AND every loaded row renders as read
+
+#### Scenario: A notification that arrives right after the tap stays unread
+
+- **GIVEN** a list with a reload in flight that brings an unread row the server held before the tap
+- **WHEN** the mark-all-read action is activated, `PATCH /api/v1/notifications/read-all` returns 200, and a new notification arrives before the reload is answered
+- **THEN** after one more silent reload the older row renders as read AND the new notification renders as unread (`NotificationsViewModelTest.aRowThatArrivesAfterMarkAllRead_staysUnread_inTheReloadThatWasRunning`)
+
+#### Scenario: The action is named and only there with rows
+
+- **WHEN** the screen is loading, empty or failed, and then shows rows
+- **THEN** no node has the description "Tandai semua dibaca" in the first three states AND one clickable node has it with rows
 
 ### Requirement: ApiClient, Repository, ViewModel wired as Koin singletons behind a testable seam
 
@@ -504,7 +517,7 @@ The two cases `mobile-notifications-deep-link-targets` deferred SHALL now naviga
 
 ### Requirement: Notification row renders type-keyed actor-named copy with a generic fallback, with no UUID, tolerating every enum value
 
-Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringResource`, derived from `NotificationDto.type` plus `body_data` excerpts (e.g. `post_excerpt`, `reply_excerpt`, `preview`). For the four actor-bearing types the row SHALL name the actor: `post_liked` → "{name} menyukai postingan kamu", `post_replied` → "{name} membalas postingan kamu", `followed` → "{name} mulai mengikuti kamu", `chat_message` → "Pesan baru dari {name}" (formatted `:shared:resources` strings `notif_post_liked_actor` / `notif_post_replied_actor` / `notif_followed_actor` / `notif_chat_message_actor`), with `{name}` rendered bold (mockup frame 4) at the placeholder position and wrapped in invisible Unicode isolate marks (U+2068 … U+2069), so a right-to-left name cannot change the line's paragraph direction. `{name}` SHALL be the item's `actor_display_name` when non-blank, else its `actor_username` when non-blank; when both are null/blank (system row, or an actor the backend masked — deleted / shadow-banned / blocked either way) the row SHALL render the existing generic-actor copy ("Seseorang …" / "Pesan baru"). The `NotificationRow` projection carries the resolved name as a display string (`actorName`), never the UUID. Rows SHALL NEVER render the raw `actor_user_id` or `target_id` UUID in any UI node, nor log it. The row SHALL map at minimum `post_liked`, `post_replied`, `followed`, `post_auto_hidden`, and `chat_message` to distinct copy, and SHALL render a safe generic fallback (e.g. "Notifikasi baru") for the remaining reserved `type` values AND for any unknown/future `type` value (no crash). A row's read/unread state (derived from `read_at`) SHALL be visually distinct. A row whose `body_data` is missing its expected excerpt key SHALL render the base type copy without crashing.
+Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringResource`, derived from `NotificationDto.type` plus `body_data` excerpts (e.g. `post_excerpt`, `reply_excerpt`, `preview`). For the four actor-bearing types the row SHALL name the actor: `post_liked` → "{name} menyukai postingan kamu", `post_replied` → "{name} membalas postingan kamu", `followed` → "{name} mulai mengikuti kamu", `chat_message` → "Pesan baru dari {name}" (formatted `:shared:resources` strings `notif_post_liked_actor` / `notif_post_replied_actor` / `notif_followed_actor` / `notif_chat_message_actor`), with `{name}` rendered bold (mockup frame 4) at the placeholder position and wrapped in invisible Unicode isolate marks (U+2068 … U+2069), so a right-to-left name cannot change the line's paragraph direction. `{name}` SHALL be the item's `actor_display_name` when non-blank, else its `actor_username` when non-blank; when both are null/blank (system row, or an actor the backend masked — deleted / shadow-banned / blocked either way) the row SHALL render the existing generic-actor copy ("Seseorang …" / "Pesan baru"). The `NotificationRow` projection carries the resolved name as a display string (`actorName`), never the UUID. Rows SHALL NEVER render the raw `actor_user_id` or `target_id` UUID in any UI node, nor log it. The row SHALL map at minimum `post_liked`, `post_replied`, `followed`, `post_auto_hidden`, and `chat_message` to distinct copy, and SHALL render a safe generic fallback (e.g. "Notifikasi baru") for any unknown/future `type` value (no crash). A `username_release_scheduled` row SHALL read "Username lama kamu akan dilepas pada {date}." (`notif_username_release_scheduled`), with `{date}` the local date of `body_data.released_at`, and "Username lama kamu akan segera dilepas." (`notif_username_release_scheduled_soon`) when that value is absent, blank or not a string; it is never the generic fallback. A row's read/unread state (derived from `read_at`) SHALL be visually distinct. A row whose `body_data` is missing its expected excerpt key SHALL render the base type copy without crashing.
 
 #### Scenario: actor_user_id and target_id UUIDs are not in the rendered tree
 
@@ -516,6 +529,12 @@ Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringR
 
 - **WHEN** a row has `type = "some_future_type"` not in the known set
 - **THEN** the row renders the generic fallback copy (`stringResource`) AND no exception is thrown
+
+#### Scenario: A username change names the date the old username is released
+
+- **GIVEN** a `username_release_scheduled` row with `body_data = {"old_username":"nama_lama","released_at":"2027-01-23T10:44:33.171095Z"}` and a second one with `body_data = {}`
+- **WHEN** the rows are rendered
+- **THEN** the first reads "Username lama kamu akan dilepas pada 23 Jan 2027." AND the second reads "Username lama kamu akan segera dilepas." AND neither shows the generic fallback
 
 #### Scenario: Missing body_data excerpt renders base copy without crashing
 
@@ -562,7 +581,7 @@ The notifications list SHALL render its rows in two groups (mockup frame 4):
 - **"Baru"** (`stringResource(Res.string.notifications_group_new)`) over the unread rows (`read_at == null`);
 - then **"Sebelumnya"** (`stringResource(Res.string.notifications_group_earlier)`) over the read rows.
 
-Each group SHALL keep the server's newest-first order. A group with no rows SHALL render no header. One inset `HorizontalDivider` SHALL separate the two groups when both render, and no divider SHALL appear between rows. Each header SHALL be a `labelMedium` bold heading (`semantics { heading() }`): primary for "Baru", `onSurfaceVariant` for "Sebelumnya".
+Each group SHALL keep the server's newest-first order. A group with no rows SHALL render no header. Every row SHALL end in a 1 dp line over the full width, and the groups SHALL have no divider of their own. Each header SHALL be a bold heading in the `rowSmall` text style (`semantics { heading() }`): primary for "Baru", `onSurfaceVariant` for "Sebelumnya".
 
 The grouping SHALL be computed in the Compose-free projection: `NotificationsUiState.Content.groups`, derived from `rows` by a pure `groupNotificationRows(rows)`. That keeps it deterministic and unit-testable in commonTest.
 
@@ -608,74 +627,33 @@ A row whose read state flips (tap-to-read, mark-all-read) SHALL move to the "Seb
 - **WHEN** the mark-all-read action is activated
 - **THEN** the "Baru" header is gone AND a "Sebelumnya" header renders above every row
 
-### Requirement: A notification row renders a per-type icon container, an unread tint and dot, and a day/time label
-
-Each notification row SHALL render the frame-4 row anatomy:
-- a leading **40dp circular icon container** holding a filled 20dp Material glyph (`painterResource(Res.drawable.*)`, decorative `contentDescription = null`), test-tagged `"$NOTIFICATION_TYPE_ICON_TAG:<kind>"`;
-- the type-keyed copy (`bodyMedium`, `onSurface` for read and unread rows alike) and the excerpt, which is clipped to one line with an ellipsis, both keyed as in § "Notification row renders type-keyed actor-named copy…";
-- a **time label** under them: `labelSmall`, the compact relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" (frame 4's "5 mnt" / "1 j" / "Kemarin" / "2 hr"), with `now` taken from the screen's injectable `Clock`. The conversation-list `relativeDayTimeLabel` idiom (clock time today, short weekday this week) is no longer used here;
-- when unread, a `surfaceContainerLow` row tint plus a trailing 8dp **primary** dot (`NOTIFICATION_UNREAD_DOT_TAG`). This replaces the previous leading coral dot.
-
-The icon is chosen by a pure `notificationIconKind(type)` carried on the projected row as `iconKind`. Colours come only from theme tokens:
-
-| Kind | Types | Glyph | Container / content |
-|---|---|---|---|
-| `LIKE` | `post_liked` | `ic_post_like_filled` | `locationPinContainer` / `locationPin` |
-| `REPLY` | `post_replied` | `ic_mode_comment` | `primaryContainer` / `onPrimaryContainer` |
-| `FOLLOW` | `followed` | `ic_person_add_filled` | `secondaryContainer` / `onSecondaryContainer` |
-| `CHAT` | `chat_message`, `chat_message_redacted` | `ic_chat_bubble` | `tertiaryContainer` / `onTertiaryContainer` |
-| `HIDDEN` | `post_auto_hidden` | `ic_visibility_off` | `warningContainer` / `onWarningContainer` |
-| `MODERATION` | `account_action_applied` | `ic_block` | `warningContainer` / `onWarningContainer` |
-| `PRIVACY` | `privacy_flip_warning` | `ic_privacy_shield` | `warningContainer` / `onWarningContainer` |
-| `PREMIUM` | `subscription_billing_issue`, `subscription_expired` | `ic_workspace_premium` | `premiumBadgeContainer` / `premiumBadge` |
-| `GENERIC` | every other type, incl. unknown future values | `ic_nav_notifications_filled` | `surfaceContainerHigh` / `onSurfaceVariant` |
-
-#### Scenario: The projection maps each type family to its icon kind
-
-- **WHEN** `notificationIconKind` is evaluated for `post_liked`, `post_replied`, `followed`, `chat_message_redacted`, `post_auto_hidden`, `subscription_expired`, and `some_future_type`
-- **THEN** it returns `LIKE`, `REPLY`, `FOLLOW`, `CHAT`, `HIDDEN`, `PREMIUM`, and `GENERIC` respectively
-
-#### Scenario: Each row renders its type icon container
-
-- **GIVEN** a loaded inbox with a `post_liked` row and a `followed` row
-- **WHEN** the screen renders
-- **THEN** a node tagged `"$NOTIFICATION_TYPE_ICON_TAG:LIKE"` and a node tagged `"$NOTIFICATION_TYPE_ICON_TAG:FOLLOW"` exist
-
-#### Scenario: A row from the previous calendar day shows Kemarin
-
-- **GIVEN** a row whose `created_at` is one day before the injected clock's `now`
-- **WHEN** the screen renders
-- **THEN** the row shows "Kemarin"
-
-#### Scenario: The projection carries the row's created_at
-
-- **WHEN** an item with `created_at = "2026-12-10T08:00:00Z"` is projected
-- **THEN** its `NotificationRow.createdAt` is `"2026-12-10T08:00:00Z"`
-
-#### Scenario: A recent row shows its age in minutes
-
-- **GIVEN** a row whose `created_at` is 5 minutes before the injected clock's `now`
-- **WHEN** the screen renders
-- **THEN** the row shows "5 mnt" AND no clock time ("HH.mm") for that row
-
 ### Requirement: A changed unread count that exceeds the loaded unread rows reloads the list
 
 `AppShellScreen` SHALL pass the shell's unread-badge count (`AppShellUiState.unreadCount`) to `NotificationsScreen(unreadCount = …)`. The screen SHALL forward it to the entry-scoped ViewModel with `LaunchedEffect(viewModel, unreadCount) { viewModel.onUnreadCount(unreadCount) }`, the same parameter → VM bridge as the feed ViewModels' `onFeedReloadKey`.
 
 `NotificationsViewModel.onUnreadCount(count)` SHALL behave as follows:
 - **The first report SHALL only be recorded.** The construction load is already current.
-- **On a later report, it SHALL reload page 1 when both hold:**
+- **On a later report, it SHALL reload the list, starting at page 1, when both hold:**
   - (a) the count differs from the previously reported count;
   - (b) the count exceeds the number of unread rows in the loaded outcome.
-- **An unchanged count SHALL NOT re-fetch.** A plain section switch therefore costs no request.
+- **An unchanged count SHALL NOT re-fetch**, except after a failed reload (below). A plain section switch therefore costs no request.
 - **A count the loaded unread rows already cover SHALL NOT re-fetch.**
 - **A qualifying report that arrives while a load or refresh is in flight SHALL queue exactly one trailing reload.** It SHALL NOT start a concurrent fetch. The trailing reload runs when that load settles, and only if the last reported count still exceeds the settled load's unread rows.
+
+**The reload SHALL cover the loaded rows and SHALL be silent**, because the user may be reading far down (`mobile-home-tab-host` § "A section returns as it was left"):
+- It SHALL follow the cursor until it holds the last loaded row or a row older than it, or until the list ends. It SHALL then replace the list once, so a user further down stays on the row they were reading.
+- `isRefreshing` SHALL stay false and the list SHALL stay mounted. A pull or a retry during the reload is absorbed.
+- Load-more SHALL keep working while the reload runs, and paging SHALL be reset only when the list is replaced. A further page that is in flight at that moment, or had failed, SHALL be requested again with the new cursor.
+- A row that is read in the loaded list SHALL stay read in the new one, so a row the user opened during the reload does not turn unread again.
+- When any of its requests fails with a retryable error, a loaded list that has rows SHALL stay as it is, and the next report for which (b) holds SHALL reload even if the count has not changed. A list without rows SHALL show the error state. An expired session SHALL be handled as in every other load.
+
+A pull-to-refresh and a retry SHALL still fetch page 1 only and reset paging.
 
 The baseline is the loaded unread rows, not the previous count. The shell count is re-read only on leaving Notifikasi, on resume and on push arrival, so it stays stale-high while rows are read in the section. A push after reading everything here can report a count lower than the last one and still name rows the list lacks.
 
 Two limits are accepted:
 - **A net-zero change between reports does not reload.** For example, one row is read on another device while one new notification arrives.
-- **A reload can return a row as unread while its mark-read PATCH is still in flight.** A pull-to-refresh can already do this, and the next reload corrects it.
+- **A pull-to-refresh can return a row as unread while its mark-read PATCH is still in flight.** The next reload corrects it.
 
 #### Scenario: A lit badge over a stale empty list reloads it on entry
 
@@ -724,4 +702,126 @@ Two limits are accepted:
 - **GIVEN** a ViewModel whose construction load is still in flight and whose first report (0) was recorded
 - **WHEN** `onUnreadCount(1)` is reported and the construction load then completes
 - **THEN** one trailing `loadFirstPage()` runs (two invocations in total)
+
+#### Scenario: A reload keeps a user in a later page in place
+
+- **GIVEN** a list with two loaded pages of 20 rows, more on the server, and row 33 as the first visible row
+- **WHEN** 1 new notification arrives and a qualifying count is reported
+- **THEN** the list is replaced once, after the reload has read 3 pages AND it holds the new row and all 40 rows it had AND row 33 is still the first visible row AND `isRefreshing` was never true
+
+#### Scenario: A reload stops although loaded rows have disappeared
+
+- **GIVEN** a list with two loaded pages, a long history behind them, and a server that no longer returns the first and the last loaded row
+- **WHEN** a qualifying count is reported
+- **THEN** the reload stops at the first page that holds a row older than the last loaded one AND the two rows are gone from the list
+
+#### Scenario: A reload of a short list costs one request
+
+- **GIVEN** a complete list of 5 rows
+- **WHEN** a qualifying count is reported
+- **THEN** exactly one `loadFirstPage()` and no `loadMore(...)` call is made
+
+#### Scenario: A failed reload keeps the rows and is tried again
+
+- **GIVEN** a list with two loaded pages
+- **WHEN** a qualifying count of 3 is reported and the reload fails, once on page 1 and once on page 2
+- **THEN** each time the loaded rows stay on screen and no error state is shown AND the next report of 3 starts a new reload
+
+#### Scenario: A failed reload of an empty list shows the error state
+
+- **GIVEN** a list that loaded empty
+- **WHEN** a qualifying count is reported and the reload fails
+- **THEN** the error state with its retry is shown, not "Belum ada notifikasi"
+
+#### Scenario: Paging goes on during and after a reload
+
+- **GIVEN** a reload in flight
+- **WHEN** the user scrolls to the end of the list, and separately a further page is still in flight or has failed when the reload lands
+- **THEN** in the first case the next page is requested AND in the others it is requested once with the new cursor and no retry footer stays
+
+#### Scenario: A row read during a reload stays read
+
+- **GIVEN** a reload whose first page has returned a row as unread and whose second page is still in flight
+- **WHEN** the user opens that row, its mark-read request succeeds, and the reload lands
+- **THEN** the row is shown as read
+
+### Requirement: The Notifikasi header stays readable at large text sizes
+
+The title "Notifikasi" and the "mark all read" button SHALL share the shared 48 dp top bar at every system text size, the title at the start and the button at the end. The title SHALL be whole and on one line.
+
+#### Scenario: The largest text size
+- **WHEN** Notifikasi with at least one row is shown on a 360 dp wide screen at font scale 1.0 and 2.0
+- **THEN** the title is one whole line both times AND the button is beside it, at the end of the same bar
+
+### Requirement: A notification row shows its type, the actor and its age on a flat row
+
+Each notification row SHALL render, per mockup frame 4:
+- a leading 24 dp type icon in a 28 dp wide column, without a circle behind it (`painterResource(Res.drawable.*)`, decorative `contentDescription = null`), test-tagged `"$NOTIFICATION_TYPE_ICON_TAG:<kind>"`;
+- **when the copy names the actor** (`post_liked`, `post_replied`, `followed` and `chat_message` with an actor identity), a first line with the actor's 30 dp `LetterAvatar` at the start and the time label at the end, and the type-keyed copy below it;
+- **when it names nobody**, the copy and the time label on the first line;
+- the excerpt below the copy, one line with an ellipsis;
+- the **time label** in `rowSmall` / `onSurfaceVariant`: the compact relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("5 mnt" / "1 j" / "Kemarin" / "2 hr"), with `now` taken from the screen's injectable `Clock`;
+- when unread, a background of `primary` at 7% over the surface. There is no dot; the "Baru" heading states the same in words.
+
+The copy SHALL be `rowText` / `onSurface` for read and unread rows alike. The avatar is decorative and SHALL be hidden from screen readers. Its color comes from the actor's username, so the projected row SHALL carry `actorUsername` as a display string next to `actorName`, both null when the item names no actor. While a tapped row's by-id read is in flight, a progress circle SHALL take the place of its type icon, so nothing else in the row moves.
+
+The icon is chosen by a pure `notificationIconKind(type)` carried on the projected row as `iconKind`. Colors come only from theme tokens:
+
+| Kind | Types | Glyph | Color |
+|---|---|---|---|
+| `LIKE` | `post_liked` | `ic_post_like_filled` | `locationPin` |
+| `REPLY` | `post_replied` | `ic_mode_comment` | `primary` |
+| `FOLLOW` | `followed` | `ic_person_add_filled` | `onSurfaceVariant` |
+| `CHAT` | `chat_message`, `chat_message_redacted` | `ic_chat_bubble` | `onTertiaryContainer` |
+| `HIDDEN` | `post_auto_hidden` | `ic_visibility_off` | `onWarningContainer` |
+| `MODERATION` | `account_action_applied` | `ic_block` | `onWarningContainer` |
+| `PRIVACY` | `privacy_flip_warning` | `ic_privacy_shield` | `onWarningContainer` |
+| `PREMIUM` | `subscription_billing_issue`, `subscription_expired` | `ic_workspace_premium` | `premiumBadge` |
+| `GENERIC` | every other type, incl. unknown future values | `ic_nav_notifications_filled` | `onSurfaceVariant` |
+
+#### Scenario: The projection maps each type family to its icon kind
+
+- **WHEN** `notificationIconKind` is evaluated for `post_liked`, `post_replied`, `followed`, `chat_message_redacted`, `post_auto_hidden`, `subscription_expired`, and `some_future_type`
+- **THEN** it returns `LIKE`, `REPLY`, `FOLLOW`, `CHAT`, `HIDDEN`, `PREMIUM`, and `GENERIC` respectively
+
+#### Scenario: Each row renders its type icon
+
+- **GIVEN** a loaded inbox with a `post_liked` row and a `followed` row
+- **WHEN** the screen renders
+- **THEN** a node tagged `"$NOTIFICATION_TYPE_ICON_TAG:LIKE"` and a node tagged `"$NOTIFICATION_TYPE_ICON_TAG:FOLLOW"` exist
+
+#### Scenario: A row from the previous calendar day shows Kemarin
+
+- **GIVEN** a row whose `created_at` is one day before the injected clock's `now`
+- **WHEN** the screen renders
+- **THEN** the row shows "Kemarin"
+
+#### Scenario: The projection carries the row's created_at
+
+- **WHEN** an item with `created_at = "2026-12-10T08:00:00Z"` is projected
+- **THEN** its `NotificationRow.createdAt` is `"2026-12-10T08:00:00Z"`
+
+#### Scenario: A recent row shows its age in minutes
+
+- **GIVEN** a row whose `created_at` is 5 minutes before the injected clock's `now`
+- **WHEN** the screen renders
+- **THEN** the row shows "5 mnt" AND no clock time ("HH.mm") for that row
+
+#### Scenario: The actor's avatar is shown only when the copy names the actor
+
+- **GIVEN** a `post_liked` row with `actor_display_name = "Bob Builder"` and `actor_username = "bob_x"`, a `post_replied` row whose actor is masked, and a `post_auto_hidden` row with `actor_display_name = "Zed"`
+- **WHEN** the screen renders
+- **THEN** exactly one avatar is shown, with the initials "BB", AND the merged semantics of its row do not contain "BB" AND no row contains a UUID
+
+#### Scenario: Unread rows have a tinted background
+
+- **GIVEN** one unread and one read row
+- **WHEN** the screen renders and the unread row is then marked read
+- **THEN** only the unread row has the tinted background at first AND no row has it afterwards
+
+#### Scenario: Resolving does not move the row
+
+- **GIVEN** a tapped row whose by-id read is in flight
+- **WHEN** the row renders
+- **THEN** a progress circle stands where the type icon stood AND the row's copy and time keep their position
 

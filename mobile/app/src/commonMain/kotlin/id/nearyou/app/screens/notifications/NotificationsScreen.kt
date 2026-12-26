@@ -2,24 +2,22 @@ package id.nearyou.app.screens.notifications
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -32,8 +30,13 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.PinToTopOnPrepend
+import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.ic_done_all
+import id.nearyou.resources.generated.resources.ic_nav_notifications_filled
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
 import id.nearyou.resources.generated.resources.notifications_loading
@@ -42,6 +45,7 @@ import id.nearyou.resources.generated.resources.notifications_post_unavailable
 import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.time.Clock
@@ -65,8 +69,8 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * (pull-to-refresh + error-retry both re-fetch). Because the screen composes under the shell's `HomeRoute`
  * entry (design D7), the `viewModel { }` resolves to that store and the loaded inbox survives section
  * switches with no re-fetch — unless [unreadCount] (the shell's badge count, forwarded on every entry and change)
- * shows unread notifications the loaded list does not hold, which reloads page 1 (STG-45). Rows render in the
- * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon container and a relative-age time label
+ * shows unread notifications the loaded list does not hold, which reloads the loaded rows silently (STG-45). Rows render in the
+ * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon and a relative-age time label
  * read against [clock].
  *
  * The four states (loading / content / empty / error) follow the screen-state-mapping spec, all copy via
@@ -95,7 +99,7 @@ fun NotificationsScreen(
 ) {
     val flow = koinInject<NotificationsFlow>()
     val viewModel = viewModel { NotificationsViewModel(flow) }
-    // STG-45: the shell's badge count, forwarded on every entry and every change. The VM reloads page 1 when it
+    // STG-45: the shell's badge count, forwarded on every entry and every change. The VM reloads the loaded rows when it
     // changed and exceeds the loaded unread rows, so a lit badge never opens onto a stale / empty list.
     LaunchedEffect(viewModel, unreadCount) { viewModel.onUnreadCount(unreadCount) }
     // The single screen state — the notificationsUiState projection now lives in the VM (docs/11 §2.2),
@@ -158,15 +162,14 @@ fun NotificationsScreen(
 }
 
 /**
- * Stateless render of the notifications surface: a plain title row (`notifications_title` + the
- * mark-all-read action when there is content) over a pull-to-refresh container that shows one of the
+ * Stateless render of the notifications surface: the shared [NearYouTopBar] (`notifications_title` + the
+ * mark-all-read icon button when there is content) over a pull-to-refresh container that shows one of the
  * four states. Separated from [NotificationsScreen] so the render is a pure function of [uiState]
  * (the screen test drives it via a fake flow).
  *
  * Shell-body contract (mobile-design-system § "The app shell owns a single Scaffold"; 2026-06-10 audit,
  * finding 05-#1): this composable renders INSIDE `AppShellScreen`'s Scaffold body, so it is inset-free —
- * no own `Scaffold`, no `TopAppBar` (the previous nested Scaffold only looked right because the shell's
- * `consumeWindowInsets` happened to zero its insets). The title is an ordinary header row.
+ * no own `Scaffold`, and the shared top bar adds no inset here because the shell has consumed them.
  *
  * Every non-Content state renders inside a scrollable (single-item LazyColumn, the timelines' idiom) so
  * the pull-to-refresh gesture works from Loading/Empty/Error too (finding 05-#3); the PTR indicator is
@@ -190,23 +193,19 @@ private fun NotificationsContent(
     clock: Clock = Clock.System,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            // The 48dp of the "Tandai semua dibaca" button even while it is absent, so the title holds still between
-            // loading and the list, and matches the Pesan header across a section switch.
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(Res.string.notifications_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-            if (uiState is NotificationsUiState.Content) {
-                TextButton(onClick = onMarkAllRead) {
-                    Text(text = stringResource(Res.string.notifications_mark_all_read))
+        NearYouTopBar(
+            actions = {
+                if (uiState is NotificationsUiState.Content) {
+                    IconButton(onClick = onMarkAllRead) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_done_all),
+                            contentDescription = stringResource(Res.string.notifications_mark_all_read),
+                        )
+                    }
                 }
-            }
-        }
+            },
+        ) { TopBarTitle(stringResource(Res.string.notifications_title)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
         // Transient non-blocking affordance: a tapped row whose by-id read no longer resolves (404), with the
         // copy for its kind. It does NOT replace content or block the list; it auto-dismisses (the screen's
         // LaunchedEffect).
@@ -243,6 +242,7 @@ private fun NotificationsContent(
                     ListCenteredMessageState(
                         message = stringResource(Res.string.notifications_empty),
                         testTag = NOTIFICATIONS_LIST_TAG,
+                        icon = Res.drawable.ic_nav_notifications_filled,
                     )
                 NotificationsUiState.Error -> ListErrorState(onRetry = onRetry, testTag = NOTIFICATIONS_LIST_TAG)
                 // Terminal 401 → neutral redirect placeholder (no retry, not the connectivity
@@ -283,18 +283,15 @@ private fun NotificationList(
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     // STG-45: a viewer at the top who pulls to refresh (or is reloaded by a risen badge) sees the newest row.
     PinToTopOnPrepend(listState = listState, firstKey = groups.firstOrNull()?.rows?.firstOrNull()?.id)
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(NOTIFICATIONS_LIST_TAG),
         contentPadding = PaddingValues(bottom = 8.dp),
     ) {
-        groups.forEachIndexed { index, group ->
-            // Frame 4: one inset divider between the groups, none between rows (the unread tint separates them).
+        groups.forEach { group ->
             item(key = "group:${group.kind}", contentType = "groupHeader") {
-                Column(modifier = Modifier.animateItem()) {
-                    if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    NotificationGroupHeader(group.kind)
-                }
+                NotificationGroupHeader(group.kind, Modifier.animateItem())
             }
             items(items = group.rows, key = { it.id }, contentType = { "notification" }) { row ->
                 NotificationRowItem(

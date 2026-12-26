@@ -8,8 +8,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,16 +41,19 @@ import id.nearyou.app.notifications.NotificationPermissionController
 import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
+import id.nearyou.app.ui.components.NearYouSnackbarHost
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_cap_upsell
 import id.nearyou.resources.generated.resources.cta_close
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.notif_permission_rationale
 import id.nearyou.resources.generated.resources.notif_permission_rationale_confirm
 import id.nearyou.resources.generated.resources.profile_action_failed
@@ -61,7 +65,6 @@ import id.nearyou.resources.generated.resources.profile_report_reason_title
 import id.nearyou.resources.generated.resources.profile_report_success_toast
 import id.nearyou.resources.generated.resources.report_title_chat_message
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -93,6 +96,9 @@ const val CHAT_THREAD_TOO_LONG_TAG: String = "chatThreadTooLong"
 /** Test tag on a redacted message bubble (asserts the placeholder, not an empty/null bubble). */
 const val CHAT_THREAD_REDACTED_TAG: String = "chatThreadRedacted"
 
+/** Test tag on the partner header's top bar. */
+const val CHAT_THREAD_TOP_BAR_TAG: String = "chatThreadTopBar"
+
 /** Test tag on the back affordance. */
 const val CHAT_THREAD_BACK_TAG: String = "chatThreadBack"
 
@@ -102,7 +108,7 @@ const val CHAT_THREAD_PREMIUM_BADGE_TAG: String = "chatThreadPremiumBadge"
 /** Test tag on a day chip ("Hari ini" / "Kemarin" / the date). */
 const val CHAT_THREAD_DAY_CHIP_TAG: String = "chatThreadDayChip"
 
-/** Test tag on a bubble's send time. */
+/** Test tag on the time below a message group. */
 const val CHAT_THREAD_MESSAGE_TIME_TAG: String = "chatThreadMessageTime"
 
 /** The done_all read-receipt tick on an own message the partner has read (chat-read-receipts). */
@@ -149,13 +155,14 @@ const val CHAT_PARTNER_REPORT_DIALOG_TAG: String = "chatPartnerReportDialog"
  *
  * On the first successful send, or when the thread first holds a stored message (per-install one-shot via
  * [NotificationPromptOneShot]), it shows the `notif_permission_rationale` rationale then the platform
- * notification-permission prompt, independent of FCM registration. The screen is navigation-free (the back affordance
- * invokes [onBack]; "Lihat profil" invokes [onOpenProfile]).
+ * notification-permission prompt; allowing it registers the push token, which iOS has only from then on. The screen is
+ * navigation-free (the back affordance invokes [onBack]; "Lihat profil" invokes [onOpenProfile]).
  */
 @Composable
 fun ChatThreadScreen(
     route: ChatThreadRoute,
-    onBack: () -> Unit,
+    // Null beside the conversation list: there is nothing to go back to, so no back button.
+    onBack: (() -> Unit)?,
     // chat-embedded-posts: tapping a (live) shared-post context card navigates to that post's detail.
     // The host builds the PostDetailRoute from the snapshot's display fields (the same nav-arg pattern
     // a feed-card tap uses); a deleted-source card is not tappable so this never fires for it.
@@ -164,6 +171,8 @@ fun ChatThreadScreen(
     onActivatePremium: () -> Unit = {},
     // chat-thread-header-menu: "Lihat profil" — the host opens (or pops back to) ProfileRoute(userId).
     onOpenProfile: (userId: String) -> Unit = {},
+    // tablet-layout: the conversation list may be out of date (this conversation was marked read, or a message was sent).
+    onListChange: () -> Unit = {},
     // The day chips' "today". A screen test pins it so "Hari ini" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -176,6 +185,7 @@ fun ChatThreadScreen(
     val postDeleteRepository = koinInject<PostDeleteRepository>()
     val notificationController = koinInject<NotificationPermissionController>()
     val notificationOneShot = koinInject<NotificationPromptOneShot>()
+    val fcmRegistrar = koinInject<FcmTokenRegistrar>()
 
     val viewModel =
         viewModel {
@@ -201,6 +211,10 @@ fun ChatThreadScreen(
     val reportTargetMessageId by viewModel.reportTargetMessageId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
+    val listChanges by viewModel.listChanges.collectAsStateWithLifecycle()
+    // The changes up to now are no news: the list reads itself again when the thread and it come back together.
+    val knownListChanges = remember(viewModel) { listChanges }
+    LaunchedEffect(listChanges) { if (listChanges != knownListChanges) onListChange() }
     val chrome by viewModel.chrome.collectAsStateWithLifecycle()
 
     // Mark-read only while the thread is on screen (mobile-chat § "An open thread marks the conversation read"):
@@ -247,12 +261,18 @@ fun ChatThreadScreen(
         }
     }
 
+    fun requestNotifications() {
+        scope.launch {
+            if (notificationController.request() == NotificationPermissionStatus.GRANTED) fcmRegistrar.registerCurrentToken()
+        }
+    }
+
     // First-message notification-permission prompt: if the OS status is NOT_DETERMINED AND the per-install one-shot is
     // unclaimed, show the rationale → then the prompt. It runs on a successful send and when the thread first holds a
     // stored message (received, shared, or an earlier one of the user's; never an optimistic row).
     suspend fun promptForNotifications() {
         if (notificationController.status() == NotificationPermissionStatus.NOT_DETERMINED && notificationOneShot.claim()) {
-            showNotifRationale = true
+            if (notificationController.asksWithoutRationale) requestNotifications() else showNotifRationale = true
         }
     }
     LaunchedEffect(chrome.hasStoredMessage) {
@@ -274,7 +294,7 @@ fun ChatThreadScreen(
         NotificationRationaleDialog(
             onConfirm = {
                 showNotifRationale = false
-                scope.launch { notificationController.request() }
+                requestNotifications()
             },
             onDismiss = { showNotifRationale = false },
         )
@@ -377,7 +397,7 @@ private fun ChatThreadContent(
     onLoadOlder: () -> Unit,
     onReportMessage: (String) -> Unit,
     onOpenSharedPost: (postId: String, snapshot: EmbeddedPostSnapshot) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState,
 ) {
     // The single Scaffold of this root-stack overlay (mobile-design-system): its surface gives the bars the
@@ -396,6 +416,7 @@ private fun ChatThreadContent(
         bottomBar = {
             // Bottom-bar insets: keep the send-state row + input above the nav bar AND the keyboard.
             Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
                 when (sendBar) {
                     SendBarState.Blocked -> SendBlockedBanner()
                     SendBarState.NetworkRetry -> SendRetryBanner(canRetry = canSend, onRetry = onSend)
@@ -413,7 +434,7 @@ private fun ChatThreadContent(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { NearYouSnackbarHost(snackbarHostState) },
     ) { padding ->
         // Pull-to-refresh (and the error retry) resync the newest page over the RETAINED thread; the
         // non-Content states render inside a scrollable so the pull works from them too.
@@ -424,7 +445,7 @@ private fun ChatThreadContent(
         ) {
             when (uiState) {
                 ChatThreadUiState.Loading ->
-                    ListLoadingState(message = stringResource(Res.string.timeline_loading), testTag = CHAT_THREAD_LIST_TAG)
+                    ListLoadingState(message = stringResource(Res.string.loading), testTag = CHAT_THREAD_LIST_TAG)
                 ChatThreadUiState.Error -> ListErrorState(onRetry = onRefresh, testTag = CHAT_THREAD_LIST_TAG)
                 ChatThreadUiState.SessionRedirect ->
                     ListCenteredMessageState(

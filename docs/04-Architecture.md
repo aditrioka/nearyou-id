@@ -23,7 +23,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | CSAM Detection | Cloudflare CSAM Scanning Tool (free, enabled at zone level, covers Images delivery) |
 | Explicit Content Upfront | Google Cloud Vision Safe Search (blocks adult/violent at upload) |
 | Push Notif | Firebase Cloud Messaging (platform-specific: Android data-only — shipped; iOS alert+NSE — **apple-paid lane**, `08-Roadmap-Risk.md` Open Decision #37) |
-| Transactional Email | Resend (data export links, admin alerts, subscription receipts) |
+| Transactional Email | Resend (no email is sent today, see § Transactional Email) |
 | Feature Flags / Remote Config | Firebase Remote Config |
 | Connection Pool | HikariCP (built-in PgBouncer from Supabase). Max pool size 20 per Ktor instance. |
 | Migration | Flyway (runs as Cloud Run Jobs `nearyou-migrate-<env>` pre-deploy — the backend image with the `migrate` argument — on the migrator (owner) credentials, distinct from the runtime `main_app` and `admin_app` roles; § Database Role Separation) |
@@ -36,7 +36,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | Product Analytics | Amplitude (free tier event quota, opt-in per UU PDP) |
 | Localization | Compose Multiplatform Resources |
 | Backup | Supabase daily backups, 7 days (Pro plan, production only) + weekly `age`-encrypted dump in Cloudflare R2 + append-only deletion log (§ Backup Strategy) |
-| Text Moderation | Keyword blocklist + UU ITE categories + Google Perspective API (dev Phase 2 stopgap) |
+| Text Moderation | Keyword blocklist + UU ITE categories + OpenAI Moderation API (`omni-moderation-latest`, `:infra:openai-moderation`) |
 | Serialization | kotlinx.serialization |
 
 **Version pinning**: all patch-level versions frozen in Pre-Phase 1 in the *Version Pinning Decisions Log* ([`docs/09-Versions.md`](09-Versions.md)); Dependabot opens grouped update PRs weekly (`gradle` patch and minor as separate groups, `github-actions`, `docker`; [`.github/dependabot.yml`](../.github/dependabot.yml), #540). Those PRs are proposals reviewed against docs/09, never auto-merged.
@@ -120,7 +120,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 :infra:cloud-vision       shipped — Cloud Vision Safe Search ImageModerator (PR #325)
 :infra:r2                 shipped — Cloudflare R2 ObjectStore + presigned URLs, aws-sdk-kotlin (PR #356)
 :infra:resend             shipped — Resend EmailSender, raw Ktor client (PR #356)
-:infra:revenuecat-api     shipped — backend RevenueCat v1 promotional-grant client (PR #353)
+:infra:revenuecat-api     shipped — backend RevenueCat v1 client: promotional grants (PR #353), Premium check for `EXPIRATION` (PR #775)
 :infra:sentry-jvm         shipped — backend Sentry Java error capture (PR #483)
 :infra:supabase-realtime  shipped — mobile KMP Supabase Realtime SUBSCRIBE seam (PR #247)
 :infra:sentry             shipped — mobile KMP Sentry crash reporting (PR #299)
@@ -139,7 +139,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 | `:shared:resources` | shipped | Mobile #2 / #2.5 (`shared-resources-moko-bootstrap`, [PR #116](https://github.com/aditrioka/nearyou-id/pull/116) → `shared-resources-swap-to-cmp-resources`, PR [#119](https://github.com/aditrioka/nearyou-id/pull/119)) — Compose Multiplatform Resources `Res` accessors + `NearYouColorScheme` + `NearYouTypography` + `NearYouColors` CompositionLocal extension surface + brand logos + Bahasa Indonesia strings. Consumed by `:mobile:app`'s `NearYouTheme` + `HomeScreen`. |
 | `:infra:r2` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — export archives + presigned URLs; also the off-site deletion log (`deletion-log/`, § Backup Strategy) |
 | `:infra:cloudflare-images` | shipped | `premium-image-upload-pipeline` ([PR #325](https://github.com/aditrioka/nearyou-id/pull/325)); CSAM handling lives in `:backend:ktor` `moderation/csam` (admin-triggered, Open Decision #33) |
-| `:infra:revenuecat` | shipped | `mobile-paywall-screen` ([PR #309](https://github.com/aditrioka/nearyou-id/pull/309)); the webhook verifier is backend code in `:backend:ktor`, the v1 grant client is `:infra:revenuecat-api` ([PR #353](https://github.com/aditrioka/nearyou-id/pull/353)) |
+| `:infra:revenuecat` | shipped | `mobile-paywall-screen` ([PR #309](https://github.com/aditrioka/nearyou-id/pull/309)); the webhook verifier is backend code in `:backend:ktor`, the v1 client (grants, Premium check) is `:infra:revenuecat-api` ([PR #353](https://github.com/aditrioka/nearyou-id/pull/353)) |
 | `:infra:resend` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — raw Ktor client (Resend has no JVM SDK) |
 | `:infra:sentry` | shipped | `mobile-sentry-crash-reporting` ([PR #299](https://github.com/aditrioka/nearyou-id/pull/299)) — `CrashReporter` interface + `SentryCrashReporter` androidMain/iosMain actuals + `NoOpCrashReporter` default + `PiiScrubber`. Consumed by `:mobile:app` via Koin. |
 | `:infra:sentry-jvm` | shipped | `backend-sentry-error-capture` ([PR #483](https://github.com/aditrioka/nearyou-id/pull/483)) — backend (JVM) Sentry Java fence: vendor-free `SentryBootstrap.start(env, dsn, release)` attaches a logback `SentryAppender` at ERROR (StatusPages 500s + every `log.error`), `call_id` tag, no user, no breadcrumbs, the backend `PiiScrubber` from `:core:domain` (shared with the `:infra:otel` span exception-event scrub, #695); blank DSN = no-op. Consumed by `:backend:ktor` (`Application.module()`). |
@@ -177,7 +177,7 @@ Authoritative list — regenerate from `find backend/ktor/src/main/kotlin/id/nea
 - **`user`** — user profile, V14 FCM token registration
 - **`admin`** (partial) — `SuspensionUnbanWorker` + `UnbanWorkerRoute` ONLY. **No admin UI, no admin REST surface, no `/admin/*` routes.** Admin schema (RLS, `admin_sessions`, `csrf_token_hash`) IS shipped in migrations and Detekt-enforced, but no admin REST/UI consumes it yet; per `docs/07-Operations.md` § Admin Panel, admin work is deferred to post-MVP.
 
-The **media module** from earlier drafts (upload validation, Vision Safe Search, CF Images, CSAM webhook) does NOT exist — the entire image-upload + CSAM surface is DESIGN. The earlier **social module** is split into the `block`, `follow`, `engagement`, and `notifications` packages above.
+The **media module** from earlier drafts is split as well: `image` (upload endpoint, quota, ledger, orphan clean-up; switched off by `image_upload_enabled`) and `moderation/csam` (the CSAM handler), with Vision Safe Search and Cloudflare Images in their `:infra:*` modules. The earlier **social module** is split into the `block`, `follow`, `engagement`, and `notifications` packages above.
 
 ### Chat Realtime Abstraction
 
@@ -210,6 +210,8 @@ Public endpoints (no auth) but rate-limited to 60 req/min per IP (prevent abuse)
 ## Transactional Email (Resend)
 
 ### Use Cases
+
+**No email is sent today.** Only the data export worker calls the sender, and it skips the email because the server stores no email address for a user (`reason=no_email`). The other rows are planned.
 
 | Trigger | Template | Volume estimate |
 |---------|----------|-----------------|
@@ -366,7 +368,7 @@ All production-cost components active (plus staging minimal-spec in parallel):
 
 ### Cross-Cloud Latency Mitigation
 
-GCP Cloud Run (Jakarta) + Supabase (AWS Singapore) + Upstash + Cloudflare: +15-30ms per DB round-trip vs co-located.
+GCP Cloud Run (`asia-southeast1`, Singapore) + Supabase (AWS `ap-southeast-1`, Singapore) + Upstash + Cloudflare. Compute and database are in the same city but in two clouds, so a DB round-trip still costs more than co-located. The old figure here (+15-30ms) assumed Cloud Run in Jakarta; measure it in the benchmark below.
 
 **Phase 2 benchmark mandatory scope**: representative dataset (10k-50k post simulation, Jakarta dense); timeline endpoint p95 <200ms; Cloud Run cold start p99 <3 seconds; auth check round-trip <30ms; spatial query isolated <50ms; load test 100 concurrent requests; re-benchmark Broadcast mode cost per message at realistic scale.
 
@@ -375,8 +377,8 @@ GCP Cloud Run (Jakarta) + Supabase (AWS Singapore) + Upstash + Cloudflare: +15-3
 2. **Batch query via CTE** (combine multiple queries into a single round-trip) — MANDATORY in Phase 2
 3. Materialized view for hot timeline regions (refresh every 1-5 minutes)
 4. Supabase read replica add-on
-5. Migrate co-located: Neon (GCP Jakarta) or Railway Postgres GCP — swap `:infra:supabase` for `:infra:postgres-neon`; 2-3 weeks with the abstraction layer in place
-6. Last resort: self-host Postgres on GCP Jakarta
+5. Migrate co-located with Cloud Run (GCP `asia-southeast1`): Neon or Railway Postgres, if they offer that region — swap `:infra:supabase` for `:infra:postgres-neon`; 2-3 weeks with the abstraction layer in place
+6. Last resort: self-host Postgres on GCP `asia-southeast1`
 
 **Plan B from Day 1**: `:infra:postgres-neon` scaffold + migration script draft ready by Phase 2 — don't wait for the benchmark to fail.
 
@@ -568,7 +570,7 @@ Three database roles with explicit scoping, each with its credentials in distinc
 
 - **`main_app`**: the main Ktor API pool (`main-app-db-connection-string`, env `MAIN_APP_DB_CONNECTION_STRING`; every environment except local dev/test refuses to boot without it). Owns nothing: DML on every app table the migrator owns in `public`, SELECT on views, EXECUTE on app routines; SELECT + INSERT only on `admin_actions_log` and, since V50, `deletion_log`; no privilege on `flyway_schema_history`; no DDL, no `CREATE` on `public`, not a superuser or a Supabase privileged role, so it can neither switch the V43 audit-log guard off nor `SET session_replication_role`. Grants and default privileges (so a new table is covered when it is created) are in Flyway, V47; the login and password are set from Secret Manager by `dev/scripts/provision-main-app-staging.sh`. It reads `csam_detection_archive` like any app table: the CSAM list/detail/decrypt reads run on the main pool, behind the admin-only route and the audit-logged decrypt helper (`07-Operations.md` § Data Access Pattern).
 - **`admin_app`**: the Admin Panel's own pool. Enumerated per-table grants (`dev/scripts/admin-app-grants.sql`); no DDL; no UPDATE/DELETE/TRUNCATE on `admin_actions_log` (full schema + immutability contract: `07-Operations.md` § Admin Actions Log).
-- **`flyway_migrator`** (logical name): the role that owns the app objects and runs migrations, bound only to the pre-deploy migrate job (`staging-db-*` / `db-*` slots), which runs as its own service account (`nearyou-migrate-<env>`). Once the post-merge revoke has run (`10-Setup-Checklist.md`), the serving revision's runtime SA cannot read the owner password slot directly (it keeps the URL and user slots, which hold no password). An indirect path remains while the staging runtime SA holds project `roles/editor`; a least-privilege runtime SA is tracked in #710. On Supabase this is `postgres`: `supautils` grants policy and trigger management on `realtime.messages` to `postgres` only (V45 needs it), and whichever role migrates holds DDL anyway. It keeps DDL and, on Supabase, `SET session_replication_role`; neither credential nor capability is in a serving container.
+- **`flyway_migrator`** (logical name): the role that owns the app objects and runs migrations, bound only to the pre-deploy migrate job (`staging-db-*` / `db-*` slots), which runs as its own service account (`nearyou-migrate-<env>`). The serving revision runs as `nearyou-api-<env>` (#710), which reads only the slots the service binds and holds no project role, so it can neither read the owner slots nor act as the migrate account (rollout and checks: `07-Operations.md` § Runtime service account of the API). On Supabase this is `postgres`: `supautils` grants policy and trigger management on `realtime.messages` to `postgres` only (V45 needs it), and whichever role migrates holds DDL anyway. It keeps DDL and, on Supabase, `SET session_replication_role`; neither credential nor capability is in a serving container.
 
 ---
 

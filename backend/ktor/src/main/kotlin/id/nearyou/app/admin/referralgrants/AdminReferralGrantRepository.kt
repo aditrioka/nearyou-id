@@ -4,6 +4,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.ratelimit.ReferralGrantActionRateLimiter
 import id.nearyou.app.infra.revenuecatapi.GrantRequest
 import id.nearyou.app.infra.revenuecatapi.GrantResult
+import id.nearyou.app.infra.revenuecatapi.PREMIUM_ENTITLEMENT_ID
 import id.nearyou.app.infra.revenuecatapi.ReferralEntitlementGranter
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -148,7 +149,7 @@ class AdminReferralGrantRepository(
             granter.grant(
                 GrantRequest(
                     appUserId = userId.toString(),
-                    entitlementId = ENTITLEMENT_ID,
+                    entitlementId = PREMIUM_ENTITLEMENT_ID,
                     endTimeMs = end.toEpochMilli(),
                     dedupKey = dedupKey,
                 ),
@@ -305,10 +306,6 @@ class AdminReferralGrantRepository(
         )
 
     companion object {
-        /** RC entitlement id — the same hardcoded id the referral worker grants
-         *  (`ReferralActivityCheckWorker.ENTITLEMENT_ID`). */
-        const val ENTITLEMENT_ID = "premium"
-
         /** Grant window — one week, identical to the worker. */
         const val GRANT_DAYS = 7L
 

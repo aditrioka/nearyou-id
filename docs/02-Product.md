@@ -40,7 +40,7 @@ Losing the Google/Apple account means losing the NearYouID account — by design
 
 **Premium badge** (`content-author-premium-badge`): the star next to a Premium user's name shows on their profile, in the follow lists, username suggestions and chat, and on their posts and replies: every feed and profile card, search results and post detail. It follows the active subscription. During a payment retry the user keeps Premium features but the badge is off everywhere.
 
-**Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar, name, Premium badge, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Pengikut / Mengikuti counts (the post count covers the same visible set the list shows). Below the header:
+**Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar with the actions beside it (own profile: "Edit Profil" and Settings; another user: "Kirim pesan" and "Ikuti"), the name with the Premium star, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Mengikuti / Pengikut counts in one line (the post count covers the same visible set the list shows). Below the header:
 
 - **Postingan** (every profile) — the user's posts, newest first, paginated. Another user's list is gated by the private profile: an effectively-private user's posts are listed only to followers; a non-follower sees the header and "Profil ini privat". Own cards carry "Hapus postingan"; another user's cards carry "Laporkan".
 - **Disukai** (own profile only) — the posts the user liked, most recently liked first, with the same block exclusion and private follower gate as the Postingan list. It is never shown on another user's profile.
@@ -99,7 +99,7 @@ All admin actions:
 
 > **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit. **Invariant (migrated from follow-up #332):** whoever adds a profile read-cache MUST bust it from the privacy-flip worker in the same flip.
 
-When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat `EXPIRATION` or grace elapse):
+When a user with `private_profile_opt_in = TRUE` downgrades to Free (grace elapse, or a RevenueCat `EXPIRATION` that no other Premium period outlasts):
 
 1. Webhook handler sets `users.privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` (idempotent via `COALESCE`; a deadline that passed while the account still read as premium counts as not set)
 2. Inserts a `notifications` row, `type = 'privacy_flip_warning'`, scheduled deadline in `body_data`
@@ -327,9 +327,9 @@ Client B fetches history via REST to resync if needed
 
 ---
 
-## 6. Premium Media Upload (Image, Month 6+) — DESIGN
+## 6. Premium Media Upload (Image, Month 6+) — BUILT, SWITCHED OFF
 
-> **Status: DESIGN entire section.** No code today — no image-upload endpoint, Cloudflare Images / R2 wiring, Vision Safe Search check, CSAM webhook handler, or `image_upload_enabled` flag enforcement. The `:infra:r2` and `:infra:cloudflare-images` modules described in `docs/04-Architecture.md` are unscaffolded.
+> **Status: the code exists and is switched off** by `image_upload_enabled` (default FALSE; `POST /api/v1/images` then answers 403). Built: the upload endpoint, the Cloudflare Images client, the Vision Safe Search check, the quota and the ledger (`premium-image-upload`), the attach button in the app (`mobile-image-attachment`), the admin-triggered `/internal/csam-webhook` handler (`csam-detection`) and the clean-up of unattached images (`orphan-image-cleanup`). Not built: hiding the attach button while the flag is FALSE, the 40/50 soft-warning toast, deleting the image of a hard-deleted post, the Cloudflare Worker that forwards a 451, the inbox parser, and the delivery monitoring below.
 
 ### Feature Flag Gating
 
@@ -337,7 +337,7 @@ Built during Phase 4 (Weeks 14-16), released to users in Month 6. Gated via:
 
 - **Firebase Remote Config flag** `image_upload_enabled` (boolean, default FALSE)
 - Backend (two-step — `premium-image-upload-pipeline`): `POST /api/v1/images` (multipart) uploads → Safe Search → Cloudflare store → returns `{ image_id, delivery_url }`; then `POST /api/v1/posts` accepts the owner-validated `image_id` to attach (bound to the uploader via the `image_uploads` ledger). The `POST /api/v1/images` endpoint rejects 403 if the flag is FALSE
-- Mobile UI: upload button hidden if the flag is FALSE
+- Mobile UI: the attach button stays visible while the flag is FALSE; the upload then answers `image_upload_disabled` and the composer says that images are not available yet
 - Admin Panel toggle to flip the flag (audit-logged)
 - Pre-Month 6 launch rehearsal: enable in the internal QA build variant, dogfood 2 weeks before public enable
 
@@ -449,4 +449,4 @@ Admin receives CF email + reviews in Admin Panel (or CF Worker auto-forwards 451
 | Suspend 7 days | Admin decision | Auto flag | Manual (Oka) | Auto kick session + `suspended_until` set |
 | Permanent ban | Admin decision, last resort | Auto flag | Manual (Oka) | Auto sticky ban |
 
-**Image lifecycle**: hard-deleting a post cascade-deletes its image in the Cloudflare Images API; CSAM-flagged images stay in the archive 90 days (preservation obligation).
+**Image lifecycle**: hard-deleting a post does **not** delete its image in Cloudflare Images yet (`scheduled-retention-cleanup`); CSAM-flagged images stay in the archive 90 days (preservation obligation).

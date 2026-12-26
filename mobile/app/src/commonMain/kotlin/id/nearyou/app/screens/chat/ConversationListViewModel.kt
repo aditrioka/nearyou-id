@@ -48,6 +48,9 @@ internal const val CONVERSATION_SEARCH_MAX: Int = 60
  *
  * `chat-bottom-nav-section` (design D6): [onUnreadConversationCount] hears the shell's Pesan count and re-reads the list
  * when it names unread conversations the loaded rows lack (the docs/11 §2.3 shell-signal rule of `NotificationsViewModel`).
+ *
+ * `tablet-layout` (design D6): beside an open thread there is no return to the list, so [onOpenConversation] re-reads it
+ * instead, and the row of the open conversation is never unread.
  */
 class ConversationListViewModel(
     private val flow: ConversationsFlow,
@@ -81,6 +84,10 @@ class ConversationListViewModel(
     // in flight: that read may predate the new message, so one trailing re-read runs when it settles, if still short.
     private var seenUnreadCount: Int? = null
     private var reReadQueued = false
+
+    // The conversation open beside the list, and a change of it that the read in flight may not hold.
+    private var openConversation: OpenConversation? = null
+    private var changeQueued = false
 
     /**
      * The single screen state (docs/11 §2.2): the pure [conversationListUiState] projection folded into the
@@ -116,8 +123,9 @@ class ConversationListViewModel(
     /** Pull-to-refresh + error-retry both call this — re-fetches page 1 while keeping content mounted. */
     fun reload() {
         if (loadInFlight) return
-        // This read is newer than a queued count report; left queued, the reset below would start it alongside.
+        // This read is newer than a queued report; left queued, the reset below would start it alongside.
         reReadQueued = false
+        changeQueued = false
         loadMoreController.reset()
         load(silent = false)
     }
@@ -158,6 +166,7 @@ class ConversationListViewModel(
         loadJob?.cancel()
         // As in reload(): the reset settles a load-more, which would run a queued plain re-read under the new search.
         reReadQueued = false
+        changeQueued = false
         loadMoreController.reset()
         _isRefreshing.value = false
         _outcome.value = null
@@ -187,6 +196,13 @@ class ConversationListViewModel(
         load(silent = true)
     }
 
+    /** The conversation open beside the list, null without one; a change re-reads the list silently. */
+    fun onOpenConversation(open: OpenConversation?) {
+        if (open == openConversation) return
+        openConversation = open
+        if (readInFlight()) changeQueued = true else load(silent = true)
+    }
+
     /**
      * The shell's Pesan count, forwarded on every Pesan entry and on every change while it is open. The first report is
      * only recorded (the construction load is current). A later one re-reads silently when the count changed AND exceeds
@@ -207,16 +223,18 @@ class ConversationListViewModel(
     private fun readInFlight(): Boolean = loadInFlight || loadMoreController.isLoadingMore.value
 
     private fun runQueuedReRead() {
-        if (!reReadQueued || readInFlight()) return
-        reReadQueued = false
+        if (readInFlight()) return
         // The settled read may already hold the rows the queued count named.
-        if ((seenUnreadCount ?: 0) > loadedUnreadRows()) load(silent = true)
+        val countIsAhead = reReadQueued && (seenUnreadCount ?: 0) > loadedUnreadRows()
+        reReadQueued = false
+        if (changeQueued || countIsAhead) load(silent = true)
     }
 
     // One read at a time (construction, pull, a search, or a silent re-read), so results never land out of order. Only a
     // search replaces a running read.
     private fun load(silent: Boolean) {
         loadInFlight = true
+        changeQueued = false
         clearedDuringLoad.clear()
         if (!silent && !initialLoad.value) _isRefreshing.value = true
         loadJob =
@@ -243,7 +261,8 @@ class ConversationListViewModel(
                     val repeatLoadMore =
                         wasComplete || loadMoreController.isLoadingMore.value || loadMoreController.loadMoreError.value
                     if (repeatLoadMore) loadMoreController.reset()
-                    _outcome.value = if (result is ConversationListOutcome.Loaded) result.zeroed(clearedDuringLoad) else result
+                    val readRows = clearedDuringLoad + listOfNotNull(openConversation?.conversationId)
+                    _outcome.value = if (result is ConversationListOutcome.Loaded) result.zeroed(readRows) else result
                     if (repeatLoadMore) loadMoreController.loadMore()
                 }
                 loadInFlight = false
@@ -273,6 +292,12 @@ class ConversationListViewModel(
         return read
     }
 }
+
+/** The conversation shown beside the list on a wide tablet. [changes] counts up when its row may be out of date. */
+data class OpenConversation(
+    val conversationId: String,
+    val changes: Int,
+)
 
 /** The shared load-more lifecycle over a retained conversation-list [outcome] (this list and the share picker). */
 internal fun conversationsLoadMore(

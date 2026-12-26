@@ -13,7 +13,7 @@ import java.time.Duration
  * 2026-06-11, which names this flag as the first short-TTL candidate). The read goes through
  * a Redis-cached flag read with a **30s** per-flag TTL override (vs the 5-min default), so an
  * emergency flip-to-FALSE propagates within 30s — following the `Layer3ConfigLoader` Redis
- * cache pattern, NOT the uncached `SearchService` path.
+ * cache pattern.
  *
  * **Fail-CLOSED (default FALSE)** on any error or unset value — a launch-gated flag must stay
  * dark unless explicitly TRUE (the opposite of `search_enabled`'s fail-OPEN; design D6).
@@ -37,6 +37,7 @@ class ImageUploadFlagGate(
 
             // Tier 2 — Remote Config. On throw, fail CLOSED (FALSE) WITHOUT caching, so a
             // transient error doesn't pin the feature dark for the full TTL.
+            // (The production adapter does not throw: a failed read is null, so FALSE is cached for 30s.)
             val fetched =
                 try {
                     remoteConfig.getBoolean(FLAG_KEY)

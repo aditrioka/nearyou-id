@@ -258,6 +258,9 @@ class ChatMarkReadReceiptTest : StringSpec({
         val pool = TestDb.runtimePool(maxPoolSize = 4)
         val threads = Executors.newFixedThreadPool(2)
         try {
+            // Open all four one by one before the marks start. HikariCP can lose one of several simultaneous requests for a
+            // new connection (each of its add tasks opens a single one), and nothing is returned here while both marks wait.
+            List(4) { pool.connection }.forEach { it.close() }
             val repository = ChatRepository(pool)
             pool.connection.use { blocker ->
                 // Hold A's row so both marks start before either commits. Without the row lock in mark-read, both would

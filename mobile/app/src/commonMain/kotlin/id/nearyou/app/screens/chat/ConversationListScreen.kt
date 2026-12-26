@@ -1,16 +1,18 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,17 +22,17 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,11 +45,16 @@ import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.LocalTabletWindow
+import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.PinToTopOnPrepend
 import id.nearyou.app.ui.components.PremiumBadgeIcon
+import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
 import id.nearyou.app.ui.components.SearchField
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.app.ui.components.relativeDayTimeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_account_deleted
@@ -63,9 +70,13 @@ import id.nearyou.resources.generated.resources.chat_shared_post_label
 import id.nearyou.resources.generated.resources.chat_unread_count_a11y
 import id.nearyou.resources.generated.resources.chat_unread_count_overflow_a11y
 import id.nearyou.resources.generated.resources.chat_unread_overflow
+import id.nearyou.resources.generated.resources.ic_action_search
+import id.nearyou.resources.generated.resources.ic_chat_bubble
 import id.nearyou.resources.generated.resources.ic_edit_square
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.timeline_session_redirect
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -77,10 +88,10 @@ const val CONVERSATION_LIST_TAG: String = "conversationList"
 /** Test tag on each conversation row — lets the screen test target the open-thread tap. */
 const val CONVERSATION_ROW_TAG: String = "conversationRow"
 
-/** Test tag on the in-body header row (its title and the nav label are both "Pesan"). */
+/** Test tag on the top bar (its title and the nav label are both "Pesan"). */
 const val CONVERSATION_LIST_HEADER_TAG: String = "conversationListHeader"
 
-/** Test tag on a row's trailing last-message time. */
+/** Test tag on a row's last-message time. */
 const val CONVERSATION_ROW_TIME_TAG: String = "conversationRowTime"
 
 /** Test tag on a row's unread-count badge (present only when the row is unread). */
@@ -92,13 +103,16 @@ const val CONVERSATION_LIST_NEW_MESSAGE_TAG: String = "conversationListNewMessag
 /** Room under the last row for the new-message button: its 56dp plus the 16dp margin above and below it. */
 private val NEW_MESSAGE_BUTTON_SPACE = 88.dp
 
+/** The tint of the row whose thread stands beside the list. */
+private const val OPEN_ROW_ALPHA = 0.09f
+
 /** Above this a badge reads [chat_unread_overflow] ("99+"): a row's and the Pesan nav item's. The server caps both at 100. */
 internal const val UNREAD_BADGE_MAX: Int = 99
 
 /**
  * The conversation-list surface (mockup frame 2): the body of the shell's Pesan section (chat-bottom-nav-section), so it
- * declares no Scaffold or app bar and takes no back callback. It leads with an in-body title (the Notifikasi header
- * idiom) and overlays the new-message button at its bottom end, as Home does its composer button. Injects
+ * declares no Scaffold and takes no back callback. It leads with the shared [NearYouTopBar] and overlays the new-message
+ * button at its bottom end, as Home does its composer button. Injects
  * [ConversationsFlow] and observes a `HomeRoute`-scoped [ConversationListViewModel] (its single `uiState` projection +
  * the separate `isRefreshing` flag, mirroring the timelines), so the list and the search survive section switches. A row
  * tap pushes [ChatThreadRoute][id.nearyou.app.screens.routing.ChatThreadRoute] via the hoisted
@@ -111,6 +125,9 @@ internal const val UNREAD_BADGE_MAX: Int = 99
  * `chat-list-preview-search`: a person search over the list, further pages on scroll, and the new-message button
  * ([onNewMessage]). [unreadConversationCount] is the shell's Pesan badge count, forwarded to the ViewModel so a rise
  * re-reads the list (docs/11 §2.3).
+ *
+ * `tablet-layout`: [openConversation] is the thread that stands beside this list; its row is marked and a change of it
+ * re-reads the list. On a tablet the new-message button is the side bar's.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +135,7 @@ fun ConversationListScreen(
     onOpenThread: (ConversationRow) -> Unit,
     onNewMessage: () -> Unit = {},
     unreadConversationCount: Int = 0,
+    openConversation: OpenConversation? = null,
     // The row times' "today". A screen test pins it so "09.12" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -130,22 +148,13 @@ fun ConversationListScreen(
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
     LaunchedEffect(viewModel, unreadConversationCount) { viewModel.onUnreadConversationCount(unreadConversationCount) }
+    LaunchedEffect(viewModel, openConversation) { viewModel.onOpenConversation(openConversation) }
 
     // The shell consumed its padding (bottom bar included), so imePadding lifts the body by the keyboard less that bar.
     Box(modifier = Modifier.fillMaxSize().imePadding()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Frame 2's title without its bell (design D8): the Notifikasi in-body header, title only.
-            Row(
-                // The Notifikasi header's height with its 48dp button, so the title holds still across a section switch.
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .heightIn(min = 48.dp)
-                        .testTag(CONVERSATION_LIST_HEADER_TAG),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(text = stringResource(Res.string.chat_list_title), style = MaterialTheme.typography.titleLarge)
+            NearYouTopBar(modifier = Modifier.testTag(CONVERSATION_LIST_HEADER_TAG)) {
+                TopBarTitle(stringResource(Res.string.chat_list_title))
             }
             SearchField(
                 value = searchText,
@@ -153,16 +162,8 @@ fun ConversationListScreen(
                 onSubmit = viewModel::onSearchSubmit,
                 onClear = { viewModel.onSearchTextChange("") },
                 placeholder = stringResource(Res.string.chat_list_search_hint),
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                // Frame 2's search bar: a pill on surfaceContainerHigh, without the text field's underline.
-                shape = MaterialTheme.shapes.extraLarge,
-                colors =
-                    TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
+                // The field is 4 dp higher than its pill on both sides: 4 dp above the pill and 6 dp below it.
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 2.dp),
             )
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -175,11 +176,16 @@ fun ConversationListScreen(
                     ConversationListUiState.Loading ->
                         ListLoadingState(message = stringResource(Res.string.chat_list_loading), testTag = CONVERSATION_LIST_TAG)
                     ConversationListUiState.Empty ->
-                        ListCenteredMessageState(message = stringResource(Res.string.chat_list_empty), testTag = CONVERSATION_LIST_TAG)
+                        ListCenteredMessageState(
+                            message = stringResource(Res.string.chat_list_empty),
+                            testTag = CONVERSATION_LIST_TAG,
+                            icon = Res.drawable.ic_chat_bubble,
+                        ) { ListStateButton(text = stringResource(Res.string.chat_new_message), onClick = onNewMessage) }
                     is ConversationListUiState.NoMatches ->
                         ListCenteredMessageState(
                             message = stringResource(Res.string.chat_list_no_matches, state.query),
                             testTag = CONVERSATION_LIST_TAG,
+                            icon = Res.drawable.ic_action_search,
                         )
                     ConversationListUiState.Error -> ListErrorState(onRetry = viewModel::reload, testTag = CONVERSATION_LIST_TAG)
                     ConversationListUiState.SessionRedirect ->
@@ -190,6 +196,7 @@ fun ConversationListScreen(
                     is ConversationListUiState.Content ->
                         ConversationRows(
                             rows = state.rows,
+                            openConversationId = openConversation?.conversationId,
                             clock = clock,
                             isLoadingMore = isLoadingMore,
                             loadMoreError = loadMoreError,
@@ -203,14 +210,21 @@ fun ConversationListScreen(
                 }
             }
         }
-        FloatingActionButton(
-            onClick = onNewMessage,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG),
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_edit_square),
-                contentDescription = stringResource(Res.string.chat_new_message),
-            )
+        // On a tablet the side bar has this button.
+        if (!LocalTabletWindow.current) {
+            FloatingActionButton(
+                onClick = onNewMessage,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG),
+                // A circle, like the composer button on Beranda.
+                shape = MaterialTheme.shapes.extraLarge,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_edit_square),
+                    contentDescription = stringResource(Res.string.chat_new_message),
+                )
+            }
         }
     }
 }
@@ -218,6 +232,7 @@ fun ConversationListScreen(
 @Composable
 private fun ConversationRows(
     rows: List<ConversationRow>,
+    openConversationId: String?,
     clock: Clock,
     isLoadingMore: Boolean,
     loadMoreError: Boolean,
@@ -229,13 +244,20 @@ private fun ConversationRows(
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     // A return re-read moves a conversation with a new message to the top: keep it in view.
     PinToTopOnPrepend(listState = listState, firstKey = rows.firstOrNull()?.conversationId)
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(CONVERSATION_LIST_TAG),
         contentPadding = PaddingValues(bottom = NEW_MESSAGE_BUTTON_SPACE),
     ) {
         items(items = rows, key = { it.conversationId }, contentType = { "conversation" }) { row ->
-            ConversationRowItem(row = row, rowTag = CONVERSATION_ROW_TAG, onOpen = { onOpenThread(row) }, clock = clock)
+            ConversationRowItem(
+                row = row,
+                rowTag = CONVERSATION_ROW_TAG,
+                onOpen = { onOpenThread(row) },
+                clock = clock,
+                isOpen = row.conversationId == openConversationId,
+            )
         }
         item(key = "loadMoreFooter", contentType = "footer") {
             LoadMoreFooter(isLoadingMore = isLoadingMore, loadMoreError = loadMoreError, onRetry = onRetryLoadMore)
@@ -244,12 +266,12 @@ private fun ConversationRows(
 }
 
 /**
- * One frame-2 two-line row (12/16 padding, 16dp gaps): the shared [LetterAvatar] (40dp), the partner display
- * name + [PremiumBadgeIcon] over the last-message preview (the `@username` while there is no message), and the
- * trailing last-message time ([relativeDayTimeLabel]). An unread row (`chat-unread-badge`, frame 2) turns the time
- * `primary` + bold, the preview `onSurface` + bold, and adds the count [Badge] under the time. Also the
- * share-to-chat picker's row ([ConversationPickerScreen]), so both lists show the same identity and badge
- * treatment. [clock] is the time label's "today".
+ * One frame-2 row: the 44 dp [LetterAvatar], then two lines. The first has the partner's name, the [PremiumBadgeIcon] and
+ * at its end the last message's time ([relativeDayTimeLabel]); the second has the last-message preview (the `@username`
+ * while there is no message) and at its end the count [Badge]. An unread row (`chat-unread-badge`) turns the time
+ * `primary` and the preview `onSurface` + semibold. Also the share-to-chat picker's row ([ConversationPickerScreen]), so
+ * both lists show the same identity and badge treatment. [clock] is the time label's "today". [isOpen]: its thread stands
+ * beside the list.
  */
 @Composable
 internal fun ConversationRowItem(
@@ -257,6 +279,7 @@ internal fun ConversationRowItem(
     rowTag: String,
     onOpen: () -> Unit,
     clock: Clock = Clock.System,
+    isOpen: Boolean = false,
 ) {
     // The backend COALESCE-masks a shadow-banned / deleted partner to "Akun Dihapus" / akun_dihapus. The mask (or a
     // blank edge value) renders the chat_account_deleted label with no handle or badge beside it.
@@ -274,51 +297,62 @@ internal fun ConversationRowItem(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpen)
+                .then(
+                    if (isOpen) {
+                        Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = OPEN_ROW_ALPHA)).semantics { selected = true }
+                    } else {
+                        Modifier
+                    },
+                ).clickable(onClick = onOpen)
                 .testTag(rowTag)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Decorative, and kept out of the spoken row: VoiceOver gets only the first five text parts of a clickable node
         // (Compose for iOS), and the initials pushed the unread count of a Premium partner to the sixth place.
-        LetterAvatar(displayName = name, username = row.partnerUsername, modifier = Modifier.clearAndSetSemantics {})
+        LetterAvatar(displayName = name, username = row.partnerUsername, modifier = Modifier.size(44.dp).clearAndSetSemantics {})
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (row.partnerIsPremium && !masked) PremiumBadgeIcon()
-            }
-            if (secondLine != null) {
-                Text(
-                    text = secondLine,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (unread) FontWeight.Bold else null,
-                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (row.lastMessageAtIso != null || unread) {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.rowText,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (row.partnerIsPremium && !masked) PremiumBadgeIcon()
+                }
                 row.lastMessageAtIso?.let { iso ->
                     Text(
                         text = relativeDayTimeLabel(iso, clock.now()),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (unread) FontWeight.Bold else null,
+                        style = MaterialTheme.typography.rowMeta,
                         color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                         modifier = Modifier.testTag(CONVERSATION_ROW_TIME_TAG),
                     )
                 }
-                if (unread) UnreadBadge(row.unreadCount)
+            }
+            if (secondLine != null || unread) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = secondLine.orEmpty(),
+                        style = MaterialTheme.typography.rowMeta,
+                        fontWeight = if (unread) FontWeight.SemiBold else null,
+                        color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (unread) UnreadBadge(row.unreadCount)
+                }
             }
         }
     }
@@ -352,11 +386,15 @@ private fun UnreadBadge(count: Int) {
     Badge(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.testTag(CONVERSATION_ROW_UNREAD_TAG).clearAndSetSemantics { contentDescription = description },
+        modifier =
+            Modifier
+                .testTag(CONVERSATION_ROW_UNREAD_TAG)
+                .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                .clearAndSetSemantics { contentDescription = description },
     ) {
-        // Frame 2's .count is 11px w700; the M3 Badge's own labelSmall carries the size, the weight is the frame's.
         Text(
             text = if (overflow) stringResource(Res.string.chat_unread_overflow) else count.toString(),
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
         )
     }

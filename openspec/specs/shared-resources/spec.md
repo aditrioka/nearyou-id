@@ -356,12 +356,12 @@ The repository SHALL contain a Gradle module `:shared:resources` declared in [`s
 
 ### Requirement: Reuse existing Compose Multiplatform material3 pin; remove moko-resources pin
 
-The repository SHALL NOT introduce a new `material3` version pin in [`gradle/libs.versions.toml`](../../../../gradle/libs.versions.toml). The existing pin `material3 = "1.10.0-alpha05"` (`org.jetbrains.compose.material3:material3`, Compose Multiplatform stream) is reused as-is — it already exposes the full `ColorScheme` constructor surface this change requires. The repository SHALL REMOVE the `moko-resources` version pin + library entries + plugin entry that Mobile #2 added (per Mobile #2 `shared-resources-moko-bootstrap` design.md Decision-1-equivalent). The `compose-components-resources` library entry (already pinned via `composeMultiplatform = "1.10.3"` version variable, currently unused) becomes the actively-wired resources library — no new top-level version pin is introduced (the version is inherited from the existing `composeMultiplatform` variable).
+[`gradle/libs.versions.toml`](../../../../gradle/libs.versions.toml) SHALL pin Material 3 only from the Compose Multiplatform stream (`org.jetbrains.compose.material3:material3`): one `material3` version for iOS and common code, and `androidHold-material3` for as long as Android is held on an older Compose (`docs/11-Engineering-Standards.md` § 1). `docs/09-Versions.md` records the versions and why they move; this requirement names none. The repository SHALL REMOVE the `moko-resources` version pin + library entries + plugin entry that Mobile #2 added (per Mobile #2 `shared-resources-moko-bootstrap` design.md Decision-1-equivalent). The `compose-components-resources` library entry (versioned by the `composeMultiplatform` version variable) is the actively-wired resources library — no new top-level version pin is introduced (the version is inherited from the existing `composeMultiplatform` variable).
 
-#### Scenario: Existing material3 pin is preserved untouched
+#### Scenario: Material 3 comes from the Compose Multiplatform stream
 
 - **WHEN** inspecting `gradle/libs.versions.toml`
-- **THEN** the `[versions]` section contains exactly one `material3` entry valued `"1.10.0-alpha05"` (preserved from Mobile #1's shipped state) AND no new `material3-jetpack` / `material3-android` / similar Jetpack-stream variant entry has been added
+- **THEN** the `[versions]` section contains one `material3` entry and at most the `androidHold-material3` entry besides it, both used for `org.jetbrains.compose.material3:material3` AND no `material3-jetpack` / `material3-android` / similar Jetpack-stream variant entry exists
 
 #### Scenario: moko-resources entries are removed from libs.versions.toml
 
@@ -470,12 +470,12 @@ On **Android** the differentiation SHALL be delivered via gradle product-flavor 
 
 ### Requirement: Analytics-consent Bahasa Indonesia strings
 
-The `:shared:resources` module SHALL declare the Bahasa Indonesia UI strings for the analytics-consent onboarding screen in `shared/resources/src/commonMain/composeResources/values/strings.xml`, accessible via `stringResource(Res.string.<name>)`. No earlier (Mobile #2–#7) string SHALL be altered. The three per-category **description** strings SHALL be **byte-identical** to the data-summary copy in [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § "Analytics & Tracking Consent Screen (UU PDP)" (the only consent strings the doc pins verbatim); the title, explainer, labels, CTA, error, and skip strings are new wording consistent with the doc's intent. The set SHALL include:
+The `:shared:resources` module SHALL declare the Bahasa Indonesia UI strings for the analytics-consent onboarding screen in `shared/resources/src/commonMain/composeResources/values/strings.xml`, accessible via `stringResource(Res.string.<name>)`. Their introduction altered no earlier (Mobile #2–#7) string. The three per-category **description** strings SHALL be **byte-identical** to the data-summary copy in [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § "Analytics & Tracking Consent Screen (UU PDP)" (the only consent strings the doc pins verbatim); the title, explainer, labels, CTA, error, and skip strings are new wording consistent with the doc's intent. The set SHALL include:
 
 - `consent_title`: "Privasi & data" (the `ConsentScreen` title)
 - `consent_explainer`: "Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan." (states that the choice is changeable later, per the doc's "Settings page allows the user to change the toggle")
 - `consent_analytics_label`: "Analitik penggunaan" (the Analytics toggle label)
-- `consent_analytics_desc`: "Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)" (**byte-identical** to `docs/03-UX-Design.md`)
+- `consent_analytics_desc`: "Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)" (**byte-identical** to `docs/03-UX-Design.md`). It SHALL NOT call the data anonymous: every event carries the internal account id (`AnalyticsTracker.track(userId)`)
 - `consent_crash_label`: "Laporan crash" (the Crash Reporting toggle label)
 - `consent_crash_desc`: "Laporkan crash otomatis untuk perbaikan bug (Sentry)" (**byte-identical** to `docs/03-UX-Design.md`)
 - `consent_ads_label`: "Personalisasi iklan" (the Ads Personalization toggle label)
@@ -492,11 +492,11 @@ The `:shared:resources` module SHALL declare the Bahasa Indonesia UI strings for
 #### Scenario: The three category descriptions are byte-identical to docs/03-UX-Design.md
 
 - **WHEN** comparing `consent_analytics_desc`, `consent_crash_desc`, and `consent_ads_desc` against the data-summary bullets in `docs/03-UX-Design.md` § "Analytics & Tracking Consent Screen (UU PDP)"
-- **THEN** each string's text is byte-identical to its corresponding documented bullet ("Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)", "Laporkan crash otomatis untuk perbaikan bug (Sentry)", "Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)")
+- **THEN** each string's text is byte-identical to its corresponding documented bullet ("Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)", "Laporkan crash otomatis untuk perbaikan bug (Sentry)", "Iklan dapat disesuaikan dengan minat kamu (Google AdMob UMP)")
 
 #### Scenario: No earlier string is altered
 
-- **WHEN** diffing `strings.xml` against its pre-change state
+- **WHEN** diffing `strings.xml` before and after the change that introduced the consent strings
 - **THEN** the only changes are additions of the `consent_*` keys above; no existing `<string>` entry's name or text is modified or removed
 
 ### Requirement: Home-section feed tab labels are Bahasa Indonesia

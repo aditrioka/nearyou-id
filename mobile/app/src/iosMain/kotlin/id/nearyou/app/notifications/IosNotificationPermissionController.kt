@@ -23,6 +23,8 @@ import kotlin.coroutines.resume
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosNotificationPermissionController : NotificationPermissionController {
+    override val asksWithoutRationale: Boolean = true
+
     override suspend fun status(): NotificationPermissionStatus =
         suspendCancellableCoroutine { cont ->
             UNUserNotificationCenter.currentNotificationCenter().getNotificationSettingsWithCompletionHandler { settings ->

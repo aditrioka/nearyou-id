@@ -91,6 +91,8 @@ private fun ToggleOutcome.toMessage(key: String): Pair<String, HttpStatusCode> =
         ToggleOutcome.Stale -> "Flags changed since this page loaded. Reload and retry. No change made." to HttpStatusCode.OK
         ToggleOutcome.WriteUnavailable ->
             "Writes unavailable — the admin service needs the Remote Config write role. No change made." to HttpStatusCode.OK
+        ToggleOutcome.ReadFailed ->
+            "The current flags could not be read from Remote Config. No change made. Reload and try again." to HttpStatusCode.OK
         ToggleOutcome.Failed -> "Publish failed. Reload the page to see whether the change was made." to HttpStatusCode.OK
     }
 
@@ -112,6 +114,8 @@ private suspend fun ApplicationCall.respondFeatureFlags(
             put("flags", buildFlagRows(state))
             put("lists", buildListRows(state))
             put("writeAvailable", state.writeAvailable)
+            put("canWrite", state.writeAvailable && principal<AdminPrincipal>()?.role in AdminRoleGate.OWNER_ADMIN_ROLES)
+            put("readFailed", state.readFailed)
             state.etag?.let { put("etag", it) }
             put("version", state.version ?: EM_DASH)
             put("thresholdMin", FeatureFlagCatalog.MATCH_THRESHOLD_MIN)
@@ -139,10 +143,17 @@ private fun buildFlagRows(state: FeatureFlagViewState): List<Map<String, Any>> =
             put("displayValue", value ?: EM_DASH)
             when (val kind = def.kind) {
                 FlagKind.Bool -> {
-                    put("kind", "bool")
-                    put("on", value == "true")
-                    // The value to submit when toggling = the opposite of the current state.
-                    put("toggleTo", if (value == "true") "false" else "true")
+                    val on = value?.toBooleanStrictOrNull()
+                    if (on == null) {
+                        // Unset or unknown: neither ON nor OFF (each reader has its own default), so offer both.
+                        put("kind", "enum")
+                        put("enumValues", listOf("true", "false"))
+                    } else {
+                        put("kind", "bool")
+                        put("on", on)
+                        // The value to submit when toggling = the opposite of the current state.
+                        put("toggleTo", (!on).toString())
+                    }
                 }
                 is FlagKind.Enum -> {
                     put("kind", "enum")
@@ -169,7 +180,7 @@ private fun buildListRows(state: FeatureFlagViewState): List<Map<String, Any>> =
         buildMap {
             put("key", def.key)
             put("description", def.description)
-            put("summary", entryCountSummary(state.values[def.key]))
+            put("summary", if (def.key in state.values) entryCountSummary(state.values[def.key]) else EM_DASH)
             WordlistTarget.fromParameterName(def.key)?.let { put("slug", it.slug) }
         }
     }

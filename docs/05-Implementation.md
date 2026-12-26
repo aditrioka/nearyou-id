@@ -33,7 +33,7 @@ Alert (Sentry + Slack admin channel) if: one `sub` subscribes to >50 conversatio
 
 > Mirrors `backend/ktor/src/main/kotlin/id/nearyou/app/auth/routes/`.
 
-Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns a new Ktor JWT and refresh token, not a Supabase JWT. (2) Supabase JWT (every join of a realtime channel; when it expires, the server closes the channel and the app joins again) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Our server refuses the refresh → force re-auth via Google/Apple + attestation. A refusal is a `401` or `403` with our JSON error body and a non-empty string `error.code` (`refresh_token_invalid`, `token_reuse_detected`, `token_revoked`, `account_banned`, or a code the app does not know yet). A `401`/`403` without that body comes from a proxy in front of the server and never ends the session (#677). A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) follows the same rule: with our error body it is terminal and forces re-auth the same way (#595), without it the request fails as a network error. (4) Both expired → path (1), then path (2).
+Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns a new Ktor JWT and refresh token, not a Supabase JWT. (2) Supabase JWT (every join of a realtime channel; when it expires, the server closes the channel and the app joins again) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Our server refuses the refresh → force re-auth via Google/Apple + attestation. A refusal is a `401` or `403` with our JSON error body and a non-empty string `error.code` (`refresh_token_invalid`, `token_reuse_detected`, `token_revoked`, `account_banned`, or a code the app does not know yet). A `401`/`403` without that body comes from a proxy in front of the server and never ends the session (#677). A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) follows the same rule: with our error body it is terminal and forces re-auth the same way (#595), without it the request fails as a network error. A `403 account_banned` on any other request than the logout starts one refresh, whose refusal ends the session and brings the reason (`mobile-auth-signin` § "A ban during use shows its reason on SignInScreen"). (4) Both expired → path (1), then path (2).
 
 Preemptive refresh: on app wake / cold start, if the Ktor JWT expires in <5 min, refresh async non-blocking. The Supabase JWT has no preemptive refresh. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token. A refresh `POST` that fails without a refusal (timeout, IO error, `5xx`, a proxy's `4xx` or `3xx`, an unreadable `2xx`) is retried once immediately with the same refresh token, and if that fails too the session is kept. Only a `429` is not retried. The retry is immediate because the server may already have rotated it (#673: a Cloud Run cold start answered after the client's 15 s timeout, and the replay 22 min later tripped reuse detection). The immediate retry lands inside the overlap window; a later replay would not.
 
@@ -155,7 +155,8 @@ Instant global revocation: JWT carries `token_version`; every authenticated requ
 |----------|--------|---------|
 | Logout single device | Revoke refresh token row (a token first used more than 30 s ago is left as is: it can no longer rotate, and a replay still trips reuse detection) + delete the device's `user_fcm_tokens` row (optional `fcm_token` in the request) | ≤15 min (access token expires naturally — deliberate: no `token_version` bump so other devices stay signed in); pushes to the device stop immediately |
 | Log out of all devices | ONE transaction: delete all refresh tokens + increment token_version + delete ALL `user_fcm_tokens` rows; invalidate cache | Instant (≤5 min cache); all pushes stop immediately |
-| Ban / suspend / delete account | Update flag + increment token_version + delete tokens | Instant |
+| Ban / suspend | Update flag: every request re-reads it, and a refresh is refused (no `token_version` bump, [`06-Security-Privacy.md`](06-Security-Privacy.md) § Suspension vs Ban) | Instant |
+| Delete account | Update flag + increment token_version + delete tokens | Instant |
 | Refresh token reuse detected | Revoke family + increment + force re-auth | Instant |
 | Normal token expire | Rotation | 0 (seamless) |
 
@@ -512,7 +513,7 @@ CREATE INDEX post_likes_user_idx ON post_likes(user_id, created_at DESC);
 CREATE INDEX post_likes_post_idx ON post_likes(post_id, created_at DESC);
 ```
 
-Like counter aggregation reads via `JOIN visible_users` to exclude shadow-banned contributors from the public counter.
+Like counter aggregation reads via `JOIN visible_users` to exclude shadow-banned contributors from the public counter, on `GET /likes/count` and on every post read (§ Public like count).
 
 Rate limit: Free 10/day + 500/hour burst, Premium unlimited + 500/hour burst (see Layer 2 table below).
 
@@ -573,7 +574,7 @@ CREATE INDEX reports_target_idx ON reports(target_type, target_id);
 CREATE INDEX reports_reporter_idx ON reports(reporter_id, created_at DESC);
 ```
 
-- `reporter_id` ON DELETE CASCADE (column is NOT NULL); on user hard-delete, submitted reports cascade — consistent with the Data Export scope matrix + Privacy retention policy (`06-Security-Privacy.md`).
+- `reporter_id` ON DELETE CASCADE (column is NOT NULL); the hard-delete worker keeps the `users` row as a tombstone, so the cascade does not fire and submitted reports stay, without a name (`account-hard-delete-worker` spec).
 - `reviewed_by` ON DELETE SET NULL so admin churn doesn't erase moderation history.
 
 **Auto-hide trigger**: when 3 distinct reporters (accounts >7 days old) report the same `(target_type, target_id)`, the server sets `posts.is_auto_hidden = TRUE` (or `post_replies.is_auto_hidden`) and inserts a `moderation_queue` row. The unique `(reporter_id, target_type, target_id)` prevents the same user inflating the count via repeat reports.
@@ -610,7 +611,7 @@ CREATE INDEX moderation_queue_status_idx ON moderation_queue(status, priority, c
 CREATE INDEX moderation_queue_target_idx ON moderation_queue(target_type, target_id);
 ```
 
-The UNIQUE constraint prevents duplicate queue entries for the same item + trigger combo. Multi-trigger items (e.g., both auto-hide and Perspective API) produce one row per trigger and surface together in the admin UI grouped by `(target_type, target_id)`.
+The UNIQUE constraint prevents duplicate queue entries for the same item + trigger combo. Multi-trigger items (e.g., both auto-hide and the Layer 3 classifier) produce one row per trigger and surface together in the admin UI grouped by `(target_type, target_id)`.
 
 `admin_flag` rows have one writer, the admin flag action `POST /admin/moderation-queue/flag` (`admin-moderation-queue` spec; `ModerationQueueFlagRepository`). It upserts: a pending flag is a no-op, and a resolved flag is reopened in place (status back to `pending`, resolution cleared, `created_at = NOW()`), the same shape as the `username_flagged` writer. The Report Queue's representative-row join skips `admin_flag` rows, which are triaged on the Moderation Queue.
 
@@ -650,7 +651,7 @@ CREATE INDEX notifications_user_all_idx
 
 > **Status: shipped** (`scheduled-retention-cleanup`, 2026-06; no migration — `notifications_user_all_idx` in V10 serves it). The `POST /internal/cleanup` worker runs `DELETE FROM notifications WHERE created_at < NOW() - INTERVAL '90 days'` (type-agnostic — no `type` exempted, not filtered by `read_at`) on a **single daily** schedule (design D2 — all sweeps share one Scheduler job; no separate weekly job).
 
-**Event type catalog** (V10 shipped this; table amended 2026-04-24, PR [#24](https://github.com/aditrioka/nearyou-id/pull/24)): canonical addressing is `(target_type, target_id)` on the outer row — that column pair is what deep-links route to; outer `(target_type='post', target_id=<post_id>)` answers "which post". `body_data` carries only what the outer pair can't supply: excerpts, secondary entity IDs (`reply_id`, since target points at the parent), status strings, timestamps, `reason` for auto-hide copy. Do NOT duplicate `target_id` inside `body_data`. For `chat_message_redacted`, target_id is the redacted message; `conversation_id` names the thread to route to. Two by-id reads resolve the targets the outer pair cannot open directly (`notification-reply-and-redaction-deep-link`): a `reply` target (`post_auto_hidden` on a reply) opens its parent post via `GET /api/v1/replies/{reply_id}/post` (detail scrolls to the reply), and the actor-less `chat_message_redacted` gets its thread partner via `GET /api/v1/conversations/{conversation_id}`. `body_data` carries no actor identity. The `GET /api/v1/notifications` list resolves `actor_username` / `actor_display_name` at read time, in the same SELECT, via `LEFT JOIN visible_users` on `actor_user_id` plus a bidirectional `user_blocks` exclusion between the recipient and the actor (`notification-actor-identity`). So the name follows renames, and it is omitted for a deleted, shadow-banned or blocked actor. A chat notification and its message are visible together (`read-surface-visibility-alignment`): a `chat_message` or `chat_message_redacted` row is part of the recipient's notifications only while the thread shows them the message, by the thread's own sender rule. One shared predicate in `WHERE` (`JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE`) applies this to the list, the unread count, both mark-read endpoints and the data export; nothing is written, so the row returns with its `created_at` and `read_at`. See `V10__notifications.sql` + `NotificationWritePathTest.kt` for shipped shapes.
+**Event type catalog** (V10 shipped this; table amended 2026-04-24, PR [#24](https://github.com/aditrioka/nearyou-id/pull/24)): canonical addressing is `(target_type, target_id)` on the outer row — that column pair is what deep-links route to; outer `(target_type='post', target_id=<post_id>)` answers "which post". `body_data` carries only what the outer pair can't supply: excerpts, secondary entity IDs (`reply_id`, since target points at the parent), status strings, timestamps, `reason` for auto-hide copy. Do NOT duplicate `target_id` inside `body_data`. For `chat_message_redacted`, target_id is the redacted message; `conversation_id` names the thread to route to. Two by-id reads resolve the targets the outer pair cannot open directly (`notification-reply-and-redaction-deep-link`): a `reply` target (`post_auto_hidden` on a reply) opens its parent post via `GET /api/v1/replies/{reply_id}/post` (detail scrolls to the reply), and the actor-less `chat_message_redacted` gets its thread partner via `GET /api/v1/conversations/{conversation_id}`. `body_data` carries no actor identity. The `GET /api/v1/notifications` list resolves `actor_username` / `actor_display_name` at read time, in the same SELECT, via `LEFT JOIN visible_users` on `actor_user_id` plus a bidirectional `user_blocks` exclusion between the recipient and the actor (`notification-actor-identity`). So the name follows renames, and it is omitted for a deleted, shadow-banned or blocked actor. A chat notification and its message are visible together (`read-surface-visibility-alignment`): a `chat_message` or `chat_message_redacted` row is part of the recipient's notifications only while the thread shows them the message, by the thread's own sender rule. One shared predicate in `WHERE` (`JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE`) applies this to the list, the unread count, both mark-read endpoints and the data export; nothing is written, so the row returns with its `created_at` and `read_at`. Once an admin has redacted the message, the list returns the `chat_message` row with `preview` null; a `post_replied` row has `reply_excerpt` null once its reply is deleted, while moderation hides it, and while its actor's name is omitted. The stored `body_data` stays as emitted. See `V10__notifications.sql` + `NotificationWritePathTest.kt` for shipped shapes.
 
 | Type | Trigger | Actor | `target_type` | Body data |
 |------|---------|-------|---------------|-----------|
@@ -750,9 +751,9 @@ CREATE INDEX data_export_requests_user_recent_idx
     ON data_export_requests(user_id, requested_at DESC);
 ```
 
-- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted, best-effort Resend email sent) → `expired` (derived on read once `download_expires_at` passes; persisted, with `r2_object_key` nulled, when the `/internal/cleanup` retention sweep deletes the archive object) | `failed` (gather/upload error after retries; `attempt_count++`).
+- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted; the best-effort Resend email is skipped while the server stores no address) → `expired` (derived on read once `download_expires_at` passes; persisted, with `r2_object_key` nulled, when the `/internal/cleanup` retention sweep deletes the archive object) | `failed` (gather/upload error after retries; `attempt_count++`).
 - **Structural idempotency**: `data_export_requests_one_active_idx` permits only one `pending|processing` row per user — a second enqueue raises a unique-violation the route maps to "return the existing request". A `ready`/`expired`/`failed` row does NOT block a fresh request.
-- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h, and a re-read presigns only the time left in that window; the `/internal/cleanup` retention sweep deletes the export object after the window (no R2 lifecycle rule is relied on).
+- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort (today always skipped, `reason=no_email`: the server stores no email address) and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h, and a re-read presigns only the time left in that window; the `/internal/cleanup` retention sweep deletes the export object after the window (no R2 lifecycle rule is relied on).
 - Both partial-index `WHERE` clauses filter on `status` only — `NOW()`-free (the partial-index invariant).
 
 ---
@@ -900,6 +901,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
@@ -979,6 +981,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
   JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
@@ -1011,6 +1014,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
@@ -1061,6 +1065,8 @@ SELECT p.id,
 
 **Author Premium badge** (`content-author-premium-badge`). Every query above, the profile lists below, the search query, the reply list and insert and the `single-post-read` read project `author_is_premium` from ONE shared fragment, `premiumBadgeSql(alias)` in `infra/supabase/.../PremiumBadgeSql.kt`: `(u.subscription_status = 'premium_active' AND u.deleted_at IS NULL)`. This is the profile's badge rule, not the access rule: a payment retry (`premium_billing_retry`) keeps Premium features but shows no badge anywhere. The alias is always the row that supplies the author's name. In the reply list that is raw `users`, because a shadow-banned viewer has no `visible_users` row and would lose the badge on their own replies, which gives the ban away. The wire key is `authorIsPremium` (`author_is_premium` on replies and search) and is always sent, `false` included.
 
+**Public like count** (`feed-like-count`). Every query above, the profile lists below, the guest feed and the `single-post-read` read project `like_count` from ONE shared constant, `VISIBLE_LIKE_COUNT_SQL` in `infra/supabase/.../PostsTimelineRepository.kt`: `SELECT COUNT(*) FROM post_likes pl JOIN visible_users vu ON vu.id = pl.user_id WHERE pl.post_id =` followed by the post. `GET /likes/count` runs the same constant, so a feed and the endpoint cannot disagree. Likes by shadow-banned and deleted accounts do not count, and the reader's blocks deliberately do not matter: a number that changed per reader would show who blocked whom. The subquery sits in the outer select, so it runs once per returned row, after the page is cut. It is counted at read time; there is no stored counter to keep in step. The cost grows with the likes on the page, so a stored counter is the next step if posts with thousands of likes become normal. The wire key is `like_count` and is always sent, `0` included. Search results and the chat's shared-post copy do not carry it.
+
 **Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
 
 `GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
@@ -1072,6 +1078,7 @@ SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS autho
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
          WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p
   JOIN visible_users u ON u.id = p.author_id
@@ -1092,6 +1099,7 @@ When `:target_id = :viewer_id` the route takes the **own-content path** instead 
 
 ```sql
 SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (/* POST_EDITED_AT_SQL */) AS edited_at
   FROM (
       (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
@@ -1127,7 +1135,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
 
 The profile read's header fields read the same sets: `postCount` = `COUNT(*)` over `visible_posts` for the target (own: raw non-deleted posts); `locationCity` = `NULLIF(city_name, '')` of the newest row in that set, NULL when the target is effectively private and not followed; `joinedAt` = `users.created_at`.
 
-`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or like state. It does carry `authorIsPremium` (§ Author Premium badge, same fragment). The page is the same for every guest and is served from a 5-second in-process copy.
+`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or anyone's like state. It does carry `authorIsPremium` (§ Author Premium badge, same fragment) and `like_count` (§ Public like count, same constant). The page is the same for every guest and is served from a 5-second in-process copy.
 
 ### V11 + V12 Migration History
 
@@ -1515,7 +1523,7 @@ Token / app_version length CHECKs are defense-in-depth against a malformed clien
 
 ## Feature Flags (Firebase Remote Config)
 
-Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
+Server-side fetch via Firebase Admin SDK, cached in Redis: 30 seconds for the flags read through `RemoteConfig` (`RemoteConfigClientAdapter`), 5 minutes for the moderation lists, the threshold and the Layer 3 settings. Google allows 60 template reads per minute per project, so no request path reads it uncached. While Google gives no answer, a flag last read as `false` stays off; every other flag uses the default below.
 
 **Shipped** (Kotlin reference exists in a `*Service.kt`):
 
@@ -1528,7 +1536,7 @@ Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
 **Reserved / DESIGN** (referenced in specs; consumer not yet shipped):
 
 - `image_upload_enabled` (boolean, default FALSE): gate for Month 6 image-upload launch. Read server-side via a Redis-cached flag read with a **30s** per-flag short-TTL override (docs/11 §3.3), fail-closed to FALSE (`premium-image-upload-pipeline`).
-- `premium_image_upload_cap_override` (integer, default 50): daily image-upload cap override (the `premium_like_cap_override` precedent), read uncached; registered in `FeatureFlagCatalog` as an `IntRange`.
+- `premium_image_upload_cap_override` (integer, default 50): daily image-upload cap override (the `premium_like_cap_override` precedent); registered in `FeatureFlagCatalog` as an `IntRange`.
 - `attestation_mode` (enum `enforce` | `warn` | `off`, default `enforce`) + `attestation_bypass_google_ids_sha256` (list): QA bypass
 - `force_update_min_version` (string): force-upgrade floor for the mobile app
 - `perspective_api_enabled` (boolean, default TRUE): kill switch for Layer 3 toxicity classifier. Flag name retains historical "perspective" branding from the original spec; the underlying vendor is now OpenAI Moderation (`omni-moderation-latest`) after Perspective announced sunset end-of-2026.
@@ -1563,9 +1571,9 @@ CREATE INDEX subscription_events_source_idx ON subscription_events(source, event
 
 MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_purchase', 'renewal')`.
 
-### RevenueCat Webhook — DESIGN
+### RevenueCat Webhook
 
-> **Status: DESIGN** (as of 2026-05-07). `POST /internal/revenuecat-webhook` is not mounted; secret slots `revenuecat-webhook-secret` + `revenuecat-webhook-hmac-secret` are reserved. Future proposal will define auth layers (Bearer + HMAC + IP allowlist), idempotency via `subscription_events.revenuecat_event_id` UNIQUE, and the event-handler dispatch table.
+> **Status: shipped** (`POST /internal/revenuecat-webhook`). Authentication, idempotency and what each event does: `openspec/specs/subscription-billing-webhook/spec.md`.
 
 ---
 
@@ -1583,7 +1591,7 @@ MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_p
 
 ## Cache & Rate Limit (Upstash Redis)
 
-Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 5 min. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
+Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 30 s for flags and 5 min for the moderation lists, the threshold and Layer 3. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
 
 ```
 rate:{user:<user_id>}:<action>
@@ -1596,7 +1604,8 @@ rate:area:{geohash:<geohash5>}
 {scope:rate_guest_issue_sustained}:{ip:<hashed-ip>}
 {scope:rate_guest_issue_global}:{global:1}
 stream:conv:{conv:<conversation_id>}
-remote_config:{flag:<flag_name>}
+{scope:remote_config}:{flag:<flag_name>}
+{scope:remote_config}:{last:<flag_name>}            (30 d, `false` while the flag was last read as off)
 geocode:{geocell:<lat2dp>_<lng2dp>}
 ```
 
@@ -1704,9 +1713,9 @@ Max 50 new posts per ~1.1 km **geocell** / rolling 1 h. The cell is the post's `
 
 ---
 
-## CSAM Detection Archive — DESIGN
+## CSAM Detection Archive
 
-> **Status: DESIGN** (as of 2026-05-07). No migration ships `csam_detection_archive`; no Kotlin consumes it. Secret slots `csam-archive-aes-key` + `cf-worker-csam-secret` provisioned. Future proposal will define schema (90-day preservation bypassing cascade-delete, `cf_match_id`/`image_hash` UNIQUE for idempotent dedup), AES-256-encrypted metadata column, trigger paths (admin manual / CF Worker / email poll). See `06-Security-Privacy.md` for Kominfo reporting SOP.
+> **Status: SHIPPED** (capability `csam-detection`, V31). The schema is `V31__csam_detection_archive.sql`: `image_hash` and `cf_match_id` are unique (one row per match), the sensitive metadata is AES-256-GCM encrypted, there is no foreign key to `users` so a row outlives the account, and a row is kept at least 90 days. Only the admin-manual trigger is wired; the Cloudflare Worker (`source = 'cf_worker'`) is not built. See `06-Security-Privacy.md` for Kominfo reporting SOP.
 
 ---
 
@@ -1786,7 +1795,7 @@ WHERE u.deleted_at IS NULL
 **Own-content exception**: a banned user sees their own content normally. The exception is carried at the consuming layer (the views stay viewer-agnostic — views take no parameters):
 
 - **Repository own-content paths** that bypass the views with `WHERE author_id = current_user_id OR viewer_id = current_user_id` (e.g., the profile self read).
-- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `likes/count` — both keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive). The username typeahead goes further and never returns the viewer's own row for anyone, so typing your own handle cannot reveal a ban.
+- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `like_count`, `likes/count` — all keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive). The username typeahead goes further and never returns the viewer's own row for anyone, so typing your own handle cannot reveal a ban.
 
 `RawFromPostsRule` Detekt rule detects raw `FROM posts` / `FROM users` / `FROM post_replies` in business queries (allowed only in the Repository own-content path + admin module).
 

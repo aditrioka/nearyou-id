@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.post
 
+import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.post.EditHistoryOutcome
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
@@ -51,6 +52,22 @@ class EditPostViewModelTest {
         assertEquals("isi baru", vm.uiState.value.editedContent)
         assertEquals(1, fake.editCount)
         assertEquals("isi baru", fake.lastEditContent)
+    }
+
+    // docs/11 § 2.2 must-complete write: leaving the editor clears its ViewModel, but the PATCH still runs to its end.
+    @Test
+    fun aSaveInFlight_completesAfterTheEditorIsClosed() {
+        val gate = CompletableDeferred<Unit>()
+        val fake = FakePostEditFlow(editGate = gate)
+        val vm = EditPostViewModel(fake, "p1", "lama")
+        val store = ViewModelStore().apply { put("editor", vm) }
+        vm.onContentChange("isi baru")
+        vm.submit()
+        store.clear()
+        gate.complete(Unit)
+        scheduler.advanceUntilIdle()
+
+        assertEquals(1, fake.editsCompleted)
     }
 
     @Test

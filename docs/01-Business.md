@@ -121,8 +121,8 @@ March 2026 Google Play fee reform: US/UK/EEA subscription fees become 10% servic
 
 - **Abstraction**: RevenueCat SDK wraps Google Play Billing + StoreKit; free to $2.5k MTR, then 1% of MTR
 - **Webhook authentication (mandatory)**: `Authorization: Bearer <shared_secret>` validated against GCP Secret Manager; `X-RevenueCat-Signature` HMAC-SHA256 if enabled in the RevenueCat Dashboard; signature mismatch → reject + audit-log the attempt
-- **Billing fail handling**: 7-day grace on a 3-state status, schema-enforced via CHECK (constraint: `05-Implementation.md`) — `free` / `premium_active` (normal) / `premium_billing_retry` (`BILLING_ISSUE` webhook received, grace timer running, Premium access REMAINS active); after 7 days or `EXPIRATION` with `BILLING_ERROR` reason → `free`
-- **Cancellation vs expiration**: `CANCELLATION` keeps `premium_active` until the period ends; only `EXPIRATION` flips to `free`
+- **Billing fail handling**: 7-day grace on a 3-state status, schema-enforced via CHECK (constraint: `05-Implementation.md`) — `free` / `premium_active` (normal) / `premium_billing_retry` (`BILLING_ISSUE` webhook received, grace timer running, Premium access REMAINS active); after 7 days or an `EXPIRATION` that ends Premium (next line) → `free`
+- **Cancellation vs expiration**: `CANCELLATION` keeps `premium_active` until the period ends; only `EXPIRATION` flips to `free`, and only when no other period keeps Premium active: the backend asks RevenueCat before it downgrades (a user can have a paid plan and a grant, or two grants, at once)
 - **Privacy flip grace**: downgraded users with a private profile are NOT auto-flipped — push + in-app banner (user-facing): "Private profile akan jadi public dalam 72 jam. Tap untuk Premium ulang atau confirm switch public." Exception: while an account deletion is pending the profile stays private (`02-Product.md` § Privacy Downgrade Flow)
 - **Downgrade**: Premium → Free — Nearby cap reverts to 20km, premium features disabled, private profile flips per the 72h grace above
 
@@ -136,7 +136,7 @@ MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_p
 
 ### Granted Entitlement Stacking (Referral Bonus)
 
-- Active Premium when the grant is processed: EXTEND current period by 1 week (native RevenueCat `GRANT` stacking)
+- Active Premium when the grant is processed: EXTEND current period by 1 week (the grant's end date is set to the current end + 1 week)
 - Not Premium, or previously Premium but lapsed: 1-week trial (lapsed = treated as new)
 - **Invitee cap**: one referral-based grant per invitee, tied to their own registration ticket — rewarded for their own registration only, never again from referring others
 - **Inviter cap**: one referral-based grant per inviter lifetime, unlocked exactly at the confirmed 5th successful referral — no further grants ever (mechanics: § Inviter Reward Gate)
@@ -235,7 +235,7 @@ Stacking and caps for referral grants: § Granted Entitlement Stacking (Referral
 
 ### Analytics Separation
 
-- Webhook `GRANT` → `source = 'referral'`; `INITIAL_PURCHASE` / `RENEWAL` → `source = 'paid'` (event-level, `subscription_events` source field)
+- Webhook promotional grant (`NON_RENEWING_PURCHASE` with store `PROMOTIONAL`; RevenueCat has no `GRANT` event) → `source = 'referral'`; `INITIAL_PURCHASE` / `RENEWAL` → `source = 'paid'` (event-level, `subscription_events` source field)
 - Dashboard MRR/ARR: filter per § Subscription Analytics Integrity
 - Monthly report: both metrics (paid + granted subscribers); referral premium counts in the engagement metric (DAU/MAU), NOT revenue projection
 
@@ -304,7 +304,7 @@ Delivery per MAU (with mitigation): 3 daily sessions × 20 posts viewed/session 
 
 ### Email (Resend) Cost Model
 
-Resend free tier: 3,000 emails/month. Typical usage: data export links, subscription events, admin CSAM alerts.
+Resend free tier: 3,000 emails/month. No email is sent today (`04-Architecture.md` § Transactional Email); planned usage: subscription events, admin CSAM alerts.
 
 | Month | MAU | Emails/month estimate | Resend tier | Cost |
 |-------|-----|----------------------|-------------|------|
@@ -315,7 +315,7 @@ Resend free tier: 3,000 emails/month. Typical usage: data export links, subscrip
 
 ### Cost Breakdown Per Component
 
-> **Re-baseline pending (2026-10-03, Open Decision #36).** This table predates (a) the `08-Roadmap-Risk.md` § Pre-Launch Cloud Run posture (`--cpu=2 --min-instances=1 --no-cpu-throttling` ≈ US$112/month in Jakarta Tier 2, instance-based — vs the 50k–300k Rp rows below that assumed scale-to-zero), (b) Supabase PITR being a US$100/month add-on rather than included, (c) the Android-first release (no Apple Developer fee until the apple-paid lane), (d) Upstash's Fixed plans and Amplitude's event-based free tier. Official prices as of 2026-10-03 and a 500-user → 10k-MAU projection are in `dev/audits/2026-10-03-architecture-review/REPORT.md` § 9; this table is rewritten when the production-spend decision is taken.
+> **Re-baseline pending (2026-10-03, Open Decision #36).** This table predates (a) the `08-Roadmap-Risk.md` § Pre-Launch Cloud Run posture (`--cpu=2 --min-instances=1 --no-cpu-throttling` ≈ US$112/month in `asia-southeast1` (Singapore), Tier 2, instance-based — vs the 50k–300k Rp rows below that assumed scale-to-zero), (b) Supabase PITR being a US$100/month add-on rather than included, (c) the Android-first release (no Apple Developer fee until the apple-paid lane), (d) Upstash's Fixed plans and Amplitude's event-based free tier. Official prices as of 2026-10-03 and a 500-user → 10k-MAU projection are in `dev/audits/2026-10-03-architecture-review/REPORT.md` § 9; this table is rewritten when the production-spend decision is taken.
 
 | Component | Month 1-3 | Month 6 | Month 12 | Month 18 | Month 24 |
 |----------|-----------|---------|----------|----------|----------|

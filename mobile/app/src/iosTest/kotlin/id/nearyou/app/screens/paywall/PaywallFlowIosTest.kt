@@ -1,5 +1,8 @@
 package id.nearyou.app.screens.paywall
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +17,7 @@ import id.nearyou.app.infra.revenuecat.PaywallPackage
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.revenuecat.PurchaseResult
+import id.nearyou.app.infra.revenuecat.RestoreResult
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
@@ -31,6 +35,9 @@ private const val TITLE = "NearYouID Premium"
 private const val UNAVAILABLE_TITLE = "Premium belum tersedia"
 private const val SUBHEAD_CHAT_CAP = "Kirim pesan tanpa batas" // cap-upsell-parity: paywall_subhead_chat_cap
 private const val SUBHEAD_TIMELINE_CAP = "Baca timeline tanpa batas" // #516: paywall_subhead_timeline_cap
+private const val RESTORE = "Pulihkan pembelian"
+private const val TERMS = "Ketentuan Layanan"
+private const val PRIVACY = "Kebijakan Privasi"
 private const val PENDING = "Pembayaran sedang diproses. Premium aktif setelah pembayaran dikonfirmasi."
 
 /**
@@ -48,8 +55,10 @@ class PaywallFlowIosTest {
         offerings: OfferingsResult,
         purchaseResult: PurchaseResult = PurchaseResult.Success(entitlementActive = true),
         premiumActive: Boolean = false,
+        restoreResult: RestoreResult = RestoreResult.NOTHING_TO_RESTORE,
     ): PremiumEntitlementSession {
         val fake = FakePurchaseController(offerings = offerings, purchaseResult = purchaseResult, premiumActive = premiumActive)
+        fake.restoreResult = restoreResult
         val session = PremiumEntitlementSession(MutableSelfUserId("u-1"), fake)
         startFlowTestKoin(
             module {
@@ -103,6 +112,68 @@ class PaywallFlowIosTest {
         }
     }
 
+    // paywall-restore-purchases: a restored subscription confirms on screen, publishes the signal and returns.
+    @Test
+    fun restoredSubscription_showsItAndReturnsOnContinue() {
+        val session = installKoin(loadedOfferings(), restoreResult = RestoreResult.RESTORED)
+        runComposeUiTest {
+            var completed = 0
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}, onPurchaseComplete = { completed++ })
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(RESTORE).performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Lanjut").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini.").assertExists()
+            assertTrue(session.purchaseConfirmed.value)
+            onNodeWithText("Lanjut").performClick()
+            waitForIdle()
+            assertEquals(1, completed)
+        }
+    }
+
+    // mobile-paywall § "Nothing to restore": the text names the store of the device.
+    @Test
+    fun nothingToRestore_namesTheAppStore() {
+        val session = installKoin(loadedOfferings())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } } }
+            waitForIdle()
+            onNodeWithText(RESTORE).performScrollTo().performClick()
+            val message = "Tidak ada langganan Premium aktif di akun App Store kamu."
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(session.purchaseConfirmed.value)
+        }
+    }
+
+    // mobile-paywall § "Each link opens its own page".
+    @Test
+    fun eachLegalLink_opensItsOwnPage() {
+        installKoin(loadedOfferings())
+        val opened = mutableListOf<String>()
+        val recorder =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalUriHandler provides recorder) {
+                    KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(TERMS).performScrollTo().performClick()
+            onNodeWithText(PRIVACY).performScrollTo().performClick()
+        }
+        assertEquals(listOf("https://nearyou.id/ketentuan-layanan", "https://nearyou.id/kebijakan-privasi"), opened)
+    }
+
     private fun loadedOfferings(): OfferingsResult.Loaded =
         OfferingsResult.Loaded(
             listOf(
@@ -131,6 +202,9 @@ class PaywallFlowIosTest {
             waitForIdle()
             onNodeWithText(TITLE).assertExists()
             onNodeWithTag(PAYWALL_CTA_TAG).assertExists()
+            // mobile-paywall § "The sentence names the store of the device".
+            onNodeWithText("Rp29.000 per bulan, diperpanjang otomatis sampai kamu batalkan di App Store.").assertExists()
+            assertTrue(onAllNodesWithText("Google Play", substring = true).fetchSemanticsNodes().isEmpty())
         }
     }
 
@@ -142,6 +216,23 @@ class PaywallFlowIosTest {
             waitForIdle()
             onNodeWithTag(PAYWALL_UNCONFIGURED_TAG).assertExists()
             onNodeWithText(UNAVAILABLE_TITLE).assertExists()
+            // mobile-paywall § "An iOS build without a key offers no restore".
+            onNodeWithText(RESTORE).assertDoesNotExist()
+            // mobile-paywall § "Nothing to buy, no links".
+            onNodeWithText(TERMS).assertDoesNotExist()
+            onNodeWithText(PRIVACY).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedOfferings_showTheConnectionErrorAndNotUnavailable() {
+        installKoin(OfferingsResult.Failed)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PaywallScreen(entry = PaywallEntry.LIKE_CAP, onClose = {}) } } }
+            waitForIdle()
+            onNodeWithTag(PAYWALL_LOAD_FAILED_TAG).assertExists()
+            onNodeWithText("Coba lagi").assertExists()
+            onNodeWithText(UNAVAILABLE_TITLE).assertDoesNotExist()
         }
     }
 

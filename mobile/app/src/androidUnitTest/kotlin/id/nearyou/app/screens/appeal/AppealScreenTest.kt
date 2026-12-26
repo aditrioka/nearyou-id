@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -423,7 +424,7 @@ class AppealScreenTest {
             onNodeWithTag(SIGNIN_APPEAL_TAG).performClick()
             waitForIdle()
             onNodeWithText(INTRO).assertExists()
-            onNodeWithTag(APPEAL_BACK_TAG).performClick()
+            onNodeWithContentDescription("Kembali").performClick()
             waitForIdle()
             onNodeWithText(ERR_SUSPENDED).assertExists()
             onNodeWithTag(SIGNIN_APPEAL_TAG).assertExists()

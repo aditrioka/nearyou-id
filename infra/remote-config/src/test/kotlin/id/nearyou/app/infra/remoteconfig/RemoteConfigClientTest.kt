@@ -143,12 +143,12 @@ class RemoteConfigClientTest : StringSpec({
         client.fetchBoolean("any").shouldBeNull()
     }
 
-    "ConfigSource exception is caught at the source layer; client treats result as null" {
-        // The FirebaseServerConfigSource catches all SDK throwables and returns null,
-        // so by contract callers never see exceptions. We simulate the post-catch null
-        // here; the actual catch behavior is tested in the production binding.
-        val client = FirebaseRemoteConfigClient(ConfigSource { null })
+    "a source that cannot be read is null for every fetch method, never an exception" {
+        val client = FirebaseRemoteConfigClient(ConfigSource { error("no answer") })
         client.fetchStringList("any").shouldBeNull()
+        client.fetchInt("any").shouldBeNull()
+        client.fetchDouble("any").shouldBeNull()
+        client.fetchBoolean("any").shouldBeNull()
     }
 
     "Whitespace-trimmed integer parses" {
@@ -243,7 +243,7 @@ class RemoteConfigClientTest : StringSpec({
         error.loggableMessage().shouldBeNull()
     }
 
-    "fetchRawString returns null for a parse error and does not quote it in the log" {
+    "fetchRawString throws for a parse error and does not quote it in the log" {
         val failing =
             object : HttpTransport() {
                 override fun buildRequest(
@@ -255,7 +255,9 @@ class RemoteConfigClientTest : StringSpec({
         val logged = ListAppender<ILoggingEvent>().apply { start() }
         logger.addAppender(logged)
         try {
-            FirebaseServerConfigSource(stubFirebaseApp("test-failing-transport", failing)).fetchRawString("p").shouldBeNull()
+            shouldThrow<SerializationException> {
+                FirebaseServerConfigSource(stubFirebaseApp("test-failing-transport", failing)).fetchRawString("p")
+            }
         } finally {
             logger.detachAppender(logged)
         }

@@ -51,7 +51,9 @@ interface RemoteConfigClient {
 
 /**
  * Lower-level abstraction: returns the raw configured string for a parameter, or
- * `null` if the parameter is unset / unreachable / SDK error. Tests substitute a
+ * `null` if the parameter is unset. Throws when the source cannot be read, so that a
+ * decorator can tell "not set" from "no answer"; [FirebaseRemoteConfigClient] turns the
+ * throw into `null` for its callers. Tests substitute a
  * fake (`ConfigSource { name -> map[name] }`); production binding is
  * [FirebaseServerConfigSource] which evaluates the Firebase Server template.
  *
@@ -67,7 +69,7 @@ fun interface ConfigSource {
 /**
  * Production [ConfigSource] backed by Firebase Remote Config Server template.
  * Encapsulates the `FirebaseRemoteConfig.getInstance(firebaseApp).getServerTemplate(...)`
- * + `evaluate()` round-trip; never throws (returns null on any error).
+ * + `evaluate()` round-trip; logs and rethrows any error.
  *
  * Why server template (not client template):
  *  - Backend service per Firebase's official guidance — see Scenario "Server
@@ -113,7 +115,7 @@ class FirebaseServerConfigSource(private val firebaseApp: FirebaseApp) : ConfigS
                 t.javaClass.simpleName,
                 t.loggableMessage() ?: "(no message)",
             )
-            null
+            throw t
         }
     }
 
@@ -160,8 +162,8 @@ class FirebaseServerConfigSource(private val firebaseApp: FirebaseApp) : ConfigS
  *  - String-list parameter is set but does not parse as a JSON array of strings.
  *  - Integer parameter is set but does not parse as `Int`.
  *  - Boolean parameter is set but is not the case-insensitive literal `"true"` / `"false"`.
- *  - Any [Throwable] from the SDK (network, auth, IO) — caught + logged WARN inside
- *    [FirebaseServerConfigSource]; null returned.
+ *  - Any [Throwable] from the SDK (network, auth, IO) — logged WARN inside
+ *    [FirebaseServerConfigSource], caught here; null returned.
  *
  * The class never throws; production callers' fallback ladders depend on `null`-on-failure
  * semantics.
@@ -171,23 +173,25 @@ class FirebaseRemoteConfigClient(
 ) : RemoteConfigClient {
     private val log = LoggerFactory.getLogger(FirebaseRemoteConfigClient::class.java)
 
+    private fun rawOrNull(parameterName: String): String? = runCatching { configSource.fetchRawString(parameterName) }.getOrNull()
+
     override fun fetchStringList(parameterName: String): List<String>? {
-        val raw = configSource.fetchRawString(parameterName) ?: return null
+        val raw = rawOrNull(parameterName) ?: return null
         return parseStringList(raw, parameterName)
     }
 
     override fun fetchInt(parameterName: String): Int? {
-        val raw = configSource.fetchRawString(parameterName) ?: return null
+        val raw = rawOrNull(parameterName) ?: return null
         return raw.trim().toIntOrNull()
     }
 
     override fun fetchDouble(parameterName: String): Double? {
-        val raw = configSource.fetchRawString(parameterName) ?: return null
+        val raw = rawOrNull(parameterName) ?: return null
         return raw.trim().toDoubleOrNull()
     }
 
     override fun fetchBoolean(parameterName: String): Boolean? {
-        val raw = configSource.fetchRawString(parameterName) ?: return null
+        val raw = rawOrNull(parameterName) ?: return null
         return parseBoolean(raw)
     }
 
@@ -233,8 +237,13 @@ class FirebaseRemoteConfigClient(
  * Throws [RemoteConfigInitException] if the service account JSON is empty or
  * unparseable; production callers should fail-fast on this exception so Cloud Run
  * health-check pipeline rejects the deploy.
+ *
+ * [decorate] wraps the Firebase source; this module has no Redis, so the backend passes its own.
  */
-fun firebaseRemoteConfigClient(secretJson: String): RemoteConfigClient {
+fun firebaseRemoteConfigClient(
+    secretJson: String,
+    decorate: (ConfigSource) -> ConfigSource,
+): RemoteConfigClient {
     val firebaseApp = FirebaseAdminInitForRemoteConfig.initialize(secretJson)
-    return FirebaseRemoteConfigClient(FirebaseServerConfigSource(firebaseApp))
+    return FirebaseRemoteConfigClient(decorate(FirebaseServerConfigSource(firebaseApp)))
 }

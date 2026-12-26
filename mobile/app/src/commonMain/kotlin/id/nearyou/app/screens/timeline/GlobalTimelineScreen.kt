@@ -1,6 +1,6 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -15,6 +15,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -29,6 +30,7 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.components.feedArea
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
@@ -114,6 +116,7 @@ fun GlobalTimelineScreen(
     val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val postChanges = koinInject<PostChanges>()
     val viewModel =
         viewModel {
             GlobalTimelineViewModel(
@@ -123,6 +126,7 @@ fun GlobalTimelineScreen(
                 selfUserIdProvider,
                 blockSubmitter,
                 postDeleteRepository,
+                postChanges,
                 chatFlow,
             )
         }
@@ -270,7 +274,12 @@ private fun GlobalTimelineContent(
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize(),
+        modifier =
+            Modifier.feedArea(
+                showsPosts =
+                    uiState is GlobalTimelineUiState.WithPosts ||
+                        uiState == GlobalTimelineUiState.Loading || uiState == GlobalTimelineUiState.Empty,
+            ),
     ) {
         // mobile-admob-ads-foundation — shared ad controller (config fetch + UMP gate once/session) → the
         // placement frequency (null = no ads) + native-ad slot.
@@ -295,7 +304,7 @@ private fun GlobalTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = GLOBAL_TIMELINE_LIST_TAG,
                 )
-            is GlobalTimelineUiState.Content ->
+            is GlobalTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -310,29 +319,8 @@ private fun GlobalTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = GLOBAL_TIMELINE_LIST_TAG,
                     cardTag = GLOBAL_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                    deleteActionOf = deleteActionOf,
-                )
-            is GlobalTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = GLOBAL_TIMELINE_LIST_TAG,
-                    cardTag = GLOBAL_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    isRefreshing = isRefreshing,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is GlobalTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
@@ -362,7 +350,7 @@ private fun GlobalTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,
             onDeleteConfirm = onDeleteConfirm,
@@ -386,6 +374,7 @@ internal fun GlobalTimelinePost.toCardModel(): PostCardModel =
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
     )

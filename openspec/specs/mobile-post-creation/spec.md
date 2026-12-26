@@ -1,31 +1,60 @@
 # mobile-post-creation Specification
 
 ## Purpose
-The mobile content-creation surface in `:mobile:app` — the first authoring screen and the write half of the core loop. `PostCreationScreen` (a composable opened by a home-surface FAB) renders a Material 3 composer (multiline content field, a live Unicode-code-point `N/280` counter, a "Posting" CTA, an outcome-driven error banner) under `NearYouTheme`, calls the shipped `POST /api/v1/posts` through a status+`error.code`-driven `CreatePostRepository` / `CreatePostFlow` seam, and acquires the post coordinate from the already-shipped `LocationProvider` at submit time — **permission-gated** via the shipped `LocationPermissionController` so the un-guarded platform provider is never called under a denied permission (device-location-only; no map, no manual pin). PII discipline is enforced: the post-body coordinate is never logged (logging is never widened past `LogLevel.HEADERS`) and the echoed actual `latitude`/`longitude` are never rendered. Every UI string is sourced via `:shared:resources` `Res.string.*`. The Bearer token and 401 refresh are owned by the shipped `HttpClient` `Auth` plugin (never reimplemented here). This mirrors the layering of `mobile-nearby-timeline` + `mobile-age-gate` + `mobile-auth-signin`.
+The mobile content-creation surface in `:mobile:app` — the first authoring screen and the write half of the core loop. `PostCreationScreen` (a composable opened by a home-surface FAB) renders a Material 3 composer (a content field that takes the focus on entry, one bar above the keyboard with the privacy note, the image action, the location label and a live Unicode-code-point `N/280` counter, a "Posting" CTA, an outcome-driven error banner, a question before a draft is lost) under `NearYouTheme`, calls the shipped `POST /api/v1/posts` through a status+`error.code`-driven `CreatePostRepository` / `CreatePostFlow` seam, and acquires the post coordinate from the already-shipped `LocationProvider` at submit time — **permission-gated** via the shipped `LocationPermissionController` so the un-guarded platform provider is never called under a denied permission (device-location-only; no map, no manual pin). PII discipline is enforced: the post-body coordinate is never logged (logging is never widened past `LogLevel.HEADERS`) and the echoed actual `latitude`/`longitude` are never rendered. Every UI string is sourced via `:shared:resources` `Res.string.*`. The Bearer token and 401 refresh are owned by the shipped `HttpClient` `Auth` plugin (never reimplemented here). This mirrors the layering of `mobile-nearby-timeline` + `mobile-age-gate` + `mobile-auth-signin`.
 ## Requirements
 ### Requirement: PostCreationScreen renders the composer surface
 
-The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/PostCreationScreen.kt`), mapped from the `PostCreationRoute` `NavKey` by the `entryProvider`, that renders the post composer. The screen SHALL display: (a) a top-bar/title via `stringResource(Res.string.post_create_title)`; (b) a multiline content input field whose placeholder is `stringResource(Res.string.post_create_content_placeholder)`; (c) a live character counter via `stringResource(Res.string.post_create_char_counter)` formatted with the current Unicode-code-point count, positioned at the **bottom composer bar, right-aligned** (mockup frame 6 placement, per `mobile-mockup-visual-conformance`); (d) a "Posting" CTA via `stringResource(Res.string.cta_post)` that is disabled while the content is empty/over-limit/in-flight **or while an image upload is in flight** (per `mobile-image-attachment`); (e) the loading / success / per-error states per the § "Screen state mapping" requirement; (f) a **location chip** below the content field styled with the `NearYouColors` reserved-purpose location tokens — `locationPinContainer` container, `onLocationPinContainer` label, `ic_post_location` glyph tinted `locationPin` (mockup frame 6 `.chip.loc`) — whose label is the static `stringResource(Res.string.post_create_location_chip)`; the chip MUST NOT render the device coordinate, a reverse-geocoded city, or any location-derived value (the composer has no geocoding capability and the PII discipline forbids rendering the actual coordinate); (g) a **privacy note** below the chip rendering `ic_privacy_shield` (tinted the `NearYouColors` `success` token) + `stringResource(Res.string.post_create_privacy_note)` in small (12sp-scale) `onSurfaceVariant` text — the UU-PDP location-fuzzing transparency surface (mockup frame 6 `.privacy-note`). The screen SHALL render a **Premium image-attach affordance** (the mockup frame 6 image button, now activated) whose gating, picker, upload, and preview/remove mechanics are governed by the `mobile-image-attachment` capability — Premium viewers reach the picker; Free viewers reach the upsell. No hardcoded UI string literals SHALL appear in the screen source. The screen SHALL render under `NearYouTheme` (light/dark).
+The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/PostCreationScreen.kt`), mapped from the `PostCreationRoute` `NavKey` by the `entryProvider`, that renders the post composer. The layout SHALL follow mockup frame 6. From top to bottom:
 
-#### Scenario: Initial render shows title, placeholder, zero counter, disabled CTA
+- **(a) The shared 48 dp top bar** without a visible title: the close ✕ at the left, and at the right the "Posting" CTA (`stringResource(Res.string.cta_post)`) as a filled pill. The CTA is disabled while the content is blank, over the limit or in flight, **or while an image upload is in flight** (per `mobile-image-attachment`). Screen readers SHALL hear `stringResource(Res.string.post_create_title)` as the name of the screen.
+- **(b) The viewer's own avatar and a multiline content field** beside it, without a box, in 18/26 text, with the placeholder `stringResource(Res.string.post_create_content_placeholder)`. The field SHALL take the focus once, when the composer opens, so the keyboard opens by itself. Coming back from the paywall does not take it again. With a screen reader on, the field SHALL take the focus one second after the screen opens, so the name of the screen is said first.
+- **(c) The attached image and the error of a failed submit**, below the text in the scrolling part (§ "Screen state mapping covers loading, success, and each error, all copy via stringResource"). A new error SHALL be scrolled into view.
+- **(d) A bar directly above the keyboard**, with a 1 dp line on top, holding two rows:
+  - the **privacy note**: `ic_privacy_shield` (tinted the `NearYouColors` `success` token) + `stringResource(Res.string.post_create_privacy_note)` in 13/18 `onSurfaceVariant` text, the UU-PDP location-fuzzing transparency surface;
+  - the **image action** (gating, picker, upload and preview are governed by `mobile-image-attachment`), the **location label** — `ic_post_location` tinted `locationPin` + the static `stringResource(Res.string.post_create_location_chip)` — and, at the right end, the live **counter** `stringResource(Res.string.post_create_char_counter)` formatted with the current Unicode-code-point count, with a ring that fills up to the limit. Over the limit both are in the `error` color. The ring is decorative for screen readers.
+
+The location label MUST NOT render the device coordinate, a reverse-geocoded city, or any location-derived value (the composer has no geocoding capability and the PII discipline forbids rendering the actual coordinate). At large text the two rows SHALL wrap instead of cutting something off.
+
+No hardcoded UI string literals SHALL appear in the screen source. The screen SHALL render under `NearYouTheme` (light/dark).
+
+#### Scenario: Initial render shows the placeholder, a zero counter and a disabled CTA
 
 - **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` with a `FakeCreatePostFlow` and no text entered
-- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_create_title)` AND a field showing the `post_create_content_placeholder` text AND a counter node reflecting a count of `0` AND the "Posting" CTA is present in a disabled state
+- **THEN** the rendered tree contains a field showing the `post_create_content_placeholder` text AND a counter node reflecting a count of `0` AND the "Posting" CTA in a disabled state AND no visible title, while the screen is announced as `stringResource(Res.string.post_create_title)`
 
-#### Scenario: Location chip and privacy note are rendered with static copy only
+#### Scenario: The field has the focus on entry
+
+- **WHEN** the composer opens
+- **THEN** the content field is focused without a tap
+
+#### Scenario: A screen reader says the name of the composer first
+
+- **GIVEN** a screen reader is on
+- **WHEN** the composer opens
+- **THEN** the content field has no focus after 0.9 seconds AND has it after 1.2 seconds
+
+#### Scenario: The bar stays complete at 200% text
+
+- **GIVEN** a font scale of 2.0
+- **WHEN** the composer renders
+- **THEN** the privacy note, the image action, the location label and the counter are all fully inside the screen
+
+#### Scenario: Location label and privacy note are rendered with static copy only
 
 - **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` with a `FakeCreatePostFlow`
-- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_create_location_chip)` AND a node whose text matches `stringResource(Res.string.post_create_privacy_note)` AND no node renders a numeric coordinate or city name (the chip label and note are static catalog strings)
+- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_create_location_chip)` AND a node whose text matches `stringResource(Res.string.post_create_privacy_note)` AND no node renders a numeric coordinate or city name (the label and the note are static catalog strings)
 
-#### Scenario: Counter renders in the bottom composer bar
+#### Scenario: The tools stand in one bar at the bottom
 
-- **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` and reads the layout bounds of the counter node and the privacy-note node (the last content element above the bottom bar)
-- **THEN** the counter node's top edge is at or below the privacy note's bottom edge (the counter sits in the pinned bottom composer bar, below ALL scrollable content — strictly stronger than below-the-field, which the pre-change layout also satisfied) — asserted via Robolectric bounds comparison (the `AppShellScreenTest` bounds-math idiom)
+- **WHEN** the composer renders and the layout bounds are read
+- **THEN** the privacy note is below the content field AND the image action, the location label and the counter stand below the note, on one line, in this order from left to right
 
-#### Scenario: A Premium image-attach affordance is rendered
+#### Scenario: A new error is scrolled into view
 
-- **WHEN** a test composes the `PostCreationScreen` composable under `NearYouTheme` with a Premium viewer
-- **THEN** the rendered tree contains an image-attach affordance (the activated mockup frame 6 image button), whose picker/upload/gating behavior is asserted by the `mobile-image-attachment` capability tests (this requirement only pins that the composer surfaces the affordance, replacing the prior no-attachment-toolbar negative guard)
+- **GIVEN** a draft so long, at text scale 2.0, that the end of the scrolling part is not visible
+- **WHEN** a submit ends in a network error
+- **THEN** the error text and its retry control are displayed
 
 #### Scenario: No hardcoded UI strings in PostCreationScreen source
 
@@ -34,7 +63,7 @@ The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/s
 
 ### Requirement: A home-surface FAB opens the composer; existing routing and the Nearby screen are unchanged
 
-`HomeScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/home/HomeScreen.kt`) SHALL render a single **icon-only** `FloatingActionButton` at the **home (tab-host) level** that, when activated, appends `PostCreationRoute` to the **root** navigation back stack (above `HomeRoute`, so the composer overlays the entire surface including the `NavigationBar`). The FAB SHALL display a Material **icon** (per `mobile-design-system` § "Material 3 icons are the canonical navigation and action affordance") with a `contentDescription` sourced via `stringResource(Res.string.cta_post)`, and SHALL NOT display a visible text label — it is a `FloatingActionButton`, NOT an `ExtendedFloatingActionButton`. The FAB MUST NOT be hosted by a nested `Scaffold` inside `HomeScreen` (the single inset-owning `Scaffold` is the app section shell's, per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"). `HomeScreen` SHALL host the Nearby/Following/Global **tab host** as its body (per the `mobile-home-tab-host` capability + the `mobile-nearby-timeline` § "HomeScreen hosts NearbyTimelineScreen" requirement); the Nearby feed is rendered as the Nearby tab's content. The authenticated path SHALL continue to route to `HomeRoute` (the `mobile-auth-signin` routing **target** is unchanged). The FAB is shared across all three tabs (one composer affordance), is not duplicated per tab, and pushes onto the root back stack only. `NearbyTimelineScreen` SHALL remain **navigation-free** — it holds no back-stack reference; the FAB + root-back-stack append live at the home (tab-host) level. `NearbyTimelineScreen` MAY receive a hoisted `onSeeGlobal` lambda (the empty-state "lihat Global" tab-switch CTA from `mobile-nearby-timeline`), which is host-level tab state, NOT a back-stack reference — so the navigation-free property is preserved.
+`HomeScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/home/HomeScreen.kt`) SHALL render a single **icon-only** `FloatingActionButton` at the **home (tab-host) level** that, when activated, appends `PostCreationRoute` to the **root** navigation back stack (above `HomeRoute`, so the composer overlays the entire surface including the `NavigationBar`). On a tablet window the button of the side bar opens the composer instead, and `HomeScreen` SHALL render no FAB (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet"). The FAB SHALL display a Material **icon** (per `mobile-design-system` § "Material 3 icons are the canonical navigation and action affordance") with a `contentDescription` sourced via `stringResource(Res.string.cta_post)`, and SHALL NOT display a visible text label — it is a `FloatingActionButton`, NOT an `ExtendedFloatingActionButton`. The FAB MUST NOT be hosted by a nested `Scaffold` inside `HomeScreen` (the single inset-owning `Scaffold` is the app section shell's, per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"). `HomeScreen` SHALL host the Nearby/Following/Global **tab host** as its body (per the `mobile-home-tab-host` capability + the `mobile-nearby-timeline` § "HomeScreen hosts NearbyTimelineScreen" requirement); the Nearby feed is rendered as the Nearby tab's content. The authenticated path SHALL continue to route to `HomeRoute` (the `mobile-auth-signin` routing **target** is unchanged). The FAB is shared across all three tabs (one composer affordance), is not duplicated per tab, and pushes onto the root back stack only. `NearbyTimelineScreen` SHALL remain **navigation-free** — it holds no back-stack reference; the FAB + root-back-stack append live at the home (tab-host) level. `NearbyTimelineScreen` MAY receive a hoisted `onSeeGlobal` lambda (the empty-state "lihat Global" tab-switch CTA from `mobile-nearby-timeline`), which is host-level tab state, NOT a back-stack reference — so the navigation-free property is preserved.
 
 #### Scenario: HomeScreen renders an icon-only compose FAB that pushes the composer onto the root stack
 
@@ -50,6 +79,11 @@ The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/s
 
 - **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/timeline/NearbyTimelineScreen.kt`
 - **THEN** `NearbyTimelineScreen` holds no back-stack reference and contains no FAB; the FAB + back-stack append live at the home (tab-host) level. Any navigation it triggers is via a hoisted lambda (`onSeeGlobal` tab switch) — a host-level tab-state callback, NOT a back-stack push/pop
+
+#### Scenario: The side bar's button takes the place of the FAB on a tablet
+
+- **WHEN** Beranda is shown in a tablet window
+- **THEN** exactly one node is described as `stringResource(Res.string.cta_post)`, in the side bar, AND activating it appends `PostCreationRoute` to the root back stack
 
 ### Requirement: Create request targets POST /api/v1/posts with the device coordinate
 
@@ -204,7 +238,8 @@ The mobile app SHALL model the screen state as a Compose-free `PostCreationUiSta
 
 The screen SHALL render the projected state with all copy via `stringResource`:
 - **Loading** (`inFlight`) → the CTA shows `stringResource(Res.string.post_create_loading)` and is disabled.
-- **Success** → the screen removes its own entry from the back stack (`backStack.removeLastOrNull()`, the Nav3 equivalent of pop) to return to the home surface; no coordinate is rendered.
+- **Success** → the screen removes its own entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface; no coordinate is rendered.
+A **banner** is a text in the `error` color below the content field, in the scrolling part of the screen.
 - **ContentEmpty** → a banner with `stringResource(Res.string.post_create_error_empty)`.
 - **ContentTooLong** → a banner with `stringResource(Res.string.post_create_error_too_long)`.
 - **LocationOutOfBounds** → a banner with `stringResource(Res.string.post_create_error_location)`.
@@ -254,7 +289,7 @@ The screen SHALL render the projected state with all copy via `stringResource`:
 #### Scenario: Success pops back to the home surface
 - **GIVEN** a `FakeCreatePostFlow` returning `Success`
 - **WHEN** the composer submits successfully within a `NavDisplay` over a test back stack (or with a recording pop callback)
-- **THEN** the composer's entry is removed from the back stack (`backStack.removeLastOrNull()`) and the home surface becomes current again
+- **THEN** the composer's entry is removed from the back stack (`backStack.close(PostCreationRoute)`) and the home surface becomes current again
 
 ### Requirement: Post location is automatic-only (device-acquired); no manual selection
 
@@ -291,7 +326,7 @@ The post coordinate travels in the `POST /api/v1/posts` request **body**. This c
 
 ### Requirement: New Bahasa Indonesia composer strings are declared in :shared:resources
 
-The change SHALL add the composer strings to `shared/resources/src/commonMain/composeResources/values/strings.xml` and reference each via the generated `Res.string.*` accessor (the CMP Resources codegen emits an accessor only for a declared `<string>`, so a missing key fails to compile). The composer key set owned by this requirement SHALL be (12 total): `post_create_title`, `post_create_content_placeholder`, `post_create_char_counter` (declared `formatted="true"`, taking the integer count), `cta_post`, `post_create_loading`, `post_create_error_empty`, `post_create_error_too_long`, `post_create_error_location`, `post_create_error_moderated`, `post_create_location_unavailable`, and — added by `mobile-mockup-visual-conformance` — `post_create_location_chip` (value `"Lokasi saat ini"`, the composer chip's static label) and `post_create_privacy_note` (value `"Lokasi kamu disamarkan sebelum tampil ke pengguna lain"`, the UU-PDP fuzzing-transparency note. It states no distance: 5 km is the smallest distance the app displays, per the `distance-rendering` spec, and not how far a location is moved, which is the 50–500 m envelope of the `coordinate-jitter` spec). (The composer's daily-cap dialog body `post_create_cap_upsell` is owned by § "Screen state mapping" and the `mobile-cap-upsell-dialog` capability, not this set. The former drift key `post_create_error_rate_limited` — the inline rate-limit banner the cap dialog replaced — is removed from the catalog.) The `post_create_error_moderated` copy MUST use the canonical backend rejection wording from `openspec/specs/post-creation/spec.md` § "Verdict.Reject" — `"Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."` — which is generic and contains no moderation keyword. `PostCreationScreen` SHALL reference every composer accessor (its use sites are the compile-time pin). `SharedStringsCatalogTest` SHALL keep the catalog 1:1 without a hand-maintained list: it parses the declared `<string>` keys from `strings.xml` and asserts they equal the generated `Res.allStringResources` key set (a duplicated name already fails the CMP resource build), so a change that adds or removes a key needs no test edit.
+The change SHALL add the composer strings to `shared/resources/src/commonMain/composeResources/values/strings.xml` and reference each via the generated `Res.string.*` accessor (the CMP Resources codegen emits an accessor only for a declared `<string>`, so a missing key fails to compile). The composer key set owned by this requirement SHALL be (16 total): `post_create_title`, `post_create_content_placeholder`, `post_create_char_counter` (declared `formatted="true"`, taking the integer count), `cta_post`, `post_create_loading`, `post_create_error_empty`, `post_create_error_too_long`, `post_create_error_location`, `post_create_error_moderated`, `post_create_location_unavailable`, and — added by `mobile-mockup-visual-conformance` — `post_create_location_chip` (value `"Lokasi saat ini"`, the static location label) and `post_create_privacy_note` (value `"Lokasi kamu disamarkan sebelum tampil ke pengguna lain"`, the UU-PDP fuzzing-transparency note. It states no distance: 5 km is the smallest distance the app displays, per the `distance-rendering` spec, and not how far a location is moved, which is the 50–500 m envelope of the `coordinate-jitter` spec), and — added by `flat-post-screens` for the question before a draft is lost — `post_create_discard_title` (`"Buang postingan ini?"`), `post_create_discard_body` (`"Tulisanmu belum diposting dan akan hilang."`), `post_create_discard_confirm` (`"Buang"`) and `post_create_discard_keep` (`"Lanjut menulis"`). (The composer's daily-cap dialog body `post_create_cap_upsell` is owned by § "Screen state mapping" and the `mobile-cap-upsell-dialog` capability, not this set. The former drift key `post_create_error_rate_limited` — the inline rate-limit banner the cap dialog replaced — is removed from the catalog.) The `post_create_error_moderated` copy MUST use the canonical backend rejection wording from `openspec/specs/post-creation/spec.md` § "Verdict.Reject" — `"Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."` — which is generic and contains no moderation keyword. `PostCreationScreen` SHALL reference every composer accessor (its use sites are the compile-time pin). `SharedStringsCatalogTest` SHALL keep the catalog 1:1 without a hand-maintained list: it parses the declared `<string>` keys from `strings.xml` and asserts they equal the generated `Res.allStringResources` key set (a duplicated name already fails the CMP resource build), so a change that adds or removes a key needs no test edit.
 
 #### Scenario: All composer string keys are declared and accessible
 
@@ -314,12 +349,12 @@ The change SHALL add the composer strings to `shared/resources/src/commonMain/co
 
 ### Requirement: Test coverage for the screen, projection, and networking
 
-The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/src/androidUnitTest/...`) covering initial render (title, placeholder, `0/280`, disabled CTA), the location chip + privacy note presence (static catalog copy, no coordinate/city), the counter's bottom-bar placement (bounds comparison per the § "Counter renders in the bottom composer bar" scenario), the absence of an attachment toolbar, typing enabling the CTA, a 281-code-point string disabling the CTA, each error-banner state via a `FakeCreatePostFlow`, and the success→pop behavior — added to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) a commonTest `PostCreationUiStateTest` for the pure projection (incl. the code-point counting and the over-limit gate); (3) MockEngine-backed `PostCreationApiClient` / `CreatePostRepository` tests verifying the endpoint path, the bare-`latitude`/`longitude` body shape, 201→`Success`, each 400 `error.code`→outcome, the unknown-400 diagnostic, 5xx/IO→`NetworkError`, and `LocationUnavailableException`→`PositionUnavailable` (no POST issued).
+The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/src/androidUnitTest/...`) covering initial render (placeholder, `0/280`, disabled CTA, focus), the location label + privacy note presence (static catalog copy, no coordinate/city), the order of the bottom bar (bounds comparison per the "The tools stand in one bar at the bottom" scenario), the question before a draft is lost, typing enabling the CTA, a 281-code-point string disabling the CTA, each error-banner state via a `FakeCreatePostFlow`, and the success→pop behavior — added to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) a commonTest `PostCreationUiStateTest` for the pure projection (incl. the code-point counting and the over-limit gate); (3) MockEngine-backed `PostCreationApiClient` / `CreatePostRepository` tests verifying the endpoint path, the bare-`latitude`/`longitude` body shape, 201→`Success`, each 400 `error.code`→outcome, the unknown-400 diagnostic, 5xx/IO→`NetworkError`, and `LocationUnavailableException`→`PositionUnavailable` (no POST issued).
 
 #### Scenario: Test classes exist and are discoverable
 
 - **WHEN** running `./gradlew :mobile:app:testDevDebugUnitTest` (the module is flavored; the unflavored `testDebugUnitTest` task does not exist)
-- **THEN** `PostCreationScreenTest`, `PostCreationUiStateTest`, and the `PostCreationApiClient`/`CreatePostRepository` MockEngine tests are discovered AND each documented state / mapping corresponds to at least one `@Test` (including the chip + privacy-note render coverage and the counter bounds assertion)
+- **THEN** `PostCreationScreenTest`, `PostCreationUiStateTest`, and the `PostCreationApiClient`/`CreatePostRepository` MockEngine tests are discovered AND each documented state / mapping corresponds to at least one `@Test` (including the location label + privacy-note render coverage and the bottom bar's bounds assertion)
 
 #### Scenario: Screen test is excluded from the Release variant
 
@@ -328,7 +363,7 @@ The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/s
 
 ### Requirement: Successful post returns to Home and refreshes the Nearby and Global feeds
 
-On a `Success` outcome the composer SHALL invoke its hoisted `onPostCreated()` callback. `appEntryProvider` SHALL then (a) raise a one-shot post-created signal and (b) remove the composer entry from the back stack (`backStack.removeLastOrNull()`, the Nav3 equivalent of pop) to return to the home surface.
+On a `Success` outcome the composer's ViewModel SHALL invoke the hoisted `onPosted()` callback, and `appEntryProvider` SHALL then raise a one-shot post-created signal. After that the composer SHALL invoke its hoisted `onPostCreated()` callback, and `appEntryProvider` SHALL remove the composer entry from the back stack (`backStack.close(PostCreationRoute)`) to return to the home surface.
 
 The `HomeRoute` entry SHALL consume that signal into a **feed reload key**. The key is an integer counter held with `rememberSaveable` inside the `HomeRoute` entry, so it is saved and restored together with the HomeRoute-scoped feed ViewModels across a configuration change. The entry SHALL pass the key down `AppShellScreen` → `HomeScreen` to the Nearby and Global feed screens.
 
@@ -337,6 +372,8 @@ The `HomeRoute` entry SHALL consume that signal into a **feed reload key**. The 
 The Following feed SHALL NOT be refreshed by a post. The viewer's own posts never appear in Following, because self-follow is impossible (`following-timeline` § "Following carries NO own-content self-arm").
 
 The composer screen SHALL stay feed-agnostic: it references no timeline type and no reload trigger. The signal SHALL be state hoisted through the entry provider. It SHALL NOT be a `Channel`/`SharedFlow`/singleton event bus, a Nav3 result, or a `NavKey` parameter. Leaving the composer without a successful post (back / close) SHALL NOT change the key.
+
+A post that is on its way when the composer closes SHALL still be sent (§ "Leaving the composer asks before a draft is lost"). The composer's screen stops reading its state as soon as it starts to close, so `onPostCreated()` can no longer be reached. `onPosted()` SHALL therefore come from the ViewModel itself, for every `Success`: with the composer open, sliding away or gone. It is the only place that raises the signal, so one post reloads the feeds once. The ViewModel SHALL use the callback of the current composition, also when a rotation came between the submit and the answer. A post that fails SHALL NOT change the key.
 
 #### Scenario: A successful post re-fetches the Nearby feed on return
 
@@ -349,6 +386,24 @@ The composer screen SHALL stay feed-agnostic: it references no timeline type and
 - **GIVEN** the real `appEntryProvider` hosting `HomeRoute` with the Nearby feed loaded once (fetch count 1)
 - **WHEN** the composer is opened and then popped without a successful post
 - **THEN** the Nearby first-page fetch count stays 1
+
+#### Scenario: A post that arrives after the composer closed refreshes the feeds
+
+- **GIVEN** the real `appEntryProvider` with the Nearby feed loaded once (fetch count 1), and a post submitted in the composer without an answer yet
+- **WHEN** the composer is closed AND the server then accepts the post
+- **THEN** the fetch count stays 1 until the answer AND becomes 2 after it
+
+#### Scenario: A post that arrives while the composer slides away refreshes the feeds
+
+- **GIVEN** the real `appEntryProvider` with the Nearby feed loaded once (fetch count 1), and a post submitted in the composer without an answer yet
+- **WHEN** the close ✕ is tapped AND the server accepts the post while the composer is still sliding away
+- **THEN** the fetch count becomes 2, and not more
+
+#### Scenario: A post that arrives after a rotation reaches the current screen
+
+- **GIVEN** a submitted post without an answer yet, and a rotation that composed the screen again over the same ViewModel
+- **WHEN** the server accepts the post
+- **THEN** the `onPosted` of the new composition is called once AND the one of the old composition is not
 
 #### Scenario: A feed ViewModel records its first key and reloads only on a change
 
@@ -371,5 +426,74 @@ The composer screen SHALL stay feed-agnostic: it references no timeline type and
 #### Scenario: The reload key is hoisted saveable state, not an event bus
 
 - **WHEN** inspecting `AppEntryProvider.kt`, `PostCreationScreen.kt` and the feed ViewModels
-- **THEN** the `HomeRoute` entry holds the key with `rememberSaveable` AND `onPostCreated` raises the provider's one-shot signal before popping AND `PostCreationScreen.kt` references no `NearbyTimeline` / `GlobalTimeline` type, no `reload`, and no `ResultEventBus` AND no `Channel` / `SharedFlow` is introduced for the signal
+- **THEN** the `HomeRoute` entry holds the key with `rememberSaveable` AND `onPosted` raises the provider's one-shot signal AND `onPostCreated` pops the composer AND `PostCreationScreen.kt` references no `NearbyTimeline` / `GlobalTimeline` type, no `reload`, and no `ResultEventBus` AND no `Channel` / `SharedFlow` is introduced for the signal
+
+### Requirement: Leaving the composer asks before a draft is lost
+
+When the content field holds text that is not blank, leaving the composer SHALL first ask. The close ✕, the system back button and the back gesture SHALL then open a dialog instead of closing the composer: the title `stringResource(Res.string.post_create_discard_title)` ("Buang postingan ini?"), the text `stringResource(Res.string.post_create_discard_body)`, and two buttons of full width below each other:
+
+- `stringResource(Res.string.post_create_discard_confirm)` ("Buang"), filled in the `error` color, closes the composer. No post is sent and the feeds do not reload.
+- `stringResource(Res.string.post_create_discard_keep)` ("Lanjut menulis"), outlined, closes the dialog. The text stays as it was. A tap outside and system back on the dialog do the same.
+
+Without such text, the composer SHALL close at once, also when an image is attached, and the back gesture SHALL keep its normal preview. While a post is in flight it SHALL also close at once, because the server may already have the text, and the post SHALL still be sent: closing the composer does not cancel it. An image upload is different. It SHALL stop with the composer, because without a post nobody would see the image. A successful post SHALL never ask. The question SHALL take system back only while `PostCreationRoute` is the last entry of the root back stack.
+
+#### Scenario: Closing with a draft asks first
+
+- **GIVEN** the composer with the text "halo"
+- **WHEN** the close ✕ is tapped
+- **THEN** the dialog is shown AND the composer is still open
+
+#### Scenario: System back with a draft asks first
+
+- **GIVEN** the composer with the text "halo" on the root back stack
+- **WHEN** system back is pressed
+- **THEN** the dialog is shown AND the back stack is unchanged
+
+#### Scenario: Throwing the draft away closes the composer
+
+- **GIVEN** the dialog over a draft
+- **WHEN** "Buang" is tapped
+- **THEN** the composer closes AND no post is submitted AND the feeds do not reload
+
+#### Scenario: Going on keeps the text
+
+- **GIVEN** the dialog over the draft "halo"
+- **WHEN** "Lanjut menulis" is tapped
+- **THEN** the dialog is gone AND the content field still contains "halo"
+
+#### Scenario: Without text there is nothing to ask
+
+- **GIVEN** the composer with an empty field, and again with spaces only
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the composer closes without a dialog
+
+#### Scenario: A posted draft does not ask
+
+- **GIVEN** the composer with the text "halo"
+- **WHEN** it is submitted and the server accepts it
+- **THEN** the composer closes without a dialog
+
+#### Scenario: A post in flight does not ask
+
+- **GIVEN** the composer with the text "halo", submitted, and no answer from the server yet
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the composer closes without a dialog
+
+#### Scenario: System back over the composer is not the composer's
+
+- **GIVEN** the composer with the text "halo" AND it is not the last entry of the root back stack
+- **WHEN** system back is pressed
+- **THEN** the composer does not take it AND no dialog is shown
+
+#### Scenario: A post on its way survives closing the composer
+
+- **GIVEN** a submitted post without an answer from the server yet
+- **WHEN** the composer closes, so its ViewModel is cleared, AND the server then answers
+- **THEN** the submit ran to its end AND `onPosted` was called once when the server accepted the post, and not at all when it failed
+
+#### Scenario: An image upload stops with the composer
+
+- **GIVEN** an image upload in flight
+- **WHEN** the composer closes, so its ViewModel is cleared
+- **THEN** the upload is cancelled
 

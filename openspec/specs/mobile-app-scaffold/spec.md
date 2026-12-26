@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the cross-cutting structure of the `:mobile:app` Compose Multiplatform application: a single shared `App()` composable in commonMain, a Material 3 theming root that follows the system dark-mode preference, a typed navigation host (Navigation 3) with a placeholder start destination (`HomeScreen`), a Koin DI initializer that is idempotent across Android Activity recreations + iOS Swift `iOSApp.init()` re-entries, and the iOS two-layer bridge (Swift `iOSApp` → `ContentView` → Kotlin `MainViewController()` → KMP `App()`). The capability's negative requirement explicitly forbids the scaffold from introducing networking, authentication, FCM token registration, hardcoded API base URLs, ad-hoc HTTP usage, backend or infra module dependencies, or any feature behavior — those concerns ship in subsequent mobile changes per [`openspec/project.md`](../../project.md) § Mobile + Admin Scaffolding Priority (Mobile #2 / #2.5 Resources scaffolding — Moko initially via [PR #116](https://github.com/aditrioka/nearyou-id/pull/116), swapped to Compose Multiplatform Resources via [PR #119](https://github.com/aditrioka/nearyou-id/pull/119); #3 Google Sign-In, #4 age gate, #5 first product screen, and beyond).
+Defines the cross-cutting structure of the `:mobile:app` Compose Multiplatform application: a single shared `App()` composable in commonMain, a Material 3 theming root that follows the system dark-mode preference, a typed navigation host (Navigation 3) with a placeholder start destination (`HomeScreen`), one 600 dp column for every page in a tablet window, a Koin DI initializer that is idempotent across Android Activity recreations + iOS Swift `iOSApp.init()` re-entries, and the iOS two-layer bridge (Swift `iOSApp` → `ContentView` → Kotlin `MainViewController()` → KMP `App()`). The capability's negative requirement explicitly forbids the scaffold from introducing networking, authentication, FCM token registration, hardcoded API base URLs, ad-hoc HTTP usage, backend or infra module dependencies, or any feature behavior — those concerns ship in subsequent mobile changes per [`openspec/project.md`](../../project.md) § Mobile + Admin Scaffolding Priority (Mobile #2 / #2.5 Resources scaffolding — Moko initially via [PR #116](https://github.com/aditrioka/nearyou-id/pull/116), swapped to Compose Multiplatform Resources via [PR #119](https://github.com/aditrioka/nearyou-id/pull/119); #3 Google Sign-In, #4 age gate, #5 first product screen, and beyond).
 
 See [`docs/04-Architecture.md`](../../../docs/04-Architecture.md) § Mobile Status for the current shipped scaffold shape and [`docs/03-UX-Design.md`](../../../docs/03-UX-Design.md) for the user-facing flows that subsequent mobile changes will implement on this foundation.
 ## Requirements
@@ -63,9 +63,21 @@ The `App()` composable SHALL wrap its content in a `MaterialTheme` whose active 
 - **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/theme/NearYouTheme.kt`
 - **THEN** the file contains NO references to `lightColorScheme(` or `darkColorScheme(` (the vanilla Material 3 default-color constructors) — both schemes are sourced exclusively from `NearYouColorScheme` in `:shared:resources`
 
+### Requirement: A page closes only itself
+
+Every pushed page SHALL close with `backStack.close(route)`: it removes that page only while it is on top and another entry lies below it. A back arrow or close button stays pressable while its page animates away, and a save can finish after its page closed; neither SHALL remove the page below, and none SHALL empty the back stack, which closes the app.
+
+#### Scenario: Quick presses on a back arrow
+- **WHEN** the back arrow of a pushed page, such as Pengaturan, is pressed four times before the page has left the screen
+- **THEN** the page it was opened from is shown AND its entry is still on the back stack
+
+#### Scenario: A save finishes after its page closed
+- **WHEN** a page asks to close and another page is on top
+- **THEN** the back stack does not change
+
 ### Requirement: Typed navigation host with start destination
 
-The `App()` composable SHALL host **Navigation 3** (`org.jetbrains.androidx.navigation3`, declared in `design.md`) configured with a developer-owned back stack seeded with a start-destination route. The navigation host SHALL be a `NavDisplay` rendering a `rememberNavBackStack`, where each destination is a typed **`NavKey`** entity mapped to its screen composable by an `entryProvider` — routes are typed entities, not stringly-typed paths. Navigation SHALL be expressed as back-stack list operations (add to push, `removeLastOrNull()` to pop, a `replaceAll(key)` extension to clear-and-set across auth boundaries); no Voyager `Navigator` / `Screen` / `LocalNavigator` API SHALL remain in mobile sources. Adding a new screen in a subsequent change SHALL NOT require restructuring the navigation host wiring beyond declaring the new screen's `NavKey` and adding one `entry<…>` mapping to the `entryProvider`.
+The `App()` composable SHALL host **Navigation 3** (`org.jetbrains.androidx.navigation3`, declared in `design.md`) configured with a developer-owned back stack seeded with a start-destination route. The navigation host SHALL be a `NavDisplay` rendering a `rememberNavBackStack`, where each destination is a typed **`NavKey`** entity mapped to its screen composable by an `entryProvider` — routes are typed entities, not stringly-typed paths. Navigation SHALL be expressed as back-stack list operations (add to push, `close(route)` to pop a page, a `replaceAll(key)` extension to clear-and-set across auth boundaries); no Voyager `Navigator` / `Screen` / `LocalNavigator` API SHALL remain in mobile sources. Adding a new screen in a subsequent change SHALL NOT require restructuring the navigation host wiring beyond declaring the new screen's `NavKey` and adding one `entry<…>` mapping to the `entryProvider`.
 
 #### Scenario: Start destination renders on app launch
 
@@ -194,11 +206,87 @@ The `NavDisplay` SHALL include, in its `entryDecorators` (in this order), `remem
 
 #### Scenario: NavDisplay wires both entry decorators
 
-- **WHEN** inspecting the `NavDisplay` declaration in `mobile/app/src/commonMain/kotlin/id/nearyou/app/App.kt`
+- **WHEN** inspecting the `NavDisplay` declaration in `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/AppNavHost.kt`, which `App()` calls
 - **THEN** its `entryDecorators` list includes `rememberSaveableStateHolderNavEntryDecorator()` AND `rememberViewModelStoreNavEntryDecorator()`
 
 #### Scenario: The per-entry ViewModel-store artifact is declared
 
 - **WHEN** inspecting the version catalog (`gradle/libs.versions.toml`) and `mobile/app/build.gradle.kts`
 - **THEN** the `org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-navigation3` dependency is declared (pinned to the project's `androidx-lifecycle` version) and added to the `:mobile:app` `commonMain` dependencies
+
+### Requirement: Screens open and close with a short directional motion
+
+`NavDisplay` SHALL use the app's own transitions instead of its 700 ms default:
+
+- **Open** (a screen is pushed): the new screen slides in from the right edge over 250 ms. The screen below stays in place and is dimmed lightly.
+- **Close** (a screen is popped): the top screen slides out to the right over 220 ms, and the dimming of the screen below goes away.
+- **Predictive back**: the same movement as Close, driven by the finger; a cancelled gesture puts the screen back.
+- **The whole stack changes** (`replaceAll`: sign-in, sign-out, an expired session): a fade of 200 ms, because this is no step to the side.
+
+In a tablet window (§ "A tablet window shows pages in one column") a page SHALL NOT slide: a pushed page fades in over the old one in 200 ms, a popped page fades out in 200 ms, and predictive back drives that fade. The side bar and the page below SHALL stay in place.
+
+Where the system asks for less motion (Android "Remove animations", iOS "Reduce Motion"), the change SHALL be immediate. The transitions SHALL be defined once, in `screens/routing`, and no entry SHALL bring its own.
+
+#### Scenario: Push and pop take their written time
+- **GIVEN** the app's `NavDisplay` transitions over a test back stack and a test clock
+- **WHEN** a screen is pushed
+- **THEN** half way it stands between the right edge and its place while the old screen is still drawn at its own place AND after 250 ms only the new screen is composed
+- **AND WHEN** it is popped **THEN** after 220 ms only the old screen is composed
+
+#### Scenario: A new root fades
+- **WHEN** the stack is replaced by another root
+- **THEN** the new screen is never drawn at a sideways offset AND after 200 ms only it is composed
+
+#### Scenario: A tablet fades
+- **GIVEN** a tablet window
+- **WHEN** a page is pushed and popped again
+- **THEN** neither page is ever drawn at a sideways offset AND each change is done after 200 ms
+
+### Requirement: A tablet window shows pages in one column
+
+A window SHALL count as a **tablet window** when its width and its height are both at least 600 dp. The app SHALL decide this from the size of its own window, in one place, and SHALL follow a change of that size (rotation, split screen, a resized window) without losing the open page or its state.
+
+In a tablet window every page SHALL stand in a column of at most 600 dp in the middle of the space beside the side bar (`mobile-home-tab-host` § "A side bar replaces the bottom bar on a tablet"), or in the middle of the window where there is no side bar. The pages of a signed-in user and of the guest home SHALL have a 1 dp line on both sides of the column, from below the status bar to the bottom edge. The space beside the column SHALL have the surface color. A bottom sheet SHALL be as wide as the column and in line with it. A page SHALL NOT need code of its own for this. Pesan with two columns (`mobile-chat`) is the only page that uses the whole width.
+
+In any other window, a phone in landscape included, pages SHALL use the full width as before.
+
+#### Scenario: A page stands in the middle of a tablet
+
+- **GIVEN** a signed-in user in a window of 1280 x 800 dp
+- **WHEN** Beranda is shown, and then a post is opened
+- **THEN** both pages are 600 dp wide and start at 380 dp: 80 dp of side bar, then the middle of the remaining 1200 dp
+
+#### Scenario: An upright tablet uses the same column
+
+- **GIVEN** a window of 800 x 1280 dp
+- **THEN** Beranda is 600 dp wide and starts at 140 dp
+
+#### Scenario: A sheet stands in line with the page
+
+- **GIVEN** Beranda in a window of 1280 x 800 dp
+- **WHEN** the radius sheet is opened
+- **THEN** the sheet is 600 dp wide and starts at 380 dp, like the page
+
+#### Scenario: A sheet in the narrowest tablet window is not cut off
+
+- **GIVEN** Beranda in a window of 600 x 960 dp
+- **WHEN** the radius sheet is opened
+- **THEN** the sheet is 520 dp wide and starts at 80 dp, like the page
+
+#### Scenario: Pages without a session have the column too
+
+- **GIVEN** a window of 1280 x 800 dp and no session
+- **WHEN** the sign-in page is shown
+- **THEN** it is 600 dp wide, in the middle of the window, without lines and without a side bar
+
+#### Scenario: A phone keeps its layout
+
+- **GIVEN** a window of 411 x 914 dp, and one of 914 x 411 dp
+- **THEN** pages are as wide as the window AND no side bar is shown
+
+#### Scenario: A resized window keeps the page
+
+- **GIVEN** an open post with a typed reply in a tablet window
+- **WHEN** the window becomes 400 dp wide and then wide again
+- **THEN** the post is still open AND the typed reply is still there
 

@@ -43,7 +43,6 @@ val navSavedStateConfiguration: SavedStateConfiguration =
                     subclass(NewMessageRoute::class, NewMessageRoute.serializer())
                     subclass(ChatThreadRoute::class, ChatThreadRoute.serializer())
                     subclass(ConversationPickerRoute::class, ConversationPickerRoute.serializer())
-                    subclass(SearchRoute::class, SearchRoute.serializer())
                     subclass(PaywallRoute::class, PaywallRoute.serializer())
                     subclass(UsernameCustomizationRoute::class, UsernameCustomizationRoute.serializer())
                     subclass(EditProfileRoute::class, EditProfileRoute.serializer())

@@ -5,9 +5,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,13 +34,20 @@ import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
+import id.nearyou.app.screens.isAtTop
+import id.nearyou.app.screens.placeOf
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
+import id.nearyou.app.screens.scrollInto
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
+import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
+import id.nearyou.app.timeline.FollowingTimelineFlow
+import id.nearyou.app.timeline.FollowingTimelineOutcome
 import id.nearyou.app.timeline.GlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalTimelineOutcome
 import id.nearyou.app.timeline.NearbyTimelineFlow
@@ -53,12 +59,15 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val SECTION_HOME = "Beranda"
 private const val SECTION_NOTIFICATIONS = "Notifikasi"
 private const val SECTION_PROFILE = "Profil"
 private const val SECTION_CHAT = "Pesan"
+private const val SECTION_SEARCH = "Cari"
+private const val TAB_GLOBAL = "Global"
 private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y, the Pesan item's state description
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu"
 private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge, the Notifikasi item's state description
@@ -75,7 +84,7 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 
 /**
  * iOS counterpart to the Robolectric `AppShellScreenTest` — the bottom-nav section shell run natively on
- * the iOS simulator (task 10.4). Covers the four sections + default Home, section switching swapping the
+ * the iOS simulator (task 10.4). Covers the five sections + default Home, section switching swapping the
  * body, the Pesan list (chat-bottom-nav-section), the Profil placeholder, and both badges, reusing the commonTest fakes. "Which feed is on
  * screen" is asserted via the feed list test tag (the redundant headers are removed). See
  * `id.nearyou.app.screens.auth.SignInFlowIosTest` for the v1-API + iosTest-placement rationale; K/N-legal
@@ -119,8 +128,12 @@ class AppShellFlowIosTest {
                 single<NearbyTimelineFlow> {
                     FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null))
                 }
+                // The way from Sekitar to Global passes Mengikuti, which is then composed too.
+                single<FollowingTimelineFlow> { FakeFollowingTimelineFlow(FollowingTimelineOutcome.Loaded(emptyList(), null, null)) }
                 single<GlobalTimelineFlow> {
-                    FakeGlobalTimelineFlow(GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null))
+                    FakeGlobalTimelineFlow(
+                        GlobalTimelineOutcome.Loaded((1..30).map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") }, null, null),
+                    )
                 }
                 single<NotificationsFlow> {
                     FakeNotificationsFlow(
@@ -143,7 +156,7 @@ class AppShellFlowIosTest {
     fun tearDown() = stopFlowTestKoin()
 
     @Test
-    fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
+    fun shell_rendersFiveSectionsInOrder_andDefaultsToHome() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
@@ -151,11 +164,12 @@ class AppShellFlowIosTest {
             val items =
                 listOf(
                     SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_SEARCH_TAG to SECTION_SEARCH,
                     SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
                     SHELL_NAV_CHAT_TAG to SECTION_CHAT,
                     SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
                 )
-            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            items.forEach { (tag, name) -> onNodeWithTag(tag).assertContentDescriptionEquals(name) }
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
             assertEquals(xs.sorted(), xs)
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
@@ -182,7 +196,7 @@ class AppShellFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
@@ -194,9 +208,38 @@ class AppShellFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             // The live self profile renders (mobile-profile) — its follower count node appears.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // keep-section-position: the saved state, the pager and the scroll helper run on another Compose version here.
+    @Test
+    fun beranda_keepsItsFeedTabAndPosition_andATapOnItScrollsToTheTop() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(TAB_GLOBAL).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).assertDoesNotExist()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
         }
     }
 

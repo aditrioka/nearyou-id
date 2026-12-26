@@ -59,7 +59,7 @@ fun ReplyDto.toUi(selfUserId: String? = null): ReplyUi =
  * [Content] replies are [ReplyUi] (`authorId` carried for the authorship gates only, never rendered). Exhaustive — no generic fallthrough.
  */
 sealed interface RepliesUiState {
-    /** Fetch in-flight (incl. the pre-first-load window) → loading copy (`timeline_loading`). */
+    /** Fetch in-flight (incl. the pre-first-load window) → loading copy (`loading`). */
     data object Loading : RepliesUiState
 
     /** `Loaded`, non-empty → the reply-card list. */
@@ -76,7 +76,7 @@ sealed interface RepliesUiState {
  * The ONE screen-level state `PostDetailViewModel.uiState` projects (docs/11 § 2.2;
  * post-detail-vm-reply-delete-restyle) — a data class because its parts vary independently. Carries:
  * the displayed post [content] + the freshness-read [editedAtIso] / [isAuthor] / [authorUserId]; the like
- * state ([liked], [likeCount] — null = unavailable, [likeInFlight], [likeOutcome] driving the banner / cap
+ * state ([liked], [likeCount] — null = not known, [likeOutcome] driving the banner / cap
  * dialog); [replyCount] + the [replies] list sub-state + the load-more footer flags; the composer's
  * [replyInFlight] / [replyOutcome]; the report / block / delete dialog targets; and the one-shots, each
  * cleared via its `onXxxShown()` / dismiss callback ([replyPosted] clears the draft, [reportMessage],
@@ -89,16 +89,19 @@ sealed interface RepliesUiState {
  */
 data class PostDetailUiState(
     val content: String,
+    // The route's city first, then the freshness read's. Empty: not known.
+    val cityName: String = "",
     val editedAtIso: String? = null,
     val isAuthor: Boolean = false,
     val authorUserId: String? = null,
     // content-author-premium: the header badge. The route's value first, then the freshness read's.
     val authorIsPremium: Boolean = false,
     val liked: Boolean = false,
-    val likeCount: Long? = null,
-    val likeInFlight: Boolean = false,
+    val likeCount: Int? = null,
     val likeOutcome: LikeOutcome? = null,
     val replyCount: Int = 0,
+    // The attached image. The route's first, then the freshness read's.
+    val imageUrl: String? = null,
     val replies: RepliesUiState = RepliesUiState.Loading,
     val selfResolved: Boolean = false,
     val isLoadingMore: Boolean = false,

@@ -36,7 +36,7 @@ class GlobalTimelineUiStateTest {
     @Test
     fun `loaded non-empty with no upsell maps to Content`() {
         val state = globalTimelineUiState(GlobalTimelineOutcome.Loaded(onePost, "tok", null), isInitialLoad = false)
-        assertEquals(1, assertIs<GlobalTimelineUiState.Content>(state).posts.size)
+        assertEquals(listOf<Int?>(12), assertIs<GlobalTimelineUiState.Content>(state).posts.map { it.likeCount })
     }
 
     @Test

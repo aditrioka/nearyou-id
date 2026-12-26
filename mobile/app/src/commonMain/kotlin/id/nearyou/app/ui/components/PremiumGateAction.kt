@@ -1,7 +1,5 @@
 package id.nearyou.app.ui.components
 
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,12 +25,12 @@ fun PremiumGateAction(
     modifier: Modifier = Modifier,
 ) {
     if (premiumActivating) {
-        Button(onClick = onRetry, modifier = modifier.testTag(retryTag)) {
-            Text(text = stringResource(Res.string.cta_retry))
-        }
+        ListStateButton(text = stringResource(Res.string.cta_retry), onClick = onRetry, modifier = modifier.testTag(retryTag))
     } else {
-        Button(onClick = onActivatePremium, modifier = modifier.testTag(premiumTag)) {
-            Text(text = stringResource(Res.string.cta_activate_premium))
-        }
+        ListStateButton(
+            text = stringResource(Res.string.cta_activate_premium),
+            onClick = onActivatePremium,
+            modifier = modifier.testTag(premiumTag),
+        )
     }
 }

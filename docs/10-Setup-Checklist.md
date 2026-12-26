@@ -93,7 +93,7 @@ Domain `nearyou.id` terdaftar di Hostinger. Langkah berikut memindah DNS managem
 
 **Staging Cloud Run service** (2026-04-22):
 - Service name: `nearyou-backend-staging`
-- Region: `asia-southeast1` (Jakarta)
+- Region: `asia-southeast1` (Singapore)
 - Raw URL (fallback if custom domain breaks): `https://nearyou-backend-staging-gswrppbqaa-as.a.run.app`
 - Custom domain: `https://api-staging.nearyou.id` (pending TLS cert on initial setup)
 - Deploy workflow: `.github/workflows/deploy-staging.yml` (auto-triggers on push to `main`; referenced below as `deploy-staging.yml`)
@@ -143,7 +143,7 @@ Bisa signup berurutan dalam 1-2 sore. Gunakan email dedicated untuk admin NearYo
 - [x] Enable **Remote Config** untuk feature flags — `firebaseremoteconfig.googleapis.com` + `firebaseremoteconfigrealtime.googleapis.com` auto-enabled in staging
 - [ ] Download `GoogleService-Info.plist` (iOS) untuk kedua environment — **deferred** until mobile flavor config + Apple Dev account ready
 - [x] Download `google-services.json` (Android) — **staging done 2026-12-03** (`android-fcm-staging-config`): app `id.nearyou.app.staging` (`1:27815942904:android:fafa5745e229068c42790d`, SHA-1s of the local debug + shared staging-debug keystores) committed at `mobile/app/src/staging/google-services.json` (client identifiers only); its "Android key (auto created by Firebase)" restricted to that package + SHA-1s and to `firebaseinstallations` + `fcmregistrations`. **Prod pending** with the `nearyou-prod` project: drop the file at `mobile/app/src/production/google-services.json` before the first production build (the plugin only warns while it is absent, so a production release would otherwise ship without push), restrict its key the same way, and decide whether production disables FCM auto-init until sign-in (`firebase_messaging_auto_init_enabled=false`; with a config, the token and installation ID are created at app start, before the age gate).
-- [x] Generate Firebase Admin SDK service account JSON untuk backend — staging done 2026-04-26 (prod pending) as `staging-firebase-admin-sa` v1; local copy deleted post-upload (Secret Manager = single source of truth); Cloud Run runtime SA (`27815942904-compute@developer.gserviceaccount.com`, referenced below as "Cloud Run runtime SA") granted `roles/secretmanager.secretAccessor`
+- [x] Generate Firebase Admin SDK service account JSON untuk backend — staging done 2026-04-26 (prod pending) as `staging-firebase-admin-sa` v1; local copy deleted post-upload (Secret Manager = single source of truth); Cloud Run runtime SA (referenced below as "Cloud Run runtime SA"; since #710 it is `nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com`, granted by `dev/scripts/provision-api-sa-staging.sh`, before that the default compute SA) granted `roles/secretmanager.secretAccessor`
 
 **Initial Remote Config flags** (create dengan default values):
 
@@ -183,6 +183,7 @@ End-to-end verified 2026-04-26: Secret Manager credential → OAuth token via SA
   - 3 subscription products: `nearyou_premium_weekly` (P1W, `prod3298016d4e`) / `_monthly` (P1M, `prod6d6a34bb40`) / `_yearly` (P1Y, `prod89905b4ab5`)
   - ⚠️ Test Store product **prices** NOT settable via v2 API (PATCH /products → 405; create has no price field) — dashboard-only or default. Non-blocking for test purchases; revisit when #309 SDK wiring is testable.
 - [x] Webhook bearer secret + dashboard registration — **DONE 2026-06-15**. `staging-revenuecat-webhook-secret` v1 stored + Cloud Run SA granted + wired `REVENUECAT_WEBHOOK_SECRET` into `deploy-staging.yml` (PR #320, merged). RevenueCat dashboard webhook `nearyou-staging` registered → `/internal/revenuecat-webhook` (Bearer auth). **Verified end-to-end**: correct Bearer → 400 (auth passed, empty body rejected), wrong Bearer → 401. HMAC slot not minted (optional). Prod equivalents pending.
+- [ ] **Before the first purchase through a real store:** in every RevenueCat project, set Project settings → General → "Transferring purchases seen on multiple App User IDs" to **"Transfer if there are no active subscriptions"** (chosen 2026-12-25, #770). The default moves an active subscription to the account that restores or buys, and our server does not follow that move: the first account would stay Premium.
 - [x] Note: products (weekly/monthly/yearly) configured 2026-06-15. Pricing comes from RevenueCat **Offerings at runtime**, not docs/01 (those remain "target, verify Pre-Phase 1").
 
 **Notes**:
@@ -207,7 +208,7 @@ End-to-end verified 2026-04-26: Secret Manager credential → OAuth token via SA
 
 **Notes**:
 - CF account ID: `c0e93113188e87a99848a2c6cb3e55e9`
-- R2 staging credentials: 5 secrets, all v1, all granted to Cloud Run runtime SA — slot names § 4.2
+- R2 staging credentials: 5 secrets, all v1; the 4 that the service binds are granted to the Cloud Run runtime SA — slot names § 4.2
 - R2 staging endpoint: `https://c0e93113188e87a99848a2c6cb3e55e9.r2.cloudflarestorage.com`
 - CF Images account hash: _________________ (defer with Phase 4 enable)
 - Wiring: 4 of the 5 R2 staging secrets are wired in `deploy-staging.yml --set-secrets` (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_EXPORT_BUCKET` ← `staging-r2-bucket-name`; consumer `:infra:r2`, account-data-export #356). `staging-r2-endpoint-url` stays unmapped: `R2ObjectStore` derives the endpoint from the account ID. Details § 4.2
@@ -301,7 +302,7 @@ OTel foundation shipped 2026-05-07 via PR #66 `observability-otel-foundation`: `
 
 ## 4. Secrets yang Perlu Di-generate
 
-Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Singkatan di § 4**: "granted" = `roles/secretmanager.secretAccessor` untuk Cloud Run runtime SA; "wired as `X`" = terpasang di `deploy-staging.yml --set-secrets`; "not yet wired (consumer `:infra:*`)" = ditambahkan saat module consumer-nya land via OpenSpec change terpisah.
+Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Singkatan di § 4**: "granted" = `roles/secretmanager.secretAccessor` untuk Cloud Run runtime SA (sejak #710 hanya untuk slot yang di-bind service; slot "granted, not yet wired" perlu `dev/scripts/provision-api-sa-staging.sh grant` lagi saat di-wire); "wired as `X`" = terpasang di `deploy-staging.yml --set-secrets`; "not yet wired (consumer `:infra:*`)" = ditambahkan saat module consumer-nya land via OpenSpec change terpisah.
 
 ### 4.1 Crypto Keys
 
@@ -332,7 +333,8 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [~] `staging-db-url` v1 — Postgres direct connection, wired as `DB_URL`; granted. Since #657 the three `staging-db-*` slots are the migrator (owner) credentials, bound only to the pre-deploy migrate job, not to the service. Read access goes to the `nearyou-migrate-staging` SA, which runs that job and the owner-slot dev jobs
 - [~] `staging-db-user` v1 — wired as `DB_USER` (migrate job)
 - [~] `staging-db-password` v1 — wired as `DB_PASSWORD` (migrate job)
-- [ ] After the first deploy that runs the migrate job as `nearyou-migrate-staging` (the #657 merge), revoke the runtime SA's access to the owner password, so a serving revision cannot fetch it. Not before: the revision serving until then still binds `DB_PASSWORD`. `gcloud secrets remove-iam-policy-binding staging-db-password --project=nearyou-staging --member=serviceAccount:27815942904-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor`. An older revision then cannot start new instances, so a rollback redeploys an earlier commit through the workflow, not a traffic switch.
+- [x] Revoke the compute SA's access to the owner password after the #657 merge deploy (done; read-only check 2026-12-25: only `nearyou-migrate-staging` reads `staging-db-password`)
+- [x] Run the service as `nearyou-api-staging` instead of the default compute SA (#710, done 2026-12-25): the ordered steps and their rollback are in `07-Operations.md` § Runtime service account of the API
 - [ ] `staging-main-app-db-password` + `staging-main-app-db-connection-string` (#657) — the `main_app` runtime login; the connection string is wired into the service as `MAIN_APP_DB_CONNECTION_STRING`. Created, granted and synced to the role by `dev/scripts/provision-main-app-staging.sh` (operator-run, idempotent; values never printed). The same script creates the `nearyou-migrate-staging` SA and grants it the three `staging-db-*` slots and the `main_app` password slot; the runtime SA gets the connection string only
 - [~] `staging-supabase-url` v1 — wired as `SUPABASE_URL` (centralized via Secret Manager though the URL itself isn't cryptographically secret — rationale in deploy workflow comment)
 - [~] `staging-supabase-jwt-secret` v1 — wired as `SUPABASE_JWT_SECRET`
@@ -342,7 +344,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [~] `staging-revenuecat-webhook-secret` **v1 DONE 2026-06-15** (Secret Manager REST; Cloud Run SA granted `secretAccessor`; wired `REVENUECAT_WEBHOOK_SECRET` via PR #320 merged). `prod-revenuecat-webhook-secret` pending. Bearer shared-secret; **slot name per `RevenueCatWebhookRoutes.kt` (`secretKey(env, "revenuecat-webhook-secret")`)** — earlier `-bearer` label was wrong; handler logs `bearer_secret_unset` + 401s until set.
 - [ ] `prod-revenuecat-webhook-hmac-secret` dan `staging-revenuecat-webhook-hmac-secret` (opsional; HMAC-SHA256 `X-RevenueCat-Signature`, slot `revenuecat-webhook-hmac-secret`)
 - [x] `staging-revenuecat-test-api-key` v1 — Test Store SDK public key (`test_…`, mobile-side, publishable — not a server secret). Done 2026-06-15 via Secret Manager REST API; **no Cloud Run grant** (consumed by the mobile build, not backend). Prod uses real-store SDK keys instead.
-- [~] `staging-revenuecat-secret-api-key` / `prod-revenuecat-secret-api-key` — RevenueCat **server-side secret** REST key (v1, promotional entitlement grants for the referral worker + admin manual grant; logical name `revenuecat-secret-api-key` → env `REVENUECAT_SECRET_API_KEY`). Staging done 2026-10-19: v1 created by the operator from the clipboard, `secretAccessor` granted to the Cloud Run runtime SA, wired as `REVENUECAT_SECRET_API_KEY`. Prod slot pending (Open Decision #36). Unset = fail-soft ledger-only grants. Distinct from the publishable `staging-revenuecat-test-api-key` above: never map that slot to `REVENUECAT_SECRET_API_KEY`.
+- [~] `staging-revenuecat-secret-api-key` / `prod-revenuecat-secret-api-key` — RevenueCat **server-side secret** REST key, for promotional entitlement grants (referral worker + admin manual grant) and for the check whether Premium has ended (webhook `EXPIRATION`). **Create it for API V1** (RevenueCat dashboard, API keys, new secret key, API version V1): the grants use the V1 API, which does not accept a key made for V2. Logical name `revenuecat-secret-api-key` → env `REVENUECAT_SECRET_API_KEY`. Staging slot filled 2026-10-19 with a V2 key (Secret Manager version 1), replaced 2026-12-24 by the V1 key `nearyou-staging-grants-v1` (version 2), both by the operator from the clipboard; `secretAccessor` granted to the Cloud Run runtime SA, wired as `REVENUECAT_SECRET_API_KEY`. Prod slot pending (Open Decision #36). Unset = fail-soft: ledger-only grants, and every `EXPIRATION` ends Premium. A key that RevenueCat refuses is worse: accounts whose plan ended stay Premium, with a `revenuecat_premium_unconfirmed` error per delivery. Distinct from the publishable `staging-revenuecat-test-api-key` above: never map that slot to `REVENUECAT_SECRET_API_KEY`.
 - [~] `prod-firebase-admin-sa` dan `staging-firebase-admin-sa` (JSON file) — staging done 2026-04-26 (v1, granted) + wired as `FIREBASE_ADMIN_SA=staging-firebase-admin-sa:latest` 2026-04-29 (PR #60 `fcm-push-dispatch`); consumers `:infra:fcm` + `:infra:remote-config` (latter 2026-05-07, PR #70 `content-moderation-keyword-lists`); prod pending
 - [~] `prod-openai-api-key` dan `staging-openai-api-key` — OpenAI Platform API key untuk OpenAI Moderation API (`omni-moderation-latest`, Layer 3 toxicity classifier; consumer `:infra:openai-moderation` `OpenAiModerationClient`). **Vendor pivot 2026-05-11**: spec originally targeted Google Perspective API, which announced sunset (end-of-2026, signups closed Feb 2026) mid-implementation → swapped to OpenAI Moderation. Staging done 2026-05-11: project-scoped key (sk-proj-…) minted on platform.openai.com under the `NearYouID` org; clipboard-pipe upload (`pbpaste | gcloud secrets create`), plaintext never touched disk; slot v1, replication=automatic, labels env=staging,purpose=layer3-moderation; granted; wired as `OPENAI_API_KEY=staging-openai-api-key:latest`. The Moderation endpoint is FREE (no per-call charge), but any platform.openai.com key requires a payment method + $5 minimum prepaid deposit (one-time, idle if only Moderation is used). Prod pending.
 - [ ] `prod-apns-p8-key` dan `staging-apns-p8-key` (file content)
@@ -364,6 +366,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [~] `prod-amplitude-api-key` (pending) dan `staging-amplitude-api-key` v1 — done 2026-05-09: 32 bytes alphanumeric (Amplitude standard format); granted; not yet wired (consumer `:infra:amplitude` SDK init, per Phase 1 line 89 schedule); clipboard-pipe upload (`pbpaste | tr -d '\n\r ' | gcloud secrets create`) — plaintext never touched disk or shell history
 - [ ] `prod-admin-app-db-connection-string` (DB role `admin_app`, separate dari main API)
 - [ ] `prod-main-app-db-connection-string` (DB role `main_app`, #657; production refuses to boot without it). Actual slot name is unprefixed in production, `main-app-db-connection-string`, per `secretKey(env, name)`
+- [ ] `nearyou-api-prod` (#710, Bucket 2): the production service's own runtime SA, `secretAccessor` on exactly the slots the production deploy binds and no project role; never the default compute SA. The production Firebase Admin SA must not hold project-level `roles/iam.serviceAccountTokenCreator`, which Firebase grants by default (`07-Operations.md` § Runtime service account of the API)
 - [ ] the production migrator slots (`db-url` / `db-user` / `db-password`; `flyway_migrator` logically, = `postgres` on Supabase), bound only to the production migrate job (Bucket 2)
 - [ ] `admin-ip-allowlist` (production, unprefixed) — holds `off` until the operator has a fixed VPN exit address; create it before the first production deploy that binds it (`07-Operations.md` § Admin IP allowlist). Staging twin `staging-admin-ip-allowlist`: operator step of `admin-ip-allowlist`
 - [ ] `prod-cf-worker-csam-secret` (kalau pilih Cloudflare Worker auto-forward path untuk CSAM)
@@ -429,7 +432,7 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
 - [x] Buffer coastal kabupaten +22km untuk maritime extension (12 nautical miles) — 48 of 514 coastal kabupaten carry `ST_Buffer(geom::geometry, 0.198°)` baked into geom at import time; "coastal" = centroid within 50 km of national outline
 - [~] Spot-check 10 kabupaten kompleks (Kepulauan Riau, Halmahera, dll) — visual spot-check during PR #31 review; not formally documented per-kabupaten
 - [x] Import ke Postgres dengan schema `admin_regions` + GIST index — V11 schema (PR #29) + V12 seed (PR #31); GIST index on `geom` for spatial queries
-- [~] Document attribution di Privacy Policy (kalau OSM) — attribution surfaced in `V12__admin_regions_seed.sql` migration header + `docs/01-Business.md` legal checklist; Privacy Policy doesn't exist yet (§ 7 all `[ ]`) — attribution copy migrates there when it's drafted
+- [x] Document attribution di Privacy Policy (kalau OSM) — in the footer of `web/halaman/kebijakan-privasi.html`, and in the `V12__admin_regions_seed.sql` migration header
 
 ### 6.4 UU ITE / Profanity Wordlist
 
@@ -444,16 +447,19 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
 
 ## 7. Legal / Compliance Prep (Parallel, bisa mulai dari sekarang)
 
-- [ ] Draft Privacy Policy (Bahasa Indonesia) sesuai UU PDP
+- [x] Draft Privacy Policy (Bahasa Indonesia) sesuai UU PDP — `web/halaman/kebijakan-privasi.html` (#773)
   - Data yang dikumpulkan
   - Purpose limitation
   - Retention periods (lihat `06-Security-Privacy.md`)
   - User rights (export, delete)
   - Kontak DPO
-- [ ] Draft Terms of Service (Bahasa Indonesia)
+- [x] Draft Terms of Service (Bahasa Indonesia) — `web/halaman/ketentuan-layanan.html` (#773)
   - Clause "Fitur Premium dapat berubah atau ditambahkan seiring waktu"
   - Age restriction 18+
   - Content policy
+- [x] Publish both on `nearyou.id` before the first release: the age gate asks new users to accept `https://nearyou.id/ketentuan-layanan` and `https://nearyou.id/kebijakan-privasi`, and Pengaturan and the Premium page open both — live since 2026-12-25 (steps: `web/README.md`)
+- [ ] Have a lawyer read the parts marked in #773 (#769)
+- [x] Record every publication (first one: tag `halaman-2026-12-25`; repeat for each later one), because sign-up stores no version (`06-Security-Privacy.md` § Consent Flow): an annotated tag on the published commit (`git tag -a halaman-<YYYY-MM-DD> -m "<what changed>"`, then push it), plus a private copy of the pages as published, with the operator's name, contacts and effective date filled in
 - [ ] Appoint self sebagai DPO (Data Protection Officer)
 - [ ] Draft RoPA (Record of Processing Activities)
 - [ ] Siapkan template breach notification untuk PDP Agency (window 3x24 jam)
@@ -481,10 +487,10 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
 | 1. Domain & DNS | 14 | 0 | `[ ]` |
 | 2. Developer Programs | 15 | 0 | `[ ]` |
 | 3. Infrastructure Accounts | 45+ | 43 | `[~]` (Firebase staging + R2 staging + Sentry org/projects/DSNs + Resend domain/key + Grafana Cloud staging stack/token + Supabase staging + Upstash staging + GitHub Actions `GCP_SA_KEY`/`GCP_PROJECT_ID`/`GCP_REGION` + branch-protection ruleset `main-protection` (active 2026-05-09 per § 3.10) done; CF Images deferred Phase 4; sentry-cli auth token deferred to mobile build phase; Cloudflare DNS active for `api-staging`) |
-| 4. Secrets | 42 | 28 started (7 `[x]`, 21 `[~]`) | `[~]` (wired, i.e. the 24 live `deploy-staging.yml --set-secrets` mappings: `staging-{db-url,db-user,db-password,supabase-url,supabase-jwt-secret,supabase-service-role-key,redis-url}`, `staging-{ktor-rsa-private-key,jitter-secret,invite-code-secret}`, `staging-firebase-admin-sa`, `staging-openai-api-key`, `staging-otel-grafana-otlp-{endpoint,token}`, `staging-admin-{totp-secret-aes-key,csrf-hmac-key}`, `staging-revenuecat-webhook-secret`, `staging-r2-{account-id,access-key-id,secret-access-key,bucket-name}`, `staging-resend-api-key`, `staging-sentry-backend-dsn`, `staging-revenuecat-secret-api-key`. Provisioned, not mapped: `staging-r2-endpoint-url` (unused, endpoint derived from the account ID), `staging-sentry-{android,ios}-dsn` + `staging-revenuecat-test-api-key` (mobile-side), `staging-csam-archive-aes-key` + `staging-amplitude-api-key` (added 2026-05-09, consumers not shipped)) |
+| 4. Secrets | 42 | 28 started (7 `[x]`, 21 `[~]`) | `[~]` (wired, i.e. the 25 slots `deploy-staging.yml` binds to the service (`dev/scripts/provision-api-sa-staging.sh slots`) + `staging-db-{url,user,password}` on the migrate job: `staging-{main-app,admin-app}-db-connection-string`, `staging-admin-ip-allowlist`, `staging-cloudflare-origin-secret`, `staging-{supabase-url,supabase-jwt-secret,supabase-service-role-key,redis-url}`, `staging-{ktor-rsa-private-key,jitter-secret,invite-code-secret}`, `staging-firebase-admin-sa`, `staging-openai-api-key`, `staging-otel-grafana-otlp-{endpoint,token}`, `staging-admin-{totp-secret-aes-key,csrf-hmac-key}`, `staging-revenuecat-webhook-secret`, `staging-r2-{account-id,access-key-id,secret-access-key,bucket-name}`, `staging-resend-api-key`, `staging-sentry-backend-dsn`, `staging-revenuecat-secret-api-key`. Provisioned, not mapped: `staging-r2-endpoint-url` (unused, endpoint derived from the account ID), `staging-sentry-{android,ios}-dsn` + `staging-revenuecat-test-api-key` (mobile-side), `staging-csam-archive-aes-key` + `staging-amplitude-api-key` (added 2026-05-09, consumers not shipped)) |
 | 5. Decisions | 9 | 5 | `[~]` (IAP, BPS/OSM, CF Images URL, CSAM trigger — all resolved 2026-04-26; OTel vendor — resolved 2026-05-07 as Grafana Cloud Tempo via PR #66; 4 pricing/quota verifications still open) |
 | 6. Datasets | 4 work items | 1.5 | `[~]` (§6.3 polygons shipped via PR #31 — 552 OSM rows + maritime buffer + GIST index live in staging DB; §6.4 RC + fallback files scaffolded via PR #70 with placeholder sentinels; §6.1 word pairs + §6.2 reserved usernames still open) |
-| 7. Legal | 6 | 0 | `[ ]` |
+| 7. Legal | 9 | 4 | `[~]` (both pages written and live on `nearyou.id`; lawyer, DPO, RoPA, breach template and CSAM SOP open) |
 | 8. Verification | 8 | 1 | `[~]` (Secret Manager → Cloud Run injection verified via 5+ successful staging deploys; remaining 7 items pending) |
 
 ---

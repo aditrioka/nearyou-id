@@ -2,6 +2,8 @@ package id.nearyou.app.post
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.data.post.PostChange
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -25,6 +27,7 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
 class PostEditRepositoryTest {
     private fun repository(
         diagnosticLog: (Int, String?) -> Unit = { _, _ -> },
+        postChanges: PostChanges = PostChanges(),
         handler: MockRequestHandler,
     ): PostEditRepository {
         val httpClient =
@@ -40,9 +43,23 @@ class PostEditRepositoryTest {
         return PostEditRepository(
             editApiClient = PostEditApiClient(httpClient),
             singlePostApiClient = SinglePostApiClient(httpClient),
+            postChanges = postChanges,
             diagnosticLog = diagnosticLog,
         )
     }
+
+    @Test
+    fun `only a saved edit is recorded for the feeds`() =
+        runTest {
+            val postChanges = PostChanges()
+            repository(postChanges = postChanges) { respond("", HttpStatusCode.InternalServerError) }.editPost("p1", "isi baru")
+            assertEquals(emptyList(), postChanges.changes.value)
+
+            repository(postChanges = postChanges) {
+                respond("""{"id":"p1","content":"isi baru"}""", HttpStatusCode.OK, JSON_HEADERS)
+            }.editPost("p1", "isi baru")
+            assertEquals(listOf(PostChange("p1", content = "isi baru")), postChanges.changes.value)
+        }
 
     @Test
     fun `200 maps to Success carrying the updated content`() =
@@ -217,5 +234,26 @@ class PostEditRepositoryTest {
             assertEquals(true, flag(""","authorIsPremium":true"""))
             assertEquals(false, flag(""","authorIsPremium":false"""))
             assertNull(flag(""))
+        }
+
+    // shared-post-detail-state: the wire's mixed case (snake_case like state and counts, camelCase image).
+    @Test
+    fun `refreshPost carries the like state the counts and the image and leaves them null when absent`() =
+        runTest {
+            suspend fun read(extra: String): PostRefreshOutcome =
+                repository { respond("""{"content":"segar"$extra}""", HttpStatusCode.OK, JSON_HEADERS) }.refreshPost("p1")
+            assertEquals(
+                PostRefreshOutcome.Loaded(
+                    "segar",
+                    editedAt = null,
+                    isAuthor = false,
+                    likedByViewer = true,
+                    likeCount = 13,
+                    replyCount = 3,
+                    imageUrl = "https://img.example.test/p1.jpg",
+                ),
+                read(""","liked_by_viewer":true,"like_count":13,"reply_count":3,"imageUrl":"https://img.example.test/p1.jpg""" + "\""),
+            )
+            assertEquals(PostRefreshOutcome.Loaded("segar", editedAt = null, isAuthor = false), read(""))
         }
 }

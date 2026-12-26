@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -30,6 +31,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 private const val FUTURE_EPOCH = 9_999_999_999_000L
 private const val PAST_EPOCH = 1_000L
@@ -67,6 +69,7 @@ class AuthApiClientTest {
         installLogging: Boolean = false,
         logger: Logger = NoopLogger,
         sessionInvalidator: SessionInvalidator = SessionInvalidator(tokenStore),
+        appealSession: AppealSession = AppealSession(),
         handler: MockRequestHandler,
     ): HttpClient =
         HttpClientFactory.create(
@@ -77,7 +80,7 @@ class AuthApiClientTest {
             engine = MockEngine(handler),
             installLogging = installLogging,
             logger = logger,
-            nowMillis = { 0L },
+            tokenRefresher = TokenRefresher(tokenStore, sessionInvalidator, appealSession) { 0L },
         )
 
     // (a) signin request body shape — {provider, id_token} with NO device_fingerprint_hash.
@@ -454,6 +457,129 @@ class AuthApiClientTest {
             assertEquals(HttpStatusCode.Unauthorized, response.status)
             assertEquals(0, store.clearCount, "the superseded token's rejection does not invalidate")
             assertEquals(newer, store.read(), "the newer session is kept")
+        }
+
+    // (f5) The account was banned while the app is in use: the access token has not expired, but every request gets
+    // 403 account_banned. One refresh for the whole burst; its refusal ends the session once and carries the reason.
+    @Test
+    fun `banned account during use ends the session once with the reason`() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-valid", "rt-Y", FUTURE_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val appeal = AppealSession()
+            val httpClient =
+                client(store, sessionInvalidator = invalidator, appealSession = appeal) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        refreshCalls++
+                        delay(10) // widen the in-flight window so the other two join it
+                        respond(
+                            """{"error":{"code":"account_banned"},"appeal_token":"appeal-1","suspended_until":"2026-07-03T00:00:00Z"}""",
+                            HttpStatusCode.Forbidden,
+                            headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    } else {
+                        respondSessionRefused(HttpStatusCode.Forbidden, "account_banned")
+                    }
+                }
+            val responses =
+                listOf("/api/v1/posts", "/api/v1/timeline", "/api/v1/profile")
+                    .map { path -> async { httpClient.get(path) } }
+                    .awaitAll()
+            httpClient.get("/api/v1/late") // sent with the cached token after the session ended
+
+            assertTrue(responses.all { it.status == HttpStatusCode.Forbidden }, "every caller still gets its 403")
+            assertEquals(1, refreshCalls, "one refresh, also for the late answer")
+            assertEquals(1, store.clearCount, "the session ends once")
+            assertEquals("appeal-1", appeal.peek())
+            assertEquals(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), appeal.ban)
+            assertNotNull(withTimeoutOrNull(1_000) { invalidator.sessionExpired.first() }, "the re-route signal fires")
+        }
+
+    // (f6) Every other 403 is the caller's own (a block, a Premium gate): no refresh, and the body is still readable.
+    @Test
+    fun `other 403 answers do not touch the session`() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-valid", "rt-Y", FUTURE_EPOCH))
+            val httpClient =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") refreshCalls++
+                    respondSessionRefused(HttpStatusCode.Forbidden, "premium_required")
+                }
+
+            val response = httpClient.get("/api/v1/posts")
+
+            assertEquals("premium_required", response.bodyOrNull<BackendErrorBody>()?.error?.code)
+            assertEquals(0, refreshCalls)
+            assertEquals(0, store.clearCount)
+        }
+
+    // (f7) The refresh that would bring the reason fails: the session stays and the caller gets its 403, not a rerun.
+    @Test
+    fun `banned account with a failing refresh keeps the session`() =
+        runTest {
+            var gets = 0
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-valid", "rt-Y", FUTURE_EPOCH))
+            val httpClient =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        refreshCalls++
+                        throw IOException("offline")
+                    }
+                    gets++
+                    respondSessionRefused(HttpStatusCode.Forbidden, "account_banned")
+                }
+
+            assertEquals(HttpStatusCode.Forbidden, httpClient.get("/api/v1/posts").status)
+            assertEquals(1, gets, "the GET is not rerun")
+            assertEquals(2, refreshCalls, "one refresh: the POST plus its one retry")
+            assertEquals(0, store.clearCount)
+        }
+
+    // (f8) A new sign-in replaced the session before the 403 of the banned one landed: the new one is not touched.
+    @Test
+    fun `late ban answer for a superseded token does not touch the newer session`() =
+        runTest {
+            val newer = TokenPair("at-other", "rt-other", FUTURE_EPOCH)
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-valid", "rt-Y", FUTURE_EPOCH))
+            val appeal = AppealSession()
+            val httpClient =
+                client(store, appealSession = appeal) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") refreshCalls++
+                    store.write(newer)
+                    respondSessionRefused(HttpStatusCode.Forbidden, "account_banned")
+                }
+
+            assertEquals(HttpStatusCode.Forbidden, httpClient.get("/api/v1/posts").status)
+            assertEquals(0, refreshCalls)
+            assertEquals(newer, store.read())
+            assertNull(appeal.ban)
+        }
+
+    // (f9) The ban was lifted before the refresh landed: the session goes on with the new token.
+    @Test
+    fun `refresh that is not refused keeps the session and uses the new token`() =
+        runTest {
+            val sent = mutableListOf<String?>()
+            val store = InMemoryTokenStore(TokenPair("at-valid", "rt-Y", FUTURE_EPOCH))
+            val httpClient =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    } else {
+                        sent += bearerOf(request)
+                        if (sent.size == 1) respondSessionRefused(HttpStatusCode.Forbidden, "account_banned") else respond("")
+                    }
+                }
+
+            assertEquals(HttpStatusCode.Forbidden, httpClient.get("/api/v1/posts").status)
+            assertEquals(HttpStatusCode.OK, httpClient.get("/api/v1/posts").status)
+
+            assertEquals(listOf<String?>("Bearer at-valid", "Bearer at-new"), sent)
+            assertEquals(0, store.clearCount)
         }
 
     // (g) Logging plugin sanitizes the Authorization header.

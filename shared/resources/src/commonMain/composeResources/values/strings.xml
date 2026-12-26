@@ -41,10 +41,33 @@
     <string name="age_gate_explainer">NearYouID hanya untuk pengguna berusia 18 tahun ke atas. Masukkan tanggal lahir kamu untuk melanjutkan.</string>
     <string name="age_gate_dob_label">Tanggal lahir</string>
     <string name="age_gate_dob_picker_cta">Pilih tanggal lahir</string>
+    <!-- Read by screen readers: the pencil of the date dialog. -->
+    <string name="age_gate_dob_headline">Tanggal yang dipilih</string>
+    <string name="age_gate_dob_type_cd">Ketik tanggal</string>
+    <!-- The month of a date that is written out ("17 Agustus 1998"). -->
+    <string-array name="month_names">
+        <item>Januari</item>
+        <item>Februari</item>
+        <item>Maret</item>
+        <item>April</item>
+        <item>Mei</item>
+        <item>Juni</item>
+        <item>Juli</item>
+        <item>Agustus</item>
+        <item>September</item>
+        <item>Oktober</item>
+        <item>November</item>
+        <item>Desember</item>
+    </string-array>
     <string name="cta_create_account">Buat akun</string>
     <string name="age_gate_under18_blocked">Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas.</string>
     <string name="signup_error_account_exists">Akun sudah terdaftar. Silakan masuk.</string>
     <string name="signup_loading">Sedang membuat akun…</string>
+    <!-- signup-terms-acceptance: the sentence above "Buat akun". The two names are links, and also the titles of the
+         two rows in Pengaturan. -->
+    <string name="age_gate_terms">Dengan membuat akun, kamu menyetujui %1$s dan %2$s.</string>
+    <string name="legal_terms">Ketentuan Layanan</string>
+    <string name="legal_privacy_policy">Kebijakan Privasi</string>
     <!-- mobile-referral: the OPTIONAL invite-code field on the age gate. Empty/blank never blocks the CTA. -->
     <string name="age_gate_invite_code_label">Kode undangan (opsional)</string>
 
@@ -76,6 +99,8 @@
          and the line above a Nearby feed loaded with an older position. -->
     <string name="position_unavailable">Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi.</string>
     <string name="nearby_last_position_notice">Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu.</string>
+    <!-- flat-post-rows: the first sentence is drawn as the title. -->
+    <string name="nearby_outside_region">Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. Sementara ini, lihat dulu postingan dari seluruh Indonesia.</string>
 
     <!-- mobile-post-creation-screen. `post_create_error_moderated` is DOCS-CANONICAL — byte-identical
          to openspec/specs/post-creation/spec.md § "Verdict.Reject" error.message (generic + keyword-free,
@@ -99,12 +124,16 @@
          how far a location is moved. -->
     <string name="post_create_location_chip">Lokasi saat ini</string>
     <string name="post_create_privacy_note">Lokasi kamu disamarkan sebelum tampil ke pengguna lain</string>
+    <!-- flat-post-screens: the question before a draft is lost (✕, back, the back gesture). -->
+    <string name="post_create_discard_title">Buang postingan ini?</string>
+    <string name="post_create_discard_body">Tulisanmu belum diposting dan akan hilang.</string>
+    <string name="post_create_discard_confirm">Buang</string>
+    <string name="post_create_discard_keep">Lanjut menulis</string>
     <!-- image-attached-posts (Phase 6, mockup frame 6 image button): the Premium image-attach affordance,
          the in-composer preview + remove control, the upload-in-progress state, and the user message for
          EACH of the 9 ImageUploadOutcome members (Success carries no message — it shows the thumbnail).
          Derived Bahasa Indonesia copy consistent with the composer register; FLAGGED FOR UX REVIEW.
          post_image_alt (the rendered alt-text, Phase 3) is reused for the preview — not duplicated here. -->
-    <string name="post_create_attach_image">Tambah gambar</string>
     <string name="post_create_attach_image_cd">Tambah gambar ke postingan</string>
     <string name="post_create_image_uploading">Mengunggah gambar…</string>
     <string name="post_create_image_remove_cd">Hapus gambar</string>
@@ -121,11 +150,15 @@
 
     <!-- mobile-post-editing: the Premium post-editing UI (edit own post within 30 min) + the "Diedit" label
          + the "Riwayat edit" history. cta_activate_premium / signin_error_network / cta_retry / cta_close /
-         cta_cancel / post_create_char_counter / timeline_loading are reused (declared elsewhere). -->
+         cta_cancel / post_create_char_counter / loading are reused (declared elsewhere). -->
     <string name="cta_edit_post">Edit</string>
     <string name="post_edit_title">Edit postingan</string>
     <string name="post_edit_content_placeholder">Ubah isi postingan…</string>
     <string name="cta_save_edit">Simpan</string>
+    <!-- confirm-discard-post-edit: the question before a changed text is lost. Its buttons are the composer's
+         (post_create_discard_confirm / post_create_discard_keep). -->
+    <string name="post_edit_discard_title">Buang perubahan ini?</string>
+    <string name="post_edit_discard_body">Perubahanmu belum disimpan dan akan hilang.</string>
     <string name="post_edit_edited_label" formatted="true">Diedit %1$s</string>
     <string name="post_edit_history_title">Riwayat edit</string>
     <string name="post_edit_history_empty">Belum ada riwayat edit.</string>
@@ -145,7 +178,7 @@
     <string name="consent_title">Privasi &amp; data</string>
     <string name="consent_explainer">Pilih data yang boleh kami kumpulkan untuk meningkatkan NearYouID. Kamu bisa mengubahnya kapan saja di Pengaturan.</string>
     <string name="consent_analytics_label">Analitik penggunaan</string>
-    <string name="consent_analytics_desc">Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)</string>
+    <string name="consent_analytics_desc">Bantu kami perbaiki aplikasi dengan data penggunaan yang terkait dengan akunmu (Amplitude)</string>
     <string name="consent_crash_label">Laporan crash</string>
     <string name="consent_crash_desc">Laporkan crash otomatis untuk perbaikan bug (Sentry)</string>
     <string name="consent_ads_label">Personalisasi iklan</string>
@@ -155,10 +188,9 @@
     <string name="consent_skip">Lewati untuk sekarang</string>
     <!-- mobile-home-tab-host + mobile-global-timeline. `timeline_global_title` ("Seluruh Indonesia"),
          `timeline_following_placeholder`, and `cta_see_global` ("Lihat Global") are SPEC-CANONICAL —
-         byte-identical to openspec/changes/mobile-home-tab-host/specs (tasks.md 2.1 / docs/03-UX-Design.md
-         § Empty State + docs/02-Product.md § Global Timeline). The tab labels keep the product's canonical
-         "Nearby / Following / Global" names (docs/02-Product.md § Timeline Features) so the CTA + placeholder
-         that reference "Nearby"/"Global" point at visibly-matching tab labels. The 3 icon content
+         byte-identical to openspec/specs/mobile-following-timeline (docs/03-UX-Design.md
+         § Empty State + docs/02-Product.md § Global Timeline). The CTA and the placeholder name the feeds as
+         their tabs do ("Sekitar", "Global"). The 3 icon content
          descriptions are derived a11y copy (descriptive, not label duplicates) — FLAGGED FOR UX REVIEW. The
          Global empty-skeleton + error/retry states reuse timeline_loading / signin_error_network / cta_retry
          (declared above) — no new keys (avoids a verbatim timeline_loading duplicate). -->
@@ -173,35 +205,28 @@
     <string name="tab_following_icon_description">Postingan dari yang kamu ikuti</string>
     <string name="tab_global_icon_description">Postingan dari seluruh Indonesia</string>
     <string name="timeline_global_title">Seluruh Indonesia</string>
-    <string name="timeline_following_placeholder">Kamu belum mengikuti siapa pun. Lihat Nearby atau Global dulu.</string>
+    <string name="timeline_following_placeholder">Kamu belum mengikuti siapa pun. Lihat Sekitar atau Global dulu.</string>
     <string name="cta_see_global">Lihat Global</string>
 
     <!-- mobile-bottom-nav-sections-and-notifications. Bottom-nav SECTION labels (Beranda / Notifikasi /
          Profil) replace the old feed-as-bottom-bar; the three feeds become a top tab row inside the Home
-         section (reusing tab_nearby/tab_following/tab_global + cta_post above). The 3 section icon content
-         descriptions are derived a11y copy (descriptive, not label duplicates) — FLAGGED FOR UX REVIEW like
-         the feed-tab descriptions. `profile_placeholder` ("Profil segera hadir."), `notifications_title`
+         section (reusing tab_nearby/tab_following/tab_global + cta_post above). `profile_placeholder` ("Profil segera hadir."), `notifications_title`
          ("Notifikasi"), `notifications_empty` ("Belum ada notifikasi"), and `notifications_mark_all_read`
          ("Tandai semua dibaca") are SPEC-CANONICAL — byte-identical to the change spec. Type-keyed
-         notification copy renders a GENERIC actor ("Seseorang …") per design D4: the shipped list endpoint
-         returns only `actor_user_id` (a UUID, never rendered) and NO username, so v1 drops the actor handle;
-         `notif_chat_message` likewise drops docs/03's "{username}" pending the deferred actor-username
-         enrichment (GitHub issue #194 `mobile-notifications-actor-username-enrichment`, label `follow-up`). The 5 distinct type keys map
-         post_liked / post_replied / followed / post_auto_hidden / chat_message; the remaining 8 reserved
-         NotificationType wire values + any unknown/future type fall back to `notif_generic` (six of the
-         reserved values gained specific copy later — the follow-up #343 block below). The
+         notification copy renders a GENERIC actor ("Seseorang …") when a row names no actor; the `_actor`
+         variants below name the person. The 5 distinct type keys map
+         post_liked / post_replied / followed / post_auto_hidden / chat_message; every other type the server
+         sends has its own copy in the blocks below, and an unknown/future type falls back to `notif_generic`. The
          notifications error/retry states reuse signin_error_network / cta_retry (declared above) — no new
          keys. All non-canonical copy is derived BI consistent with the Mobile #3/#4/#5 register, FLAGGED FOR
          UX REVIEW. -->
     <string name="section_home">Beranda</string>
+    <!-- compact-shell-bars: the bar shows icons only, so these names are what a screen reader hears. -->
+    <string name="section_search">Cari</string>
     <string name="section_notifications">Notifikasi</string>
     <!-- chat-bottom-nav-section (mockup frames 1 to 4): the Pesan section between Notifikasi and Profil. -->
     <string name="section_chat">Pesan</string>
     <string name="section_profile">Profil</string>
-    <string name="section_home_icon_description">Buka beranda</string>
-    <string name="section_notifications_icon_description">Buka notifikasi</string>
-    <string name="section_chat_icon_description">Buka pesan</string>
-    <string name="section_profile_icon_description">Buka profil</string>
     <string name="profile_placeholder">Profil segera hadir.</string>
     <string name="notifications_title">Notifikasi</string>
     <string name="notifications_loading">Sedang memuat notifikasi…</string>
@@ -228,11 +253,11 @@
          `notif_generic` — privacy_flip_warning (privacy-flip-worker #321), subscription_billing_issue +
          subscription_expired (premium billing #291), chat_message_redacted (admin chat redaction #290),
          account_action_applied (admin moderation) and data_export_ready (data-export worker).
-         `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the date portion of
-         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/malformed deadline.
-         The still-unemitted reserved value (username_release_scheduled) stays on `notif_generic` until
-         its emit site lands. `notif_apple_relay_email_changed` (follow-up #433, Apple S2S email-relay
-         writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
+         `notif_privacy_flip_warning` takes the flip deadline DATE as %1$s (the local date of
+         `body_data.privacy_flip_scheduled_at`); the `_soon` variant covers an absent/blank/non-string deadline.
+         `notif_username_release_scheduled` (sent when a Premium user changes their username; copy verbatim
+         from docs/03) works the same way with `body_data.released_at`. `notif_apple_relay_email_changed`
+         (follow-up #433, Apple S2S email-relay writer; copy verbatim from docs/03 §178). Derived BI copy consistent with the register
          above, FLAGGED FOR UX REVIEW. -->
     <string name="notif_privacy_flip_warning" formatted="true">Profilmu akan jadi publik pada %1$s — perpanjang Premium untuk tetap privat</string>
     <string name="notif_privacy_flip_warning_soon">Profilmu akan segera jadi publik — perpanjang Premium untuk tetap privat</string>
@@ -242,6 +267,8 @@
     <string name="notif_account_action_applied">Ada tindakan moderasi pada akunmu</string>
     <string name="notif_data_export_ready">Ekspor datamu siap diunduh</string>
     <string name="notif_apple_relay_email_changed">Email bayangan Apple kamu sudah diperbarui.</string>
+    <string name="notif_username_release_scheduled" formatted="true">Username lama kamu akan dilepas pada %1$s.</string>
+    <string name="notif_username_release_scheduled_soon">Username lama kamu akan segera dilepas.</string>
     <!-- appeal-decision-notification (#390): `appeal_decided` copy keyed by `body_data.decision`;
          `notif_appeal_decided` is the neutral fallback for an absent/unknown decision. -->
     <string name="notif_appeal_approved">Banding kamu diterima — akunmu aktif kembali</string>
@@ -276,11 +303,10 @@
          `post_detail_reply_cap_upsell` is newly authored parallel to the like-cap copy). The other
          keys are derived Bahasa Indonesia copy consistent with the Mobile #3-#8 register — FLAGGED FOR
          UX REVIEW. `post_detail_posted_from_no_city` is the empty-`city_name` variant (date only, no
-         dangling "dari ,"). The replies-loading + screen-loading states REUSE `timeline_loading`; the
+         dangling "dari ,"). The replies-loading state REUSES `loading`; the
          error state REUSES `signin_error_network` + `cta_retry` (all declared above) — no new keys. -->
     <string name="post_detail_posted_from" formatted="true">Diposting dari %1$s, %2$s</string>
     <string name="post_detail_posted_from_no_city" formatted="true">Diposting %1$s</string>
-    <string name="post_detail_like_count" formatted="true">%1$d suka</string>
     <string name="post_detail_likes_cap_upsell" formatted="true">Kamu sudah menggunakan 10 like hari ini. Upgrade ke Premium untuk like tanpa batas, atau tunggu reset dalam %1$s.</string>
     <string name="post_detail_replies_empty">Belum ada balasan. Jadilah yang pertama.</string>
     <string name="post_detail_reply_placeholder">Tulis balasan…</string>
@@ -320,6 +346,7 @@
          count text from the spoken label). -->
     <string name="post_card_action_reply" formatted="true">Balas, %1$d balasan</string>
     <string name="post_card_action_like">Suka</string>
+    <string name="post_card_action_like_count" formatted="true">Suka, %1$d suka</string>
     <string name="post_card_like_state_liked">Disukai</string>
     <string name="post_card_like_state_not_liked">Belum disukai</string>
     <!-- image-attached-posts: the accessibility alt-text for the attached post image — the
@@ -346,26 +373,26 @@
     <string name="post_create_cap_upsell" formatted="true">Kamu sudah membuat 10 postingan hari ini. Upgrade ke Premium untuk posting tanpa batas, atau tunggu reset dalam %1$s.</string>
     <string name="chat_cap_upsell" formatted="true">Kamu sudah mengirim 50 pesan hari ini. Upgrade ke Premium untuk chat tanpa batas, atau tunggu reset dalam %1$s.</string>
 
-    <!-- mobile-settings-screen (mockup frame 16 "Pengaturan"). Grouped settings list: AKUN /
-         PREMIUM / PRIVASI / LAINNYA. The "Privasi & data" row + the consent sub-screen REUSE
+    <!-- mobile-settings-screen (mockup frame 16 "Pengaturan"). Grouped settings list: Akun /
+         Premium / Privasi / Lainnya. The "Privasi & data" row + the consent sub-screen REUSE
          consent_title + the consent_*_label/desc toggle strings (mobile-analytics-consent); the
-         block-list error/loading REUSE signin_error_network + cta_retry + timeline_loading; the
-         @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. The
-         Premium/DESIGN rows are rendered but DEFERRED (no backend yet) — activation shows
+         block-list error/loading REUSE signin_error_network + cta_retry + loading; the
+         @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. "Perjalanan
+         Premium" is rendered but DEFERRED (no backend yet) — activation shows
          settings_coming_soon. Copy consistent with the Mobile #3-#8 register — FLAGGED FOR UX REVIEW. -->
     <string name="settings_title">Pengaturan</string>
-    <string name="settings_back_description">Kembali</string>
-    <string name="settings_section_account">AKUN</string>
-    <string name="settings_section_premium">PREMIUM</string>
-    <string name="settings_section_privacy">PRIVASI</string>
-    <string name="settings_section_other">LAINNYA</string>
+    <string name="settings_section_account">Akun</string>
+    <string name="settings_section_premium">Premium</string>
+    <string name="settings_section_privacy">Privasi</string>
+    <string name="settings_section_other">Lainnya</string>
     <string name="settings_row_edit_profile">Edit profil</string>
     <string name="settings_row_change_username">Ganti username</string>
     <string name="settings_row_change_username_sub">1× per 30 hari</string>
     <string name="settings_row_premium_journey">Perjalanan Premium</string>
     <string name="settings_row_premium_journey_sub">Lihat tier &amp; masa keanggotaan kamu</string>
     <string name="settings_row_manage_subscription">Kelola langganan</string>
-    <string name="settings_row_manage_subscription_sub">Kelola lewat Google Play</string>
+    <!-- %1$s = store_name_*: the row opens that store's subscriptions page. -->
+    <string name="settings_row_manage_subscription_sub" formatted="true">Kelola lewat %1$s</string>
     <string name="settings_row_private_profile">Profil privat</string>
     <string name="settings_row_private_profile_sub">Jadi publik 72 jam setelah Premium berakhir</string>
     <string name="settings_row_hide_distance">Sembunyikan jarak</string>
@@ -376,7 +403,6 @@
     <string name="settings_row_read_receipts">Tanda dibaca</string>
     <string name="settings_row_read_receipts_sub">Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain</string>
     <string name="settings_row_privacy_data_sub">Analitik, laporan crash, personalisasi iklan</string>
-    <string name="settings_row_legal">Ketentuan &amp; kebijakan privasi</string>
     <string name="settings_row_logout">Keluar</string>
     <string name="settings_coming_soon">Segera hadir</string>
     <!-- #614: the accessibility label of the ✦ Premium-perk badge after a Premium-gated row title
@@ -392,27 +418,30 @@
     <string name="settings_private_profile_error">Gagal memperbarui pengaturan. Coba lagi.</string>
     <string name="settings_read_receipts_error">Gagal memperbarui pengaturan. Coba lagi.</string>
     <string name="settings_save">Simpan</string>
+    <string name="settings_consent_saved">Pilihan tersimpan</string>
     <string name="settings_logout_title">Keluar dari akun?</string>
     <string name="settings_logout_body">Kamu perlu masuk lagi dengan Google untuk memakai NearYouID.</string>
     <string name="settings_logout_confirm">Ya, keluar</string>
     <string name="settings_logout_cancel">Batal</string>
-    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. -->
+    <!-- account-deletion-tombstone: "Hapus Akun" + the 30-day-grace restore banner. The hard delete keeps
+         posts, replies and chat without the name and does not cancel a store subscription; the body says both, the
+         subscription first: at 200% text the last paragraph starts below the fold. %1$s = store_name_*. -->
     <string name="settings_row_delete_account">Hapus akun</string>
     <string name="delete_account_dialog_title">Hapus akun kamu?</string>
-    <string name="delete_account_dialog_body">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum data dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.</string>
+    <string name="delete_account_dialog_body" formatted="true">Akun kamu akan dijadwalkan untuk dihapus. Kamu punya 30 hari untuk memulihkannya sebelum akunmu dihapus permanen. Selama masa tunggu kamu tetap bisa memakai aplikasi.\n\nLangganan Premium tidak ikut berhenti. Kalau kamu berlangganan, batalkan sendiri di %1$s.\n\nPostingan, balasan, dan chat lama tetap tersimpan tanpa namamu.</string>
     <string name="delete_account_confirm">Ya, hapus akun</string>
     <string name="delete_account_cancel">Batal</string>
     <string name="delete_account_banner">Akun dijadwalkan dihapus. Pulihkan sebelum %1$s.</string>
     <string name="delete_account_banner_cancel">Batalkan</string>
     <string name="delete_account_error">Gagal. Coba lagi sebentar.</string>
     <!-- mobile-data-export-entry: "Unduh Data Saya" (UU-PDP portability). The dialog body is the canonical
-         email-delivery disclosure from docs/03 § Data Export; the in-app ready banner is the convenience
-         path complementing the email (design D2). The subtitle/banner/status copy is status-driven across
+         copy from docs/03 § Data Export: the server holds no email address, so the link appears only in
+         the app. The subtitle/banner/status copy is status-driven across
          the shipped vocabulary (none/pending|processing/ready/expired/failed). FLAGGED FOR UX REVIEW. -->
     <string name="settings_row_data_export">Unduh Data Saya</string>
     <string name="settings_row_data_export_sub">Minta salinan data akunmu</string>
     <string name="data_export_dialog_title">Unduh data kamu?</string>
-    <string name="data_export_dialog_body">Export akan dikirim sebagai link download via email dalam 7 hari. Link berlaku 24 jam setelah dikirim.</string>
+    <string name="data_export_dialog_body">Kami siapkan file datamu paling lama 7 hari, lalu mengabari lewat notifikasi di aplikasi. Tautannya muncul di Pengaturan dan berlaku 24 jam. Kami tidak mengirim email.</string>
     <string name="data_export_confirm">Ya, minta export</string>
     <string name="data_export_cancel">Batal</string>
     <string name="data_export_in_progress">Sedang diproses</string>
@@ -428,7 +457,6 @@
          Counts are static (lists deferred). Report categories mirror docs/03-UX-Design.md § Report UX;
          block copy mirrors docs/03 § Block User UX. The neutral follow-TargetGone / generic-failure copy
          is direction-less (the constant 404 carries no cause). -->
-    <string name="profile_premium_badge">Premium</string>
     <string name="profile_premium_badge_icon_description">Akun Premium</string>
     <string name="profile_follow">Ikuti</string>
     <string name="profile_unfollow">Mengikuti</string>
@@ -521,11 +549,14 @@
     <string name="chat_preview_own" formatted="true">Kamu: %1$s</string>
     <string name="chat_list_search_hint">Cari percakapan</string>
     <string name="chat_list_no_matches" formatted="true">Tidak ada percakapan dengan '%1$s'. Coba nama atau username lain.</string>
+    <string name="chat_pane_empty">Pilih percakapan. Isinya tampil di sini.</string>
     <string name="chat_new_message">Pesan baru</string>
     <string name="chat_new_message_empty">Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan.</string>
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>
     <string name="chat_send">Kirim pesan</string>
     <string name="chat_message_redacted">Pesan ini telah dihapus</string>
+    <!-- What a screen reader hears on each own message; the partner's messages say nothing extra. -->
+    <string name="chat_message_own">Pesan kamu</string>
     <!-- chat-read-receipts: the content description of the done_all tick on an own message the partner has read. -->
     <string name="chat_message_read">Dibaca</string>
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
@@ -594,7 +625,7 @@
          destination — Phase 4 billing; follow-up issue). -->
     <string name="search_hint">Cari postingan</string>
     <string name="search_idle_prompt">Cari postingan atau pengguna.</string>
-    <string name="search_empty_results" formatted="true">Tidak ada hasil untuk '%1$s'. Coba kata kunci lain.</string>
+    <string name="search_empty_results" formatted="true">Tidak ada postingan untuk '%1$s'. Coba kata kunci lain.</string>
     <string name="search_premium_gate_body">Pencarian hanya untuk pengguna Premium. Aktifkan Premium untuk mencari postingan dan pengguna di seluruh Indonesia.</string>
     <!-- The gate's primary CTA reuses cta_activate_premium ("Aktifkan Premium", declared for the
          cap-upsell dialog) — same copy, no duplicate-value key. -->
@@ -606,13 +637,11 @@
     <string name="search_suggestions_header">Pengguna</string>
     <string name="search_icon_cd">Cari</string>
     <string name="search_clear_cd">Hapus pencarian</string>
-    <string name="search_back_cd">Kembali</string>
     <!-- mobile-follow-lists: the tabbed follower/following member-list surface, reached by tapping the
          profile's follower/following counts. The not-found state REUSES profile_not_found; the error +
-         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_close (the
+         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_back (the
          ProfileScreen overlay precedent) — no new keys for those. profile_followers_open_cd /
-         profile_following_open_cd are the tappable-count content descriptions on ProfileScreen. -->
-    <string name="follow_list_title">Koneksi</string>
+         profile_following_open_cd say what a tap on a count on ProfileScreen does (click labels). -->
     <string name="follow_list_tab_followers">Pengikut</string>
     <string name="follow_list_tab_following">Mengikuti</string>
     <string name="follow_list_empty_followers">Belum ada pengikut</string>
@@ -651,6 +680,13 @@
     <string name="paywall_per_day">%1$s/hari</string>
     <string name="paywall_savings">Hemat %1$s</string>
     <string name="paywall_best_value">Paling hemat</string>
+    <!-- Below the CTA, for the selected plan: %1$s = the store's price, %2$s = the store. Required by the
+         subscription policies of Google Play and the App Store; keep price, period and renewal in it. -->
+    <string name="paywall_renewal_weekly">%1$s per minggu, diperpanjang otomatis sampai kamu batalkan di %2$s.</string>
+    <string name="paywall_renewal_monthly">%1$s per bulan, diperpanjang otomatis sampai kamu batalkan di %2$s.</string>
+    <string name="paywall_renewal_yearly">%1$s per tahun, diperpanjang otomatis sampai kamu batalkan di %2$s.</string>
+    <string name="store_name_android">Google Play</string>
+    <string name="store_name_ios">App Store</string>
     <string name="paywall_disclosure">Fitur Premium dapat berubah atau ditambahkan seiring waktu.</string>
     <string name="paywall_unavailable_title">Premium belum tersedia</string>
     <string name="paywall_unavailable_body">Fitur Premium akan segera hadir. Coba lagi nanti.</string>
@@ -659,6 +695,13 @@
          awaiting settlement) — informational, never a success claim; the CTA rechecks the entitlement. -->
     <string name="paywall_purchase_pending">Pembayaran sedang diproses. Premium aktif setelah pembayaran dikonfirmasi.</string>
     <string name="paywall_cta_check_status">Cek status pembayaran</string>
+    <!-- paywall-restore-purchases. %1$s = store_name_*. paywall_restored: the first sentence is drawn as the title
+         (ListMessageContent); its button reuses cta_continue. -->
+    <string name="paywall_restore">Pulihkan pembelian</string>
+    <string name="paywall_restored">Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini.</string>
+    <string name="paywall_restore_nothing">Tidak ada langganan Premium aktif di akun %1$s kamu.</string>
+    <string name="paywall_restore_other_account">Langganan ini milik akun NearYouID lain. Masuk dengan akun itu untuk memakainya.</string>
+    <string name="paywall_restore_error">Pemulihan gagal. Periksa koneksi, lalu coba lagi.</string>
     <!-- mobile-premium-username: the Ganti Username surface (docs/03-UX-Design.md §107-148), consuming the
          SHIPPED PATCH /api/v1/user/username + GET /api/v1/username/check. Error/session states REUSE
          signin_error_network / cta_retry / timeline_session_redirect; the Premium-gate CTA REUSES
@@ -668,7 +711,6 @@
          the Settings banner and the gate body for a customized Free user (#335). The 409 shows ONE generic
          message (the shipped username_unavailable envelope carries no reason — final, not planned). -->
     <string name="username_title">Ganti Username</string>
-    <string name="username_back_cd">Kembali</string>
     <string name="username_current_label" formatted="true">Username sekarang: @%1$s</string>
     <string name="username_field_hint">Username baru</string>
     <string name="username_error_format">Username harus 3–30 karakter: huruf kecil, angka, titik, atau garis bawah (tidak di awal/akhir, tanpa titik ganda).</string>
@@ -689,10 +731,9 @@
 
     <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 § Suspension UX
          (the "Ajukan banding" entry on the banned sign-in screen, for a suspension and a permanent ban
-         alike) + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
-         timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
+         alike) + docs/08 Open Decision #2. Reuses cta_retry / loading /
+         timeline_session_redirect / signin_error_network (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
-    <string name="appeal_back_cd">Kembali</string>
     <string name="appeal_intro">Kamu bisa mengajukan banding atas tindakan moderasi pada akunmu. Tim kami akan meninjau dan memberi keputusan.</string>
     <string name="appeal_field_hint">Tulis alasan banding kamu…</string>
     <string name="appeal_char_counter" formatted="true">%1$d/%2$d</string>
@@ -716,6 +757,9 @@
          settings_hide_distance_premium_only register; radius_value_km formats each km tick + the selected
          value (no hardcoded "km" glyph in Kotlin). FLAGGED FOR UX REVIEW. The "Aktifkan Premium" CTA reuses
          cta_activate_premium and the dismiss reuses cta_close (declared above) — no duplicate-value keys. -->
+    <!-- compact-shell-bars: the slider sits in a sheet that the open Sekitar tab opens. -->
+    <string name="radius_sheet_title">Radius Sekitar</string>
+    <string name="radius_change_cd">Ubah radius</string>
     <string name="radius_endpoint_nearest">Terdekat</string>
     <string name="radius_endpoint_farthest">Terjauh</string>
     <string name="radius_value_km" formatted="true">%1$d km</string>

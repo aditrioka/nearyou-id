@@ -154,7 +154,7 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 
 ### Requirement: The Edit Profil screen edits display name and bio (mockup frame 8)
 
-`:mobile:app` SHALL ship `screens/profileedit/EditProfileScreen` with a route-scoped `EditProfileViewModel` exposing one `StateFlow<EditProfileUiState>`. On entry it SHALL resolve the self id via `SelfUserIdProvider` and prefill both fields from `ProfileFlow.loadProfile(selfId)`; while that read is in flight it shows a loading state, and a failed read shows an error with a retry control (no editor); retry SHALL be a no-op unless the read failed (a double tap loads once). The screen SHALL render, under `NearYouTheme` light/dark, per frame 8: a top bar with a close (✕) icon button, the title "Edit Profil" and a filled "Simpan" button; the letter avatar of the current name (no camera badge — avatar upload is out of scope); an outlined single-line "Nama tampilan" field with a live `n/50` counter; an outlined multi-line "Bio" field with the supporting text "Ceritakan dirimu singkat" and a live `n/160` counter; and the location privacy note. It SHALL NOT render a username field. Counters SHALL count the Unicode code points of the trimmed text (what the server measures), so edge whitespace never counts toward a limit. "Simpan" SHALL be enabled only when the display name is non-blank and ≤ 50 code points, the bio is ≤ 160 code points, at least one field differs from the loaded values once both are trimmed (the server trims, so an edge-whitespace-only edit is a no-op), and no save is in flight. A save SHALL claim the in-flight flag synchronously (a double tap issues one PATCH) and run its network leg under `withContext(NonCancellable)`. `Saved` SHALL invoke the hoisted `onSaved` (the host pops the route); `Moderated`, `NameReserved`, `Invalid`, `RateLimited`, and `NetworkError` SHALL each show one inline Bahasa message while keeping the typed text. `NameReserved` SHALL also put the name field in its error state until the text is edited. Close SHALL invoke `onBack` without a request. All copy SHALL come from `:shared:resources`.
+`:mobile:app` SHALL ship `screens/profileedit/EditProfileScreen` with a route-scoped `EditProfileViewModel` exposing one `StateFlow<EditProfileUiState>`. On entry it SHALL resolve the self id via `SelfUserIdProvider` and prefill both fields from `ProfileFlow.loadProfile(selfId)`; while that read is in flight it shows a loading state, and a failed read shows an error with a retry control (no editor); retry SHALL be a no-op unless the read failed (a double tap loads once). The screen SHALL render, under `NearYouTheme` light/dark, per frame 8: a 48 dp `NearYouTopBar` with a close (✕) icon button, the title "Edit Profil" and a filled "Simpan" `PillButton`, with a 1 dp line below it; the 68 dp letter avatar of the current name on the left (no camera badge — avatar upload is out of scope); a single-line "Nama tampilan" field with a live `n/50` counter; a multi-line "Bio" field with a live `n/160` counter that shows the hint "Ceritakan dirimu singkat" inside it while it is empty; and the location privacy note. Both fields are flat: the label on the left and the counter on the right above the text, no outline, and a 1 dp line below, which is `primary` while the field has the focus and `error` while it is in its error state. The label is part of the field for a screen reader, and a tap anywhere on the field's block SHALL give it the focus. A label and its counter SHALL NOT overlap or be cut at any text size. It SHALL NOT render a username field. Counters SHALL count the Unicode code points of the trimmed text (what the server measures), so edge whitespace never counts toward a limit. "Simpan" SHALL be enabled only when the display name is non-blank and ≤ 50 code points, the bio is ≤ 160 code points, at least one field differs from the loaded values once both are trimmed (the server trims, so an edge-whitespace-only edit is a no-op), and no save is in flight. A save SHALL claim the in-flight flag synchronously (a double tap issues one PATCH) and run its network leg under `withContext(NonCancellable)`. `Saved` SHALL invoke the hoisted `onSaved` (the host pops the route); `Moderated`, `NameReserved`, `Invalid`, `RateLimited`, and `NetworkError` SHALL each show one inline Bahasa message while keeping the typed text. `NameReserved` SHALL also put the name field in its error state until the text is edited. Close SHALL never send a request: it invokes `onBack`, with an unsaved change only after the question below ("Leaving the Edit Profil screen asks before unsaved changes are lost"). All copy SHALL come from `:shared:resources`.
 
 #### Scenario: The fields prefill from the self profile
 
@@ -204,6 +204,17 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 - **THEN** the reserved-name message is shown AND the name field is in its error state AND both fields keep the typed text AND `onSaved` is not invoked
 - **AND WHEN** the name is edited
 - **THEN** the message and the error state are gone
+
+#### Scenario: The bio hint shows only while the bio is empty
+
+- **GIVEN** a self profile without a bio
+- **WHEN** the screen opens, and then "Suka kopi" is typed in the bio field
+- **THEN** "Ceritakan dirimu singkat" is shown at first AND not after typing
+
+#### Scenario: The editor fits large text
+
+- **WHEN** the editor is shown at font scale 2.0 on a screen 320 dp wide
+- **THEN** "Simpan", both labels and both counters are shown in full AND every part of the form can be scrolled into view
 
 ### Requirement: The Edit Profil screen is reachable from the self profile and Settings
 
@@ -288,4 +299,73 @@ A reserved name SHALL reject the whole save with `400` and `{ "error": { "code":
 
 - **WHEN** the check runs on 50-character names made of repeated look-alike characters and unfinished list words
 - **THEN** each check finishes within a small fixed time bound
+
+### Requirement: Leaving the Edit Profil screen asks before unsaved changes are lost
+
+When the name or the bio differs from its loaded value, both trimmed, leaving the screen SHALL first ask. An emptied field and a text that cannot be saved are differences too. The close ✕, the system back button and the back gesture SHALL then open a dialog instead of closing the screen. It is the shared question of the post editor (`mobile-post-editing`): the title `stringResource(Res.string.post_edit_discard_title)` ("Buang perubahan ini?"), the text `stringResource(Res.string.post_edit_discard_body)`, and two buttons below each other:
+
+- `stringResource(Res.string.post_create_discard_confirm)` ("Buang") closes the screen. No save is sent and the profile stays as it was.
+- `stringResource(Res.string.post_create_discard_keep)` ("Lanjut menulis") closes the dialog. The changed text stays. A tap outside and system back on the dialog do the same.
+
+Without a difference the screen SHALL close at once, and the back gesture SHALL keep its normal preview. While a save is in flight it SHALL also close at once, because the server may already have the text, and the save SHALL still run to its end. A successful save SHALL never ask. After a failed save, leaving SHALL ask again. The question SHALL be asked, and SHALL take system back, only while `EditProfileRoute` is the last entry of the root back stack.
+
+#### Scenario: Closing with a change asks first
+
+- **GIVEN** the prefilled screen with a changed name, and again with an emptied name, with a changed bio, and with an emptied bio
+- **WHEN** the close ✕ is tapped
+- **THEN** the dialog is shown AND the screen is still open
+
+#### Scenario: System back with a change asks first
+
+- **GIVEN** the back stack `[HomeRoute, EditProfileRoute]` and a changed bio
+- **WHEN** system back is pressed
+- **THEN** the dialog is shown AND the back stack is unchanged
+
+#### Scenario: Throwing the change away closes the screen
+
+- **GIVEN** the dialog over a changed text
+- **WHEN** "Buang" is tapped
+- **THEN** the screen closes once AND no save is sent
+
+#### Scenario: Going on keeps the changed text
+
+- **GIVEN** the dialog over a changed text
+- **WHEN** "Lanjut menulis" is tapped, or system back is pressed on the dialog
+- **THEN** the dialog is gone AND the field still contains the changed text
+
+#### Scenario: Without a change there is nothing to ask
+
+- **GIVEN** the prefilled screen not touched, and again with the name changed and changed back, and again with only a space added at the end
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the screen closes without a dialog
+
+#### Scenario: A save in flight does not ask
+
+- **GIVEN** a changed name, "Simpan" tapped, and no answer from the server yet
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the screen closes without a dialog AND the save is not cancelled
+
+#### Scenario: A saved change does not ask
+
+- **GIVEN** a changed name that the server accepted, and the screen still sliding away
+- **WHEN** the close ✕ is tapped
+- **THEN** no dialog is shown
+
+#### Scenario: A failed save still asks
+
+- **GIVEN** a changed name and a save that failed
+- **WHEN** the close ✕ is tapped
+- **THEN** the dialog is shown AND the screen is still open
+
+#### Scenario: A screen that is sliding away does not ask
+
+- **GIVEN** "Buang" was tapped and the screen is still sliding away
+- **WHEN** the close ✕ is tapped again
+- **THEN** no dialog is shown AND no other screen closes
+
+#### Scenario: Back belongs to the screen over the editor
+
+- **GIVEN** a changed bio and the profile of another account over the editor, opened from a notification
+- **WHEN** system back is pressed
+- **THEN** only that profile closes AND no dialog is shown AND the field still contains the changed bio
 

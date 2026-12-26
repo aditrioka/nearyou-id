@@ -5,20 +5,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -27,9 +36,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.distance.DistanceRenderer
@@ -37,9 +48,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -57,8 +68,8 @@ private const val PREMIUM_BADGE = "Akun Premium"
  * liked-state icon variants + the accessible toggled state, the interactive ACTION ROW contract
  * (`mobile-inline-post-actions` + `mobile-profile`: four click targets — the card + the identity
  * header (→ author profile) + the like + the reply affordances; the affordances + identity route to
- * their own callbacks WITHOUT firing the whole-card open; no numeric like count), the optional send
- * affordance (`mobile-post-card-send-message`: a fifth target between reply and like, only when supplied),
+ * their own callbacks WITHOUT firing the whole-card open; counts only above zero), the optional send
+ * affordance (`mobile-post-card-send-message`: a fifth target at the right edge, only when supplied),
  * the Nearby-vs-Global distance split via the shared
  * `DistanceRenderer`, the empty-meta-row omission, the maximal-length (V2 50/60) single-line
  * ellipsis treatment, and light+dark token rendering.
@@ -81,6 +92,7 @@ class PostCardTest {
         createdAt: String = (Clock.System.now() - 18.minutes - 30.seconds).toString(),
         likedByViewer: Boolean = false,
         replyCount: Int = 4,
+        likeCount: Int? = null,
         imageUrl: String? = null,
         editedAt: String? = null,
         authorIsPremium: Boolean = false,
@@ -94,6 +106,7 @@ class PostCardTest {
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
         authorIsPremium = authorIsPremium,
@@ -184,10 +197,12 @@ class PostCardTest {
             // without an onSendMessage (own post / no ChatFlow — mobile-post-card-send-message: no dead control).
             onAllNodes(hasClickAction()).assertCountEquals(4)
             onNodeWithTag(POST_CARD_SEND_ACTION_TAG).assertDoesNotExist()
-            // Tapping the identity header (over the avatar) fires onOpenProfile, NOT the whole-card open.
+            // The name line and the avatar each fire onOpenProfile, NOT the whole-card open.
             onNodeWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).performClick()
             assertEquals(1, profile, "the identity tap fires onOpenProfile exactly once")
-            assertEquals(0, opened, "the identity tap does NOT fire the whole-card onOpen")
+            onNodeWithTag(POST_CARD_AVATAR_TAG, useUnmergedTree = true).performTouchInput { click() }
+            assertEquals(2, profile, "so does the avatar")
+            assertEquals(0, opened, "neither fires the whole-card onOpen")
         }
 
     // ---- mobile-post-card-send-message: the card "kirim pesan" affordance ----
@@ -221,36 +236,19 @@ class PostCardTest {
         }
 
     @Test
-    fun sendSitsBetweenReplyAndLike_isLabelledKirimPesan_andMeetsTheTouchTarget() =
+    fun sendSitsAfterReplyAndLike_isLabelledKirimPesan_andMeetsTheTouchTarget() =
         runComposeUiTest {
             setContent { Card(model = model(), onSendMessage = {}) }
             val x = { tag: String -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
             val reply = x(POST_CARD_REPLY_ACTION_TAG)
             val send = x(POST_CARD_SEND_ACTION_TAG)
             val like = x(POST_CARD_LIKE_ACTION_TAG)
-            assertTrue(reply < send && send < like, "frame 1 order is balas · kirim pesan · suka ($reply, $send, $like)")
+            assertTrue(reply < like && like < send, "frame 1 order is balas · suka · kirim pesan ($reply, $like, $send)")
             onNodeWithTag(POST_CARD_SEND_ACTION_TAG)
                 .assertContentDescriptionEquals("Kirim pesan")
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
         }
-
-    // Robolectric can't sample pixels (no captureToImage), so the frame-1 glyph + tint are pinned on the source:
-    // ic_send is the outlined Material Symbols "send" (see its XML header), tinted onSurfaceVariant like reply.
-    @Test
-    fun sendAffordance_drawsTheOutlinedSendGlyph_tintedOnSurfaceVariant() {
-        val root =
-            generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
-                .first { File(it, "settings.gradle.kts").exists() }
-        val body =
-            File(root, "mobile/app/src/commonMain/kotlin/id/nearyou/app/ui/components/PostCard.kt")
-                .readText()
-                .substringAfter("private fun SendAffordance(")
-                .substringBefore("\n}\n")
-        assertTrue(body.contains("painterResource(Res.drawable.ic_send)"), "the send glyph")
-        assertTrue(body.contains("tint = MaterialTheme.colorScheme.onSurfaceVariant"), "the muted action-row tint")
-        assertTrue(body.contains(".minimumInteractiveComponentSize()"), "the 48dp target")
-    }
 
     @Test
     fun noKebabRendersWhenTheReportActionIsAbsent() =
@@ -405,14 +403,81 @@ class PostCardTest {
         }
 
     @Test
-    fun replyAffordanceShowsTheCount_andNoNumericLikeCountIsRendered() =
+    fun countsShowOnlyWhenThereIsSomethingToCount() =
         runComposeUiTest {
-            setContent { Card(model = model(replyCount = 7)) }
-            // "7" appears exactly once in the whole tree — the reply affordance's count. No other
-            // numeric count exists: the timeline wire carries NO like count (the known frame-1
-            // divergence, spec-declared).
-            onAllNodesWithText("7").assertCountEquals(1)
-            onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).assertExists()
+            setContent {
+                Column {
+                    Card(model = model(replyCount = 4, likeCount = 1200))
+                    Card(model = model(content = "kedua", replyCount = 0, likeCount = 0))
+                    Card(model = model(content = "ketiga", replyCount = 0, likeCount = null))
+                }
+            }
+            onAllNodes(hasTestTag(POST_CARD_COUNT_TAG), useUnmergedTree = true).assertCountEquals(2)
+            // A shown number is part of what a screen reader says, once: the action has no text besides its description.
+            onAllNodes(hasTestTag(POST_CARD_REPLY_ACTION_TAG))[0]
+                .assertContentDescriptionEquals("Balas, 4 balasan")
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            onAllNodes(hasTestTag(POST_CARD_LIKE_ACTION_TAG))[0].assertContentDescriptionEquals("Suka, 1200 suka")
+            onAllNodes(hasTestTag(POST_CARD_LIKE_ACTION_TAG))[2].assertContentDescriptionEquals("Suka")
+        }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun actionGlyphsKeepEqualDistances_atEveryWidth_withAndWithoutCounts() =
+        runComposeUiTest {
+            var width by mutableStateOf(360.dp)
+            var post by mutableStateOf(model(replyCount = 0))
+            setContent { Box(Modifier.width(width)) { Card(model = post, onSendMessage = {}) } }
+            for (w in listOf(360.dp, 411.dp)) {
+                width = w
+                val seen =
+                    listOf(0 to null, 12 to 345).map { (replies, likes) ->
+                        post = model(replyCount = replies, likeCount = likes)
+                        waitForIdle()
+                        val reply = onNodeWithTag(POST_CARD_REPLY_ACTION_TAG).getUnclippedBoundsInRoot().left + 14.dp
+                        val like = onNodeWithTag(POST_CARD_LIKE_OUTLINED_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+                        val send = onNodeWithTag(POST_CARD_SEND_ACTION_TAG).getUnclippedBoundsInRoot().left + 14.dp
+                        val text = onNodeWithText(post.content, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+                        assertEquals(text.value, reply.value, 0.6f, "reply starts at the text's edge")
+                        assertEquals((like - reply).value, (send - like).value, 1f, "equal distances at $w")
+                        listOf(reply, like, send)
+                    }
+                assertEquals(seen[0], seen[1], "counts move no glyph")
+            }
+        }
+
+    @Test
+    fun everyTargetIsAtLeast48dp_andTheActionsDoNotOverlap() =
+        runComposeUiTest {
+            setContent { Card(model = model(replyCount = 0), onSendMessage = {}, onReport = {}) }
+            val actions =
+                listOf(POST_CARD_REPLY_ACTION_TAG, POST_CARD_LIKE_ACTION_TAG, POST_CARD_SEND_ACTION_TAG).map { tag ->
+                    onNodeWithTag(tag).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+                }
+            assertTrue(actions[0].right <= actions[1].left && actions[1].right <= actions[2].left, "no overlap: $actions")
+            // The kebab is drawn at 40 dp; its target reaches 4 dp further on every side.
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performTouchInput { click(Offset(-3f, height + 3f)) }
+            onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertIsDisplayed()
+        }
+
+    // mobile-post-card § "Posts are flat rows without gaps".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun postsAreFlatRowsWithoutGaps() =
+        runComposeUiTest {
+            setContent {
+                Column(Modifier.width(411.dp)) {
+                    Box(Modifier.testTag("satu")) { Card(model = model(content = "satu")) }
+                    Box(Modifier.testTag("dua")) { Card(model = model(content = "dua")) }
+                }
+            }
+            val first = onNodeWithTag("satu").getUnclippedBoundsInRoot()
+            assertEquals(411f, (first.right - first.left).value, 0.5f)
+            assertEquals(first.bottom, onNodeWithTag("dua").getUnclippedBoundsInRoot().top)
+            assertTrue(first.bottom - first.top < 120.dp, "one line of text, a city, no image: ${first.bottom - first.top}")
+            val avatar = onAllNodes(hasTestTag(POST_CARD_AVATAR_TAG), useUnmergedTree = true)[0].getUnclippedBoundsInRoot()
+            assertEquals(12f, avatar.left.value, 0.5f)
         }
 
     @Test
@@ -460,16 +525,76 @@ class PostCardTest {
             onAllNodesWithText("\"\"").assertCountEquals(0)
         }
 
+    /** The name line at [fontScale] in a row 411 dp wide: name, handle (null when not drawn) and age. */
+    private fun identityParts(
+        name: String,
+        handle: String,
+        fontScale: Float,
+        check: ComposeUiTest.(name: SemanticsNodeInteraction, handle: SemanticsNodeInteraction, age: DpRect, row: DpRect) -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                Box(Modifier.width(411.dp).testTag("row")) {
+                    Card(model = model(authorDisplayName = name, authorUsername = handle), onReport = {})
+                }
+            }
+        }
+        val age = onNodeWithText(AGE, useUnmergedTree = true).assertIsDisplayed()
+        val ageLayout = age.fetchSemanticsNode().textLayout()
+        assertTrue(ageLayout.getLineRight(0) <= ageLayout.size.width + 1f, "the age shows in full")
+        check(
+            onNodeWithText(name, useUnmergedTree = true),
+            onNodeWithText("@$handle", useUnmergedTree = true),
+            age.getUnclippedBoundsInRoot(),
+            onNodeWithTag("row").getUnclippedBoundsInRoot(),
+        )
+    }
+
+    // V2 maxima: display_name VARCHAR(50), username VARCHAR(60). NATIVE graphics: real text widths.
     @Test
-    fun maximalLengthIdentityStaysSingleLineAndTimeRemainsVisible() =
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun maximalLengthIdentityStaysOnOneLine_withoutTheHandle_andWithTheAge() =
+        identityParts("N".repeat(50), "u".repeat(60), fontScale = 1f) { name, handle, age, row ->
+            val layout = name.assertIsDisplayed().fetchSemanticsNode().textLayout()
+            assertEquals(1, layout.lineCount)
+            assertTrue(layout.isLineEllipsized(0), "the name ends in an ellipsis")
+            // Not drawn, but still read out: TalkBack and VoiceOver get the whole name.
+            handle.assertIsNotDisplayed()
+            onNodeWithText("@" + "u".repeat(60)).assertExists()
+            assertTrue(age.right <= row.right - 30.dp, "the age ends before the menu glyph: $age in $row")
+        }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theHandleGivesWayBeforeTheName() {
+        for (scale in listOf(1f, 2f)) {
+            identityParts("Sari Wulandari", "u".repeat(60), fontScale = scale) { name, handle, age, _ ->
+                assertFalse(name.fetchSemanticsNode().textLayout().isLineEllipsized(0), "the name is whole at $scale")
+                if (scale == 1f) {
+                    assertTrue(handle.assertIsDisplayed().fetchSemanticsNode().textLayout().isLineEllipsized(0), "the handle is shortened")
+                    val name = name.getUnclippedBoundsInRoot()
+                    val handle = handle.getUnclippedBoundsInRoot()
+                    assertTrue(name.right < handle.left && handle.right < age.left, "one line, in this order")
+                    assertEquals(name.top.value, handle.top.value, 1f)
+                } else {
+                    handle.assertIsNotDisplayed()
+                }
+            }
+        }
+    }
+
+    // The free part of the name line belongs to the row: only the name, the handle and the age open the profile.
+    @Test
+    fun theSpaceBesideTheAgeOpensThePost() =
         runComposeUiTest {
-            // V2 maxima: display_name VARCHAR(50), username VARCHAR(60).
-            val longName = "N".repeat(50)
-            val longHandle = "u".repeat(60)
-            setContent { Card(model = model(authorDisplayName = longName, authorUsername = longHandle)) }
-            onNodeWithText(longName).assertIsDisplayed()
-            // The handle ellipsizes (weight(fill = false)) instead of pushing the time label out.
-            onNodeWithText(AGE).assertIsDisplayed()
+            var opened = 0
+            var profile = 0
+            setContent { Card(model = model(), onOpen = { opened++ }, onOpenProfile = { profile++ }) }
+            val y = onNodeWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.y
+            onNodeWithText("Ada yang tau kenapa Jalan Senopati ditutup?").performTouchInput { click(Offset(right - 60f, y)) }
+            assertEquals(1 to 0, opened to profile)
         }
 
     // content-author-premium-badge: the shared badge sits right after the name, only for a Premium author.
@@ -574,9 +699,50 @@ class PostCardTest {
             // 5 min 30 s ago: mid-minute, so the sentence age reads "5 menit lalu" for the whole test.
             val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
             setContent { Card(model = model(editedAt = editedAt)) }
-            onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .assertTextEquals("Diedit 5 menit lalu")
+            val label =
+                onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .assertTextEquals("Diedit 5 menit lalu")
+                    .getUnclippedBoundsInRoot()
+            val distance = onNodeWithText(DistanceRenderer.render(5400.0), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue(distance.right < label.left, "after the distance, on the same line")
+            assertEquals(distance.top.value, label.top.value, 1f)
+        }
+
+    // mobile-post-card § "A wrapped location line has no loose separator".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aWrappedLocationLineHasNoLooseSeparator() =
+        runComposeUiTest {
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            var city by mutableStateOf("")
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Box(Modifier.width(320.dp)) { Card(model = model(cityName = city, editedAt = editedAt)) }
+                }
+            }
+            for (name in listOf("Jakarta Selatan", "Bogor")) {
+                city = name
+                waitForIdle()
+                val distance = DistanceRenderer.render(5400.0)
+                val parts =
+                    listOf(name, distance, "Diedit 5 menit lalu").map { part ->
+                        onNodeWithText(part, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+                    }
+                assertTrue(parts.last().top >= parts.first().bottom, "the line does wrap: $parts")
+                val dots = onAllNodes(hasTestTag(POST_META_SEPARATOR_TAG), useUnmergedTree = true)
+                dots.fetchSemanticsNodes().forEachIndexed { index, node ->
+                    if (!node.layoutInfo.isPlaced) return@forEachIndexed
+                    val dot = dots[index].getUnclippedBoundsInRoot()
+                    val beside = parts.filter { it.top < dot.bottom && it.bottom > dot.top }
+                    // The first dots of the tree belong to the name line, which has its own test.
+                    if (beside.isEmpty()) return@forEachIndexed
+                    assertTrue(
+                        beside.any { it.right <= dot.left } && beside.any { it.left >= dot.right },
+                        "$dot stands between two of $beside",
+                    )
+                }
+            }
         }
 
     @Test

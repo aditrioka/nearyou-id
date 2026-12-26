@@ -3,6 +3,7 @@ package id.nearyou.app.screens
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostChanges
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsOutcome
 import id.nearyou.app.data.profile.SelfProfileCache
@@ -78,6 +79,7 @@ class PostDeletionCrossSurfaceTest {
                     FakeSelfUserId("self"),
                     FakeBlockSubmitter(),
                     backend.repository,
+                    PostChanges(),
                 )
             backgroundScope.launch { global.uiState.collect {} }
 
@@ -116,6 +118,7 @@ class PostDeletionCrossSurfaceTest {
                     FakeReportSubmitter(),
                     FakeBlockSubmitter(),
                     backend.repository,
+                    PostChanges(),
                     FakeProfileFlow(),
                     SelfProfileCache(),
                 )

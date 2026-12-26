@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -36,6 +37,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private const val PAST_EPOCH = 1_000L
 private const val REFRESH_OK_BODY =
@@ -214,6 +216,52 @@ class TokenRefresherTest {
         assertEquals(1, refreshCalls, "a refusal is final: no retry")
         assertEquals(1, store.clearCount, "invalidated exactly once")
         assertNull(store.read(), "both access AND refresh tokens are cleared")
+    }
+
+    // The refusal of a banned account carries what the sign-in 403 carries: the sign-in screen opens on the ban.
+    @Test
+    fun refusal_suspension_stashesTheAppealTokenAndTheExpiry() =
+        banRefusal(""","appeal_token":"appeal-1","suspended_until":"2026-07-03T00:00:00Z"""") {
+            assertEquals("appeal-1", it.peek())
+            assertEquals(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), it.ban)
+        }
+
+    @Test
+    fun refusal_permanentBan_stashesTheAppealTokenWithoutAnExpiry() =
+        banRefusal(""","appeal_token":"appeal-1"""") {
+            assertEquals(SignInOutcome.Banned(null), it.ban)
+        }
+
+    // An older server sends no token, and then a suspension cannot be told from a permanent ban.
+    @Test
+    fun refusal_banWithoutAnAppealToken_isAPlainSessionEnd() = banRefusal("") { assertNull(it.ban) }
+
+    private fun banRefusal(
+        extra: String,
+        check: (AppealSession) -> Unit,
+    ) = runTest {
+        val appeal = AppealSession()
+        // The sign-in screen reads the ban once, when the ended session opens it: the ban is there before the end.
+        var banAtTheEnd: SignInOutcome.Banned? = null
+        val tokens = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+        val store =
+            object : TokenStore by tokens {
+                override suspend fun clear() {
+                    banAtTheEnd = appeal.ban
+                    tokens.clear()
+                }
+            }
+        val invalidator = SessionInvalidator(store)
+        val httpClient =
+            client(store, invalidator) {
+                respond("""{"error":{"code":"account_banned"}$extra}""", HttpStatusCode.Forbidden, JSON_CT)
+            }
+
+        assertNull(TokenRefresher(store, invalidator, appeal) { 0L }.refresh(httpClient))
+
+        assertEquals(1, tokens.clearCount, "the session ends in every case")
+        assertEquals(appeal.ban, banAtTheEnd)
+        check(appeal)
     }
 
     // #677: an answer that is not our server's refusal says nothing about the session. The JSON ones are sent as

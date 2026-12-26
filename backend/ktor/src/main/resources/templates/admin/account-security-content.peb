@@ -78,7 +78,7 @@
             {% for s in sessions %}
                 <tr>
                     <td>{{ s.startedAt }}{% if s.current %}<span class="sub">current</span>{% endif %}</td>
-                    <td><span class="code">{{ s.ip }}</span></td>
+                    <td class="ip"><span class="code">{{ s.ip }}</span></td>
                     <td><span class="sub" title="{{ s.agentFull }}">{{ s.agent }}</span></td>
                     <td>
                     {% if s.current %}—{% else %}
