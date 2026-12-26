@@ -26,6 +26,8 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -945,6 +947,64 @@ class NotificationReadPathTest : StringSpec({
             unreadCount(ta) shouldBe 2
         } finally {
             cleanupChat(alice, bob)
+        }
+    }
+
+    "reply excerpt: null once the reply is deleted; the row and every other row stay" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        val post = UUID.randomUUID()
+        val now = Instant.now()
+
+        fun insertReplyNotification(
+            text: String,
+            createdAt: Instant,
+        ): Pair<UUID, UUID> {
+            val reply = UUID.randomUUID()
+            exec("INSERT INTO post_replies (id, post_id, author_id, content) VALUES (?, ?, ?, ?)", reply, post, bob, text)
+            val row = insertNotificationAt(alice, type = "post_replied", actor = bob, createdAt = createdAt)
+            exec(
+                "UPDATE notifications SET target_type = 'post', target_id = ?, " +
+                    "body_data = jsonb_build_object('reply_id', ?::text, 'reply_excerpt', ?::text) WHERE id = ?",
+                post,
+                reply.toString(),
+                text,
+                row,
+            )
+            return reply to row
+        }
+        try {
+            exec(
+                "INSERT INTO posts (id, author_id, content, display_location, actual_location) VALUES " +
+                    "(?, ?, 'post', ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography, " +
+                    "ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography)",
+                post,
+                alice,
+            )
+            val (reply, row) = insertReplyNotification("halo tetangga", now)
+            val (_, otherRow) = insertReplyNotification("balasan lain", now.minusSeconds(1))
+            val like = insertNotificationAt(alice, type = "post_liked", actor = bob, createdAt = now.minusSeconds(2))
+            exec("UPDATE notifications SET body_data = '{\"post_excerpt\": \"post\"}' WHERE id = ?", like)
+
+            suspend fun bodies() = listItems(ta).first.associate { UUID.fromString(it.str("id")) to it["body_data"]!!.jsonObject }
+            val asEmitted = bodies()
+            asEmitted.keys.toList() shouldBe listOf(row, otherRow, like)
+            asEmitted.getValue(row).str("reply_excerpt") shouldBe "halo tetangga"
+            val withoutText = asEmitted + (row to JsonObject(asEmitted.getValue(row) + ("reply_excerpt" to JsonNull)))
+
+            // Only a deletion counts here: a reply hidden by moderation still has its excerpt.
+            exec("UPDATE post_replies SET is_auto_hidden = TRUE WHERE id = ?", reply)
+            bodies() shouldBe asEmitted
+            exec("UPDATE post_replies SET is_auto_hidden = FALSE, deleted_at = NOW() WHERE id = ?", reply)
+            bodies() shouldBe withoutText
+            // The stored row was not rewritten.
+            exec("UPDATE post_replies SET deleted_at = NULL WHERE id = ?", reply)
+            bodies() shouldBe asEmitted
+            exec("DELETE FROM post_replies WHERE id = ?", reply)
+            bodies() shouldBe withoutText
+        } finally {
+            exec("DELETE FROM posts WHERE id = ?", post)
+            cleanup(bob, alice)
         }
     }
 
