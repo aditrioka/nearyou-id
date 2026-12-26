@@ -101,7 +101,7 @@ jobs:
       - name: Upload instrumented-test artifacts
         id: upload
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: instrumented-test-${{ github.event.pull_request.number || github.run_id }}
           path: dev/device-runs/ci/**

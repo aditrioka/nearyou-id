@@ -281,7 +281,7 @@ jobs:
       # → `if-no-files-found: ignore` keeps those runs noise-free.
       - name: Upload backend test report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-ktor-test-report
           path: |
