@@ -370,7 +370,7 @@ The staging service runs as `nearyou-api-staging`: `secretAccessor` on the slots
 
 `restore-compute` covers the 25 slots the service binds. Before step 5 the compute SA also read nine that it does not: `staging-admin-app-db-password`, `-url` and `-user`, `staging-amplitude-api-key`, `staging-content-moderation-fallback-list`, `staging-csam-archive-aes-key`, `staging-db-url`, `staging-db-user` and `staging-r2-endpoint-url`. A slot that the deploy binds later gets its grant from `grant`.
 
-The compute SA keeps `roles/editor`. After step 5 only Cloud Build's default and three unused jobs (`seed-smoke-user-1777144017`, `seed-smoke-user-1777144091`, `dev-openai-latency-50`) still name it.
+The compute SA keeps `roles/editor`. After step 5 only Cloud Build's default still names it; the three unused jobs that did were deleted on 2026-12-26.
 
 ### Cloudflare rules and the app's session (#677)
 
